@@ -545,6 +545,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     lv_obj_add_flag(u->root, LV_OBJ_FLAG_HIDDEN);
     created[fhd] = true;
     fr0g_gouache_create(fhd, parent);
+    fr0g_amber_create(fhd, parent);
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1067,16 +1068,17 @@ static void tick(lv_timer_t *tm) {
         }
         prev_seen = seen_ms;
     }
-    // theme per quad: 4-2 flies the gouache almanac, everything else Science Teal
+    // theme per quad: 4-2 gouache almanac, 5-1 amber terminal, everything else Science Teal
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
-    const bool gouache = live && strcmp(cn, "4-2") == 0;
+    const bool gouache = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache);
+            set_hidden(U[f].root, !live || gouache || amber);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
+        fr0g_amber_tick(ms, -1, false);
         return;
     }
 
@@ -1087,7 +1089,8 @@ static void tick(lv_timer_t *tm) {
     const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 5000;
     log_events(ms);
     fr0g_gouache_tick(ms, card_t, gouache);
-    if (gouache)
+    fr0g_amber_tick(ms, card_t, amber);
+    if (gouache || amber)
         return;
 
     // history (4 Hz)
