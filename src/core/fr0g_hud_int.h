@@ -14,6 +14,7 @@ typedef struct {
     int roll, pitch;   // decidegrees
     int mot[4];        // RPM, Betaflight motor order
     bool att_ok;
+    int disarm_reason;   // Betaflight flightLogDisarmReason_e + 1, 0 = none / old FC firmware
 } fr0g_data_t;
 extern fr0g_data_t D;
 
@@ -32,7 +33,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "2.8"
+#define FR0G_VERSION "2.9"
 typedef struct {
     bool show;
     int visible;   // how many lines have typed in so far (title = line -1)

@@ -671,8 +671,15 @@ static void log_events(uint32_t ms) {
             batt_pct_mark = 100;   // fresh pack
     }
     if (!armed && p_armed) {
-        snprintf(v, sizeof(v), "%02d:%02d", D.tenths / 600, (D.tenths / 10) % 60);
-        log_push(ms, "DISARMED", v, C_LAB);
+        // why: Betaflight's own disarm reason (needs fr0gOS 2.9+ on the quad)
+        static const char *WHY[] = {"ARM-OFF", "FAILSAFE", "THR-TIME", "STICKS", "SWITCH", "CRASH", "RUNAWAY", "RESCUE", "MSP", "LANDING", "CRASHFLP"};
+        const int r = D.disarm_reason - 1;
+        const char *why = D.disarm_reason == 0 ? "" : (r >= 0 && r < (int)(sizeof(WHY) / sizeof(WHY[0]))) ? WHY[r] : "SYSTEM";
+        if (why[0])
+            snprintf(v, sizeof(v), "%s", why);
+        else
+            snprintf(v, sizeof(v), "%02d:%02d", D.tenths / 600, (D.tenths / 10) % 60);
+        log_push(ms, why[0] ? "DISARM" : "DISARMED", v, (r == 3 || r == 4 || !why[0]) ? C_LAB : C_RED);
         // flight summary, newest on top
         if (pk_da) {
             snprintf(v, sizeof(v), "%d.%dA", pk_da / 10, pk_da % 10);
@@ -1276,12 +1283,13 @@ static int dec(uint16_t ch) {
 
 uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
     if (row == ROW - 1) {
-        if (col < 9 && rb[0] == 0x100 + 0xFB) {
+        if (col < 10 && rb[0] == 0x100 + 0xFB) {
             if (col == 0) {
                 D.roll = dec(rb[1]) * 200 + dec(rb[2]) - 1800;
                 D.pitch = dec(rb[3]) * 200 + dec(rb[4]) - 1800;
                 for (int i = 0; i < 4; i++)
                     D.mot[i] = dec(rb[5 + i]) * 250;
+                D.disarm_reason = dec(rb[9]);
                 D.att_ok = true;
             }
             return 0x20;
