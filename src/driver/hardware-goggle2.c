@@ -892,10 +892,13 @@ int AV_in_detect() // return = 1: vtmg to V536 changed
             TP2825_Switch_Mode(g_hw_stat.av_pal_w);
             AV_Mode_Switch(g_hw_stat.av_pal_w);
 
-            if (g_hw_stat.av_pal[g_hw_stat.is_av_in])
-                I2C_Write(ADDR_FPGA, 0x80, 0x10);
-            else
-                I2C_Write(ADDR_FPGA, 0x80, 0x00);
+            // fr0gOS: follow the detected format. Stock wrote FPGA 0x80 from the
+            // saved Analog Format setting here, so a PAL camera on an NTSC-set
+            // goggle (or vice versa) showed ~0.5 s of picture, then the FPGA
+            // timing disagreed with the decoder: doubled/interlaced video and a
+            // green DVR (dvr.c also reads av_pal for 50/60 fps).
+            g_hw_stat.av_pal[g_hw_stat.is_av_in] = g_hw_stat.av_pal_w;
+            I2C_Write(ADDR_FPGA, 0x80, g_hw_stat.av_pal_w ? 0x10 : 0x00);
 
             g_hw_stat.av_valid[g_hw_stat.is_av_in] = 0;
             ret = 1;
