@@ -809,6 +809,12 @@ void AV_Mode_Switch(int is_pal) {
     }
 }
 
+// fr0gOS: NTSC and PAL each keep their own Analog Ratio, applied whenever the detected format changes
+void fr0g_av_ratio_apply(int is_pal) {
+    int r = is_pal ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio;
+    I2C_Write(ADDR_FPGA, 0x8f, r == SETTING_SOURCES_ANALOG_RATIO_4_3 ? 0x80 : 0x00); // bit[7]: 0=15:9, 1=original
+}
+
 void Source_AV(bool is_av_in) {
     pthread_mutex_lock(&hardware_mutex);
     screen.display(0);
@@ -833,10 +839,7 @@ void Source_AV(bool is_av_in) {
     screen.vtmg(1);
     I2C_Write(ADDR_FPGA, 0xa7, 0x11);
 
-    if (g_setting.source.analog_ratio == SETTING_SOURCES_ANALOG_RATIO_4_3)
-        I2C_Write(ADDR_FPGA, 0x8f, 0x80); // bit[7]: 0=15:9, 1=original
-    else
-        I2C_Write(ADDR_FPGA, 0x8f, 0x00); // bit[7]: 0=15:9, 1=original
+    fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
 
     I2C_Write(ADDR_FPGA, 0x8C, 0x02);
 
@@ -899,6 +902,7 @@ int AV_in_detect() // return = 1: vtmg to V536 changed
             // green DVR (dvr.c also reads av_pal for 50/60 fps).
             g_hw_stat.av_pal[g_hw_stat.is_av_in] = g_hw_stat.av_pal_w;
             I2C_Write(ADDR_FPGA, 0x80, g_hw_stat.av_pal_w ? 0x10 : 0x00);
+            fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
 
             g_hw_stat.av_valid[g_hw_stat.is_av_in] = 0;
             ret = 1;

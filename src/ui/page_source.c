@@ -166,7 +166,7 @@ static lv_obj_t *page_source_create(lv_obj_t *parent, panel_arr_t *arr) {
 #endif
 
     create_btn_group_item(&btn_group3, cont, 2, _lang("Analog Ratio"), _lang("4:3"), _lang("16:9"), "", "", ROW_ANALOG_RATIO);
-    btn_group_set_sel(&btn_group3, g_setting.source.analog_ratio);
+    btn_group_set_sel(&btn_group3, g_hw_stat.av_pal_w ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio);
 
     if (g_setting.storage.selftest) {
         label[4] = create_label_item(cont, "Display Pattern: Normal", 1, ROW_TEST_PATTERN, 3);
@@ -354,8 +354,14 @@ static void page_source_on_click(uint8_t key, int sel) {
 #endif
     case ROW_ANALOG_RATIO:
         btn_group_toggle_sel(&btn_group3);
-        g_setting.source.analog_ratio = btn_group_get_sel(&btn_group3);
-        ini_putl("source", "analog_ratio", g_setting.source.analog_ratio, SETTING_INI);
+        // fr0gOS: saves the ratio for the format of the last analog camera seen (NTSC or PAL)
+        if (g_hw_stat.av_pal_w) {
+            g_setting.source.analog_ratio_pal = btn_group_get_sel(&btn_group3);
+            ini_putl("source", "analog_ratio_pal", g_setting.source.analog_ratio_pal, SETTING_INI);
+        } else {
+            g_setting.source.analog_ratio = btn_group_get_sel(&btn_group3);
+            ini_putl("source", "analog_ratio", g_setting.source.analog_ratio, SETTING_INI);
+        }
         break;
     case ROW_TEST_PATTERN:
         if (g_setting.storage.selftest && label[4]) {

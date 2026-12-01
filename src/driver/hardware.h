@@ -87,6 +87,7 @@ void HDZero_Close();
 
 void Source_HDMI_in();
 void Source_AV(bool is_av_in);
+void fr0g_av_ratio_apply(int is_pal);
 void Display_UI_init();
 void Display_UI();
 
