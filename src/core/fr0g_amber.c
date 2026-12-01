@@ -291,7 +291,7 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
     bool hor_dirty = false;
     static float zoff = 0;
     static uint32_t z_ms = 0;
-    zoff += (ms - z_ms < 200 ? (ms - z_ms) : 0) / 1000.0f * (0.3f + thr_s / 100.0f * 4.0f) * (armed ? 1.0f : 0.0f);
+    (void)thr_s;   // fr0gOS 2.14: ground no longer scrolls
     z_ms = ms;
     if (ms - hor_ms >= 33 && (fabsf(roll_s - h_roll) > 0.3f || fabsf(pitch_s - h_pitch) > 0.3f || armed)) {
         hor_ms = ms;
@@ -387,7 +387,7 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->head, head);
         set_txt(u->sub, !strcmp(nm, "5-1") ? "MOBULA8 HDZERO" : "HDZERO");
         set_txt(u->volt, volt);
-        set_tc(u->volt, bcrit ? A_HOT : (bwarn && flash) ? A_BRIGHT : A_ON);
+        set_tc(u->volt, fr0g_batt_col(A_ON, ms));
         set_txt(u->vbar, vbar);
         set_txt(u->mahamp, ma);
         set_txt(u->lq, lq);

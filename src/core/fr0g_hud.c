@@ -565,6 +565,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_gouache_create(fhd, parent);
     fr0g_amber_create(fhd, parent);
     fr0g_arcade_create(fhd, parent);
+    fr0g_swiss_create(fhd, parent);
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1094,18 +1095,19 @@ static void tick(lv_timer_t *tm) {
         }
         prev_seen = seen_ms;
     }
-    // theme per quad: 4-2 16-bit arcade, 5-1 amber terminal, everything else Science Teal (gouache parked)
+    // theme per quad: 4-2 Swiss Mono, 5-1 amber terminal, everything else Science Teal (gouache and 16-bit arcade parked)
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
-    const bool gouache = false, arcade = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;   // gouache kept for later
+    const bool gouache = false, arcade = false, swiss = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);
         fr0g_arcade_tick(ms, -1, false);
+        fr0g_swiss_tick(ms, -1, false);
         return;
     }
 
@@ -1115,10 +1117,12 @@ static void tick(lv_timer_t *tm) {
     boot_update(ms, armed);
     const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 5000;
     log_events(ms);
+    fr0g_batt_update(ms);
     fr0g_gouache_tick(ms, card_t, gouache);
     fr0g_amber_tick(ms, card_t, amber);
     fr0g_arcade_tick(ms, card_t, arcade);
-    if (gouache || amber || arcade)
+    fr0g_swiss_tick(ms, card_t, swiss);
+    if (gouache || amber || arcade || swiss)
         return;
 
     // history (4 Hz)
@@ -1177,7 +1181,7 @@ static void tick(lv_timer_t *tm) {
     bool ball_dirty = false;
     static float zoff = 0;
     static uint32_t z_ms = 0;
-    zoff += (ms - z_ms < 200 ? (ms - z_ms) : 0) / 1000.0f * (0.3f + thr_s / 100.0f * 4.0f) * (armed ? 1.0f : 0.0f);
+    (void)thr_s;   // fr0gOS 2.14: ground grid no longer scrolls (Tom: too busy); it only moves with attitude
     z_ms = ms;
     if (ms - ball_ms >= 33 && (fabsf(roll_s - b_roll) > 0.3f || fabsf(pitch_s - b_pitch) > 0.3f || armed)) {
         ball_ms = ms;
@@ -1234,7 +1238,7 @@ static void tick(lv_timer_t *tm) {
         set_txt(u->name, name);
         set_txt(u->model, model);
         set_txt(u->volt, volt);
-        set_tc(u->volt, crit ? C_RED : warn ? C_WARN : C_WHT);
+        set_tc(u->volt, fr0g_batt_col(C_WHT, ms));
         set_txt(u->pct, pc);
         for (int k = 0; k < NSEG; k++)
             set_bg(u->seg[k], seg_col(k, k < lit));
@@ -1373,4 +1377,43 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
         return 0x20;
     }
     return ch;
+}
+
+// ---- battery colour ramp (fr0gOS 2.14), shared by every theme
+static float batt_cv = -1;
+static int batt_lvl = 0;
+void fr0g_batt_update(uint32_t ms) {
+    static uint32_t last = 0;
+    const float dt = (ms - last < 500) ? (ms - last) / 1000.0f : 0;
+    last = ms;
+    if (D.cv < 250) {   // no pack / USB
+        batt_cv = -1;
+        batt_lvl = 0;
+        return;
+    }
+    if (batt_cv < 0)
+        batt_cv = D.cv;
+    // ~1.5 s smoothing going down (sag), faster coming back up
+    const float k = D.cv < batt_cv ? dt / 1.5f : dt / 0.4f;
+    batt_cv += (D.cv - batt_cv) * (k > 1 ? 1 : k);
+    // 3 cV hysteresis so the colour doesn't chatter on a threshold
+    static const int TH[3] = {370, 350, 330};
+    int lv = 0;
+    for (int i = 0; i < 3; i++)
+        if (batt_cv < TH[i] - (batt_lvl > i ? -3 : 0))
+            lv = i + 1;
+    batt_lvl = lv;
+}
+int fr0g_batt_level(void) { return batt_lvl; }
+lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms) {
+    switch (batt_lvl) {
+    case 1:
+        return lv_color_hex(0xFFD21F);
+    case 2:
+        return lv_color_hex(0xFF8A1F);
+    case 3:
+        return (ms / 200) % 5 < 3 ? lv_color_hex(0xFF2A2A) : lv_color_hex(0x5A1010);
+    default:
+        return base;
+    }
 }
