@@ -33,7 +33,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "2.14"
+#define FR0G_VERSION "2.15"
 typedef struct {
     bool show;
     int visible;   // how many lines have typed in so far (title = line -1)
@@ -51,6 +51,8 @@ void fr0g_arcade_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_arcade_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_swiss_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_swiss_tick(uint32_t ms, int64_t card_t, bool show);
+void fr0g_pit_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_pit_tick(uint32_t ms, int64_t card_t, bool show);
 
 // battery colour ramp, all themes: base >= 3.70 V/cell, yellow >= 3.50, orange >= 3.30, red flashing below.
 // Runs on a smoothed cell voltage so a punch-out sag doesn't flash the colours.

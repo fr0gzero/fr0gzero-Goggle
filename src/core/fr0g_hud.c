@@ -566,6 +566,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_amber_create(fhd, parent);
     fr0g_arcade_create(fhd, parent);
     fr0g_swiss_create(fhd, parent);
+    fr0g_pit_create(fhd, parent);
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1095,19 +1096,20 @@ static void tick(lv_timer_t *tm) {
         }
         prev_seen = seen_ms;
     }
-    // theme per quad: 4-2 Swiss Mono, 5-1 amber terminal, everything else Science Teal (gouache and 16-bit arcade parked)
+    // theme per quad: 4-2 Pit Wall, 5-1 amber terminal, everything else Science Teal (gouache, 16-bit arcade, Swiss Mono parked)
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
-    const bool gouache = false, arcade = false, swiss = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;
+    const bool gouache = false, arcade = false, swiss = false, pit = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);
         fr0g_arcade_tick(ms, -1, false);
         fr0g_swiss_tick(ms, -1, false);
+        fr0g_pit_tick(ms, -1, false);
         return;
     }
 
@@ -1122,7 +1124,8 @@ static void tick(lv_timer_t *tm) {
     fr0g_amber_tick(ms, card_t, amber);
     fr0g_arcade_tick(ms, card_t, arcade);
     fr0g_swiss_tick(ms, card_t, swiss);
-    if (gouache || amber || arcade || swiss)
+    fr0g_pit_tick(ms, card_t, pit);
+    if (gouache || amber || arcade || swiss || pit)
         return;
 
     // history (4 Hz)
