@@ -158,21 +158,36 @@ static void hearts_draw(ar_t *u, int lit) {
     lv_obj_invalidate(u->hearts);
     u->hearts_lit = lit;
 }
-// pixel horizon: 4 px blocks along the line
-static void lvl_draw(ar_t *u, float roll, float pitch) {
+// "Mode 7" horizon: banded 16-bit sky over a checkerboard floor that rolls with the quad and scrolls with the throttle,
+// all in chunky 4 px blocks. pitch: nose up positive.
+static void lvl_draw(ar_t *u, float roll, float pitch, float zoff) {
     const int w = u->lvl_w, h = u->lvl_h, b4 = (int)lrintf(4 * u->s);
-    for (int i = 0; i < w * h; i++)
-        u->lvl_buf[i] = P_NAVY;
-    const float cx = w / 2.0f, cy = h / 2.0f, sn = sinf(roll * 0.01745f), cn = cosf(roll * 0.01745f), oy = pitch * 1.2f * u->s;
-    for (int k = -20; k <= 20; k++) {
-        const int px = ((int)(cx + k * b4 * cn)) / b4 * b4, py = ((int)(cy + oy - k * b4 * sn)) / b4 * b4;
-        for (int yy = 0; yy < b4 - 1; yy++)
-            for (int xx = 0; xx < b4 - 1; xx++) {
-                const int x = px + xx, y = py + yy;
-                if (x >= 0 && x < w && y >= 0 && y < h)
-                    u->lvl_buf[y * w + x] = P_SKY;
+    const float cx = w / 2.0f, cy = h / 2.0f, sn = sinf(roll * 0.01745f), cn = cosf(roll * 0.01745f), hz = pitch * 1.2f * u->s,
+                focal = 0.8f * w;
+    static const uint32_t SKY[4] = {0x000074, 0x0000AC, 0x3457FF, 0x74ACFF};   // dark at the top, light at the horizon
+    for (int by = 0; by < h; by += b4)
+        for (int bx = 0; bx < w; bx += b4) {
+            const float dx = bx + b4 / 2.0f - cx, dy = by + b4 / 2.0f - cy;
+            const float v = dx * sn + dy * cn, uu = dx * cn - dy * sn, below = v - hz;
+            lv_color_t col;
+            if (below < 0) {
+                int band = 3 - (int)(-below / (6 * u->s));
+                if (band < 0)
+                    band = 0;
+                col = lv_color_hex(SKY[band]);
+            } else {
+                const float depth = focal / (below + 1.0f * u->s);
+                const float gx = uu * depth / focal * 0.9f, gz = depth * 0.2f + zoff;
+                const bool chk = ((int)floorf(gx) + (int)floorf(gz)) & 1;
+                col = depth > 14 ? lv_color_hex(0x00742A) : chk ? lv_color_hex(0x00AC34) : lv_color_hex(0x007422);
             }
-    }
+            for (int yy = 0; yy < b4; yy++)
+                for (int xx = 0; xx < b4; xx++) {
+                    const int x = bx + xx, y = by + yy;
+                    if (x < w && y < h)
+                        u->lvl_buf[y * w + x] = col;
+                }
+        }
     lv_obj_invalidate(u->lvl);
 }
 
@@ -255,7 +270,7 @@ void fr0g_arcade_create(uint8_t fhd, lv_obj_t *parent) {
     u->lvl = lv_canvas_create(b);
     lv_canvas_set_buffer(u->lvl, u->lvl_buf, u->lvl_w, u->lvl_h, LV_IMG_CF_TRUE_COLOR);
     lv_obj_set_pos(u->lvl, S(6), S(30));
-    lvl_draw(u, 0, 0);
+    lvl_draw(u, 0, 0, 0);
     fill(b, bw / 2 - S(14), S(30) + u->lvl_h / 2, S(9), S(4), P_GOLD);
     fill(b, bw / 2 + S(5), S(30) + u->lvl_h / 2, S(9), S(4), P_GOLD);
 
@@ -333,7 +348,11 @@ void fr0g_arcade_tick(uint32_t ms, int64_t card_t, bool show) {
             mfull = D.mot[i];
     }
     bool lvl_dirty = false;
-    if (ms - lvl_ms >= 33 && (fabsf(roll_s - l_roll) > 0.5f || fabsf(pitch_s - l_pitch) > 0.5f)) {
+    static float zoff = 0;
+    static uint32_t z_ms = 0;
+    zoff += (ms - z_ms < 200 ? (ms - z_ms) : 0) / 1000.0f * (0.3f + thr_s / 100.0f * 4.0f) * (armed ? 1.0f : 0.0f);
+    z_ms = ms;
+    if (ms - lvl_ms >= 33 && (fabsf(roll_s - l_roll) > 0.5f || fabsf(pitch_s - l_pitch) > 0.5f || armed)) {
         lvl_ms = ms;
         l_roll = roll_s;
         l_pitch = pitch_s;
@@ -422,7 +441,7 @@ void fr0g_arcade_tick(uint32_t ms, int64_t card_t, bool show) {
         for (int q = 0; q < 10; q++)
             set_bg(u->bblk[q], q < bl ? P_GOLD : P_OFF);
         if (lvl_dirty)
-            lvl_draw(u, roll_s, pitch_s);
+            lvl_draw(u, roll_s, pitch_s, zoff);
         // stick cursors snap to a 4 px grid
         const int in = u->stk_sz - (int)(16 * s), g = (int)lrintf(4 * s);
         for (int k = 0; k < 2; k++) {

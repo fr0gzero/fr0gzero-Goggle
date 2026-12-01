@@ -213,14 +213,17 @@ static void ball_template(hud_t *u) {   // ring + bank scale, drawn once
             b[y * cs + x] = col;
         }
 }
-static void ball_draw(hud_t *u, float roll, float pitch) {
+// synthetic-vision horizon ball: sky gradient, a perspective ground grid that scrolls with the throttle, white horizon,
+// pitch ladder (solid above the horizon, dashed below), bank pointer riding the horizon. pitch: nose up positive.
+static void ball_draw(hud_t *u, float roll, float pitch, float zoff) {
     const int cs = u->ball_cs, r = u->ball_r, c = cs / 2;
     lv_color_t *b = u->ball_buf;
     memcpy(b, u->ball_tpl, sizeof(lv_color_t) * cs * cs);
     const float s = u->s, ppd = r / 40.0f, ri = r - 1.2f * s;
     const float sn = sinf(roll * 0.01745f), cn = cosf(roll * 0.01745f), h = pitch * ppd;
-    const lv_color_t sky = DIM(C_FRAME, 105), gnd = lv_color_hex(0x342210), lad = lv_color_hex(0xCCCCCC);
-    const float aptr = -roll;
+    const lv_color_t sky_lo = DIM(C_FRAME, 120), sky_hi = lv_color_hex(0x001A2A), gnd = lv_color_hex(0x06140F),
+                     grid = C_FRAME, lad = lv_color_hex(0xDDDDDD);
+    const float aptr = -roll, focal = 1.4f * r;
     for (int y = c - r; y < c + r; y++)
         for (int x = c - r; x < c + r; x++) {
             const float dx = x - c + 0.5f, dy = y - c + 0.5f, d2 = dx * dx + dy * dy;
@@ -228,16 +231,30 @@ static void ball_draw(hud_t *u, float roll, float pitch) {
                 continue;
             const float d = sqrtf(d2);
             // horizon frame: u along the horizon, v down from it; rolling right turns the horizon anticlockwise
-            const float v = dx * sn + dy * cn, uu = dx * cn - dy * sn;
-            lv_color_t col = v > h ? gnd : sky;
-            if (fabsf(v - h) < 1.0f * s)
+            const float v = dx * sn + dy * cn, uu = dx * cn - dy * sn, below = v - h;
+            lv_color_t col;
+            if (below < 0) {
+                col = lv_color_mix(sky_hi, sky_lo, (uint8_t)(255 * clampf(-below / (1.2f * r))));
+            } else {
+                // ground plane: depth from the screen row, x from the column; grid every 1 unit, fading with distance
+                const float depth = focal / (below + 0.6f * s);
+                const float gx = uu * depth / focal * 3.0f, gz = depth * 0.5f + zoff;
+                const float lw = 0.035f + depth * 0.012f;
+                const float fx = fabsf(gx - roundf(gx)), fz = fabsf(gz - roundf(gz));
+                const float fade = clampf(1.6f / depth);
+                col = gnd;
+                if ((fx < lw || fz < lw) && depth < 7.0f)
+                    col = lv_color_mix(grid, gnd, (uint8_t)(40 + 170 * fade));
+            }
+            if (fabsf(below) < 0.9f * s)
                 col = C_WHT;
             else
                 for (int p = -20; p <= 20; p += 10) {
                     if (!p)
                         continue;
                     const float half = (p == 10 || p == -10 ? 0.18f : 0.28f) * r;
-                    if (fabsf(v - (h - p * ppd)) < 0.6f * s && fabsf(uu) < half)
+                    const bool dash = p < 0 && fmodf(fabsf(uu) + 100.0f, 6.0f * s) > 3.5f * s;   // below the horizon: dashed
+                    if (fabsf(v - (h - p * ppd)) < 0.6f * s && fabsf(uu) < half && fabsf(uu) > 0.06f * r && !dash)
                         col = lad;
                 }
             // bank pointer, rides with the horizon
@@ -437,6 +454,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     const int bcx = S(78), bcy = ybot + S(146);
     lv_obj_set_pos(u->ball, bcx - u->ball_cs / 2, bcy - u->ball_cs / 2);
     ball_template(u);
+    ball_draw(u, 0, 0, 0);
     {   // fixed aircraft symbol
         const int r = u->ball_r, t = S(3);
         fill(R, bcx - r * 55 / 100, bcy - t / 2, r * 37 / 100, t, C_WARN, 0);
@@ -1157,7 +1175,11 @@ static void tick(lv_timer_t *tm) {
     static uint32_t ball_ms = 0;
     static float b_roll = 999, b_pitch = 999;
     bool ball_dirty = false;
-    if (ms - ball_ms >= 33 && (fabsf(roll_s - b_roll) > 0.3f || fabsf(pitch_s - b_pitch) > 0.3f)) {
+    static float zoff = 0;
+    static uint32_t z_ms = 0;
+    zoff += (ms - z_ms < 200 ? (ms - z_ms) : 0) / 1000.0f * (0.3f + thr_s / 100.0f * 4.0f) * (armed ? 1.0f : 0.0f);
+    z_ms = ms;
+    if (ms - ball_ms >= 33 && (fabsf(roll_s - b_roll) > 0.3f || fabsf(pitch_s - b_pitch) > 0.3f || armed)) {
         ball_ms = ms;
         b_roll = roll_s;
         b_pitch = pitch_s;
@@ -1241,7 +1263,7 @@ static void tick(lv_timer_t *tm) {
             set_tc(u->mval[i], c.full == C_WARN.full ? C_WARN : C_WHT);
         }
         if (ball_dirty)
-            ball_draw(u, roll_s, pitch_s);
+            ball_draw(u, roll_s, pitch_s, zoff);
         set_txt(u->att, att);
         set_txt(u->thr_pct, tp);
         set_txt(u->rpm_val, rv);
@@ -1286,7 +1308,7 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
         if (col < 10 && rb[0] == 0x100 + 0xFB) {
             if (col == 0) {
                 D.roll = dec(rb[1]) * 200 + dec(rb[2]) - 1800;
-                D.pitch = dec(rb[3]) * 200 + dec(rb[4]) - 1800;
+                D.pitch = -(dec(rb[3]) * 200 + dec(rb[4]) - 1800);   // Betaflight: nose down positive; HUD: nose up positive
                 for (int i = 0; i < 4; i++)
                     D.mot[i] = dec(rb[5 + i]) * 250;
                 D.disarm_reason = dec(rb[9]);

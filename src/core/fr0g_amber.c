@@ -106,26 +106,35 @@ static void tbar(char *out, size_t n, int cells, float v, char on) {
     out[p] = '\0';
 }
 
-// dashed horizon in a dim box
-static void hor_draw(am_t *u, float roll, float pitch) {
+// vector-terminal horizon: bright dashed horizon, a wireframe ground grid running away to it (scrolls with throttle),
+// short ladder ticks above. pitch: nose up positive.
+static void hor_draw(am_t *u, float roll, float pitch, float zoff) {
     const int w = u->hor_w, h = u->hor_h;
     const float s = u->s;
     lv_color_t *b = u->hor_buf;
-    for (int i = 0; i < w * h; i++)
-        b[i] = A_BLK;
-    const float cx = w / 2.0f, cy = h / 2.0f, sn = sinf(roll * 0.01745f), cn = cosf(roll * 0.01745f), oy = pitch * 1.6f * s;
-    // horizon as dashes: 6 px on, 3 px off along the line
-    for (float t = -w; t < w; t += 0.5f) {
-        const float m = fmodf(t + 1000.0f * 9 * s, 9 * s);
-        if (m > 6 * s)
-            continue;
-        const float x = cx + t * cn, y = cy + oy - t * sn;
-        for (int dy = 0; dy < (int)(2 * s); dy++) {
-            const int xi = (int)x, yi = (int)y + dy;
-            if (xi >= 0 && xi < w && yi >= 0 && yi < h)
-                b[yi * w + xi] = A_ON;
+    const float cx = w / 2.0f, cy = h / 2.0f, sn = sinf(roll * 0.01745f), cn = cosf(roll * 0.01745f), hz = pitch * 1.6f * s,
+                focal = 0.9f * w;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const float dx = x - cx + 0.5f, dy = y - cy + 0.5f;
+            const float v = dx * sn + dy * cn, uu = dx * cn - dy * sn, below = v - hz;
+            lv_color_t col = A_BLK;
+            if (below > 0.8f * s) {
+                const float depth = focal / (below + 0.5f * s);
+                const float gx = uu * depth / focal * 2.5f, gz = depth * 0.5f + zoff;
+                const float lw = 0.03f + depth * 0.01f;
+                if ((fabsf(gx - roundf(gx)) < lw || fabsf(gz - roundf(gz)) < lw) && depth < 6.0f)
+                    col = lv_color_mix(A_ON, A_BLK, (uint8_t)(50 + 150 * clampf(1.4f / depth)));
+            } else if (fabsf(below) <= 0.8f * s) {
+                if (fmodf(uu + 1000.0f * 9 * s, 9 * s) < 6 * s)   // dashed horizon
+                    col = A_ON;
+            } else {
+                for (int p = 10; p <= 20; p += 10)
+                    if (fabsf(v - (hz - p * 1.6f * s)) < 0.6f * s && fabsf(uu) < (p == 10 ? 10 : 16) * s && fabsf(uu) > 3 * s)
+                        col = A_DIM;
+            }
+            b[y * w + x] = col;
         }
-    }
     lv_obj_invalidate(u->hor);
 }
 
@@ -192,7 +201,7 @@ void fr0g_amber_create(uint8_t fhd, lv_obj_t *parent) {
     lv_obj_t *ac = text(hb, f, A_BRIGHT, 0, 0);
     lv_label_set_text(ac, "-^-");
     lv_obj_center(ac);
-    hor_draw(u, 0, 0);
+    hor_draw(u, 0, 0, 0);
     u->att = text(Rb, f, A_ON, S(8), S(420));
 
     // ---- sticks: dim box, dotted cross, fading trail, a big '+' for the stick
@@ -280,7 +289,11 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
         }
     }
     bool hor_dirty = false;
-    if (ms - hor_ms >= 33 && (fabsf(roll_s - h_roll) > 0.3f || fabsf(pitch_s - h_pitch) > 0.3f)) {
+    static float zoff = 0;
+    static uint32_t z_ms = 0;
+    zoff += (ms - z_ms < 200 ? (ms - z_ms) : 0) / 1000.0f * (0.3f + thr_s / 100.0f * 4.0f) * (armed ? 1.0f : 0.0f);
+    z_ms = ms;
+    if (ms - hor_ms >= 33 && (fabsf(roll_s - h_roll) > 0.3f || fabsf(pitch_s - h_pitch) > 0.3f || armed)) {
         hor_ms = ms;
         h_roll = roll_s;
         h_pitch = pitch_s;
@@ -396,7 +409,7 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->thr, thr);
         set_txt(u->thrbar, thrbar);
         if (hor_dirty)
-            hor_draw(u, roll_s, pitch_s);
+            hor_draw(u, roll_s, pitch_s, zoff);
         set_txt(u->att, att);
         // sticks
         const int in = u->stk_sz - (int)(16 * s);
