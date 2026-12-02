@@ -111,7 +111,7 @@ static void tick(lv_timer_t *tm);
 static lv_color_t gbuf_hd[136 * 82], gbuf_fhd[204 * 123];
 static lv_color_t ball_hd[132 * 132], ball_fhd[198 * 198], tpl_hd[132 * 132], tpl_fhd[198 * 198];
 
-fr0g_data_t D = {.stk = {100, 0, 100, 100}};
+fr0g_data_t D = {.stk = {100, 0, 100, 100}, .alt_dm = -999999};
 static volatile uint32_t seen_ms;
 
 static uint32_t now_ms(void) {
@@ -567,6 +567,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_arcade_create(fhd, parent);
     fr0g_swiss_create(fhd, parent);
     fr0g_pit_create(fhd, parent);
+    fr0g_an_create(fhd, parent);
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1094,17 +1095,22 @@ static void tick(lv_timer_t *tm) {
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
-    const bool gouache = false, arcade = false, swiss = false, pit = live && strcmp(cn, "4-2") == 0, amber = live && strcmp(cn, "5-1") == 0;
+    // analog quads (ELRS telemetry): 7 Glass Cockpit, 6-1 Blueprint, 4-1 Swiss Mono, anything else Night Vision
+    const bool an = D.analog;
+    const bool gouache = false, arcade = false, swiss = live && an && strcmp(cn, "4-1") == 0,
+               pit = live && !an && strcmp(cn, "4-2") == 0, amber = live && !an && strcmp(cn, "5-1") == 0;
+    const int an_theme = !live || !an || swiss ? -1 : strcmp(cn, "7") == 0 ? 0 : strcmp(cn, "6-1") == 0 ? 1 : 2;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit);
-    fr0g_own_osd = live && (amber || swiss || pit);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an);
+    fr0g_own_osd = live && (amber || swiss || pit || an);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);
         fr0g_arcade_tick(ms, -1, false);
         fr0g_swiss_tick(ms, -1, false);
         fr0g_pit_tick(ms, -1, false);
+        fr0g_an_tick(ms, -1, -1);
         return;
     }
 
@@ -1120,7 +1126,8 @@ static void tick(lv_timer_t *tm) {
     fr0g_arcade_tick(ms, card_t, arcade);
     fr0g_swiss_tick(ms, card_t, swiss);
     fr0g_pit_tick(ms, card_t, pit);
-    if (gouache || amber || arcade || swiss || pit)
+    fr0g_an_tick(ms, card_t, an_theme);
+    if (gouache || amber || arcade || swiss || pit || an)
         return;
 
     // history (4 Hz)
@@ -1370,12 +1377,15 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
             while (n > 0 && D.name[n - 1] == ' ')
                 n--;
             D.name[n] = '\0';
+            D.analog = false;
             seen_ms = now_ms();
         }
         return 0x20;
     }
     return ch;
 }
+
+void fr0g_hud_seen(void) { seen_ms = now_ms(); }
 
 // ---- battery colour ramp (fr0gOS 2.14), shared by every theme
 static float batt_cv = -1;

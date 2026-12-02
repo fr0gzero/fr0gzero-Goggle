@@ -14,6 +14,7 @@ typedef struct {
     int vtx_temp;       // 0 = not reported, 1..8
     bool vrx_hot;       // goggle receiver overheating
     char ch[8];         // "R1"
+    int arssi;          // analog receiver signal 0..100, -1 = not analog / uncalibrated
 } fr0g_gog_t;
 
 extern fr0g_gog_t FG;

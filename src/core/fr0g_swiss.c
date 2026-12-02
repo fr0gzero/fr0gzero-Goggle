@@ -32,7 +32,7 @@ typedef struct {
     int SW, SH, BAR, IW;
     lv_obj_t *root;
     lv_obj_t *name, *arm, *volt, *vbar, *mah, *amp, *lq, *log[4], *logv[4];
-    lv_obj_t *tim, *thr, *mot[4], *mode, *air;
+    lv_obj_t *tim, *thr, *mot[4], *mode, *air, *alt, *altl, *gch, *gbar[5], *grec, *gbat, *gclk;
     lv_obj_t *gyro;
     lv_color_t *gbuf;
     int gsz;
@@ -257,6 +257,18 @@ void fr0g_swiss_create(uint8_t fhd, lv_obj_t *parent) {
     gyro_draw(u, 0, 0, 0);
     u->mode = text(Rc, fn, W_WHITE, 0, S(392), "");
     u->air = rtext(Rc, fn, W_BLUE, iw, iw, S(392));
+    u->alt = text(Rc, fm, W_WHITE, -S(1), S(424), "");
+    u->altl = text(Rc, fl, W_GREY, 0, S(472), "");
+    // goggle status (analog quads)
+    fill(Lc, 0, S(470), iw, S(1), W_DARK);
+    u->gch = text(Lc, fs, W_WHITE, 0, S(478), "");
+    for (int i = 0; i < 5; i++) {
+        const int h = S(4 + i * 3);
+        u->gbar[i] = fill(Lc, S(30 + i * 6), S(494) - h, S(4), h, W_OFF);
+    }
+    u->grec = rtext(Lc, fs, W_RED, iw, iw, S(478));
+    u->gbat = text(Lc, fs, W_GREY, 0, S(500), "");
+    u->gclk = rtext(Lc, fs, W_GREY, iw, iw, S(500));
 
     // ---- sticks, one per bar: thin square, white dot
     u->stk_sz = S(116);
@@ -432,12 +444,30 @@ void fr0g_swiss_tick(uint32_t ms, int64_t card_t, bool show) {
             gyro_draw(u, roll_s, pitch_s, ms);
         set_txt(u->mode, mode);
         set_txt(u->air, air ? "Air" : "");
+        {
+            char a[12];
+            if (D.alt_dm > -999999)
+                snprintf(a, sizeof(a), "%d", D.alt_dm / 10);
+            else
+                a[0] = '\0';
+            set_txt(u->alt, a);
+            set_txt(u->altl, a[0] ? "altitude m" : "");
+            const int sig = FG.arssi < 0 ? -1 : (FG.arssi + 10) / 20;
+            set_txt(u->gch, FG.ch);
+            for (int i = 0; i < 5; i++)
+                set_bg(u->gbar[i], sig < 0 ? W_OFF : i < sig ? (sig <= 1 ? W_RED : W_WHITE) : W_OFF);
+            set_txt(u->grec, FG.nosd ? "No SD" : FG.rec ? (flash ? "Rec" : "") : "");
+            set_txt(u->gbat, FG.gbat);
+            set_tc(u->gbat, FG.gbat_low && flash ? W_RED : W_GREY);
+            set_txt(u->gclk, FG.clock);
+        }
         // sticks
         const int in = u->stk_sz - (int)(20 * s), d = lv_obj_get_width(u->cur[0]);
         for (int k = 0; k < 2; k++) {
             const int px = u->stk_x + (int)(10 * s) + (int)(st[k * 2] / 199.0f * in);
             const int py = u->stk_y + (int)(10 * s) + (int)((1 - st[k * 2 + 1] / 199.0f) * in);
             lv_obj_set_pos(u->cur[k], px - d / 2, py - d / 2);
+            set_hidden(u->cur[k], D.analog && !D.has_fr0g);
         }
         // warning
         for (int k = 0; k < 2; k++)

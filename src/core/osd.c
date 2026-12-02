@@ -696,7 +696,17 @@ static void fr0g_gog_update(bool source_is_hdzero) {
     FG.vlq = (rx_status[0].rx_valid || rx_status[1].rx_valid) && link_quality <= 8 ? link_quality : -1;
     FG.vtx_temp = (vtxTempInfo & 0x80) ? ((vtxTempInfo & 0xF) == 0 ? 1 : (vtxTempInfo & 0xF) > 8 ? 8 : (vtxTempInfo & 0xF)) : 0;
     FG.vrx_hot = g_temperature.is_overheat;
-    snprintf(FG.ch, sizeof(FG.ch), "%s", channel2str(1, g_setting.source.hdzero_band, g_setting.scan.channel & 0x7F));
+    FG.arssi = -1;
+#if defined(HDZGOGGLE2) || defined(HDZBOXPRO)
+    if (g_source_info.source == SOURCE_AV_MODULE) {
+        snprintf(FG.ch, sizeof(FG.ch), "%s", channel2str(0, 0, g_setting.source.analog_channel & 0x7F));
+        if (g_setting.analog_rssi.calib_min != g_setting.analog_rssi.calib_max) {
+            const int mv = rtc6715.rssi, lo = g_setting.analog_rssi.calib_min, hi = g_setting.analog_rssi.calib_max;
+            FG.arssi = mv <= lo ? 0 : mv >= hi ? 100 : (mv - lo) * 100 / (hi - lo);
+        }
+    } else
+#endif
+        snprintf(FG.ch, sizeof(FG.ch), "%s", channel2str(1, g_setting.source.hdzero_band, g_setting.scan.channel & 0x7F));
     if (!fr0g_own_osd)
         return;
     lv_obj_t *o[] = {g_osd_hdzero.sd_rec[is_fhd], g_osd_hdzero.latency_lock[is_fhd], g_osd_hdzero.topfan_speed[is_fhd],
@@ -707,6 +717,10 @@ static void fr0g_gog_update(bool source_is_hdzero) {
     for (unsigned i = 0; i < sizeof(o) / sizeof(o[0]); i++)
         if (o[i])
             lv_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN);
+#if defined(HDZGOGGLE2) || defined(HDZBOXPRO)
+    if (analog_rssi_bar)
+        lv_obj_add_flag(analog_rssi_bar, LV_OBJ_FLAG_HIDDEN);
+#endif
     if (!(channel_osd_mode & 0x80) && g_osd_hdzero.channel[is_fhd])   // keep the "To R2?" channel-change prompt
         lv_obj_add_flag(g_osd_hdzero.channel[is_fhd], LV_OBJ_FLAG_HIDDEN);
 }

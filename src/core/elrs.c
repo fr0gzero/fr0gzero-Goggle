@@ -31,6 +31,7 @@
 #include "driver/rtc.h"
 #include "driver/uart.h"
 #include "ui/page_common.h"
+#include "core/fr0g_hud_int.h"
 #include "ui/page_scannow.h"
 #include "ui/page_version.h"
 
@@ -401,6 +402,9 @@ void msp_process_packet() {
                     ht_set_center_position();
                 }
             }
+            break;
+        case 0x0011:   // fr0gOS: MSP_ELRS_BACKPACK_CRSF_TLM, ELRS telemetry passed on by our backpack build
+            fr0g_tlm_crsf(packet.payload, packet.payload_size);
             break;
         case MSP_SET_RTC:
             if (packet.payload_size > 0) {

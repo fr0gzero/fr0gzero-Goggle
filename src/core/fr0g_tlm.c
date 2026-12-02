@@ -1,0 +1,132 @@
+/*
+ * fr0gOS: ELRS telemetry for analog quads.
+ * Quad FC -> ELRS RX -> radio -> TX backpack -(ESP-NOW)-> goggle backpack (fr0gOS build) -> MSP 0x0011 -> here.
+ * Each call is one raw CRSF frame: [sync][len][type][payload...][crc]. Only used while the goggle shows analog video,
+ * HDZero quads keep using the richer OSD-stream packet.
+ */
+#include <limits.h>
+#include <string.h>
+
+#include "fr0g_hud_int.h"
+#include "ui/page_common.h"
+
+static uint32_t be(const uint8_t *p, int n) {
+    uint32_t v = 0;
+    for (int i = 0; i < n; i++)
+        v = (v << 8) | p[i];
+    return v;
+}
+
+void fr0g_tlm_crsf(const uint8_t *f, int len) {
+    if (len < 4 || g_source_info.source != SOURCE_AV_MODULE)
+        return;
+    const int flen = f[1];   // type + payload + crc
+    if (flen < 2 || flen + 2 > len)
+        return;
+    const uint8_t type = f[2], *p = f + 3;
+    const int pl = flen - 2;
+    static bool fr0g_seen = false;
+    static int since_fr0g = 0;
+    if (++since_fr0g > 300)   // a few seconds of plain ELRS telemetry: this quad isn't running fr0gOS
+        fr0g_seen = false;
+    switch (type) {
+    case 0x08:   // battery: voltage dV, current dA, capacity mAh (24), remaining %
+        if (pl < 8)
+            return;
+        D.da = (int)be(p + 2, 2);
+        D.mah = (int)be(p + 4, 3);
+        if (!fr0g_seen) {   // no per-cell voltage from a stock FC: guess the cell count
+            const int dv = (int)be(p, 2);
+            const int cells = dv > 0 ? (dv + 42) / 43 : 1;
+            D.cv = dv * 10 / (cells ? cells : 1);
+        }
+        break;
+    case 0x14:   // link statistics: rssi1, rssi2, LQ, snr, antenna, mode, power, d-rssi, d-LQ, d-snr
+        if (pl < 3)
+            return;
+        D.rssi_dbm = -(int)(p[p[4] ? 1 : 0]);
+        D.lq = p[2];
+        break;
+    case 0x1E: {   // attitude: pitch, roll, yaw, int16 rad * 10000
+        if (pl < 6)
+            return;
+        const int16_t pi = (int16_t)be(p, 2), ro = (int16_t)be(p + 2, 2);
+        D.roll = (int)(ro * 0.0572958f);
+        D.pitch = -(int)(pi * 0.0572958f);   // Betaflight sends nose-down positive; HUD is nose-up positive
+        D.att_ok = true;
+        break;
+    }
+    case 0x09: {   // baro altitude: decimetres + 10000, or metres with the top bit set
+        if (pl < 2)
+            return;
+        const uint16_t a = (uint16_t)be(p, 2);
+        D.alt_dm = (a & 0x8000) ? (int)(a & 0x7FFF) * 10 : (int)a - 10000;
+        break;
+    }
+    case 0x21: {   // flight mode text; Betaflight adds '*' while disarmed
+        if (fr0g_seen)
+            break;
+        char m[16];
+        int n = 0;
+        while (n < pl && n < 15 && p[n])
+            m[n] = (char)p[n], n++;
+        m[n] = '\0';
+        const bool armed = n > 0 && m[n - 1] != '*';
+        int fl = D.flags & ~(1 | 8 | 16 | 32);
+        if (armed)
+            fl |= 1;
+        if (strstr(m, "ANGL") || strstr(m, "STAB"))
+            fl |= 8;
+        if (strstr(m, "HOR"))
+            fl |= 16;
+        if (strstr(m, "AIR"))
+            fl |= 32;
+        D.flags = fl;
+        break;
+    }
+    case 0x0C:   // RPM frame; source 0xF0 is the fr0gOS packet (see Betaflight telemetry/crsf.c)
+        if (pl >= 31 && p[0] == 0xF0) {
+            uint32_t v[10];
+            for (int i = 0; i < 10; i++)
+                v[i] = be(p + 1 + i * 3, 3);
+            D.stk[0] = (v[0] >> 16) & 0xFF;
+            D.stk[1] = (v[0] >> 8) & 0xFF;
+            D.stk[2] = v[0] & 0xFF;
+            D.stk[3] = (v[1] >> 16) & 0xFF;
+            D.flags = (v[1] >> 8) & 0xFF;
+            D.disarm_reason = v[1] & 0xFF;
+            D.g10 = (v[2] >> 16) & 0xFF;
+            D.tenths = v[2] & 0xFFFF;
+            char nm[7];
+            for (int i = 0; i < 3; i++) {
+                nm[i] = (char)((v[3] >> (16 - 8 * i)) & 0xFF);
+                nm[3 + i] = (char)((v[4] >> (16 - 8 * i)) & 0xFF);
+            }
+            nm[6] = '\0';
+            int n = 6;
+            while (n > 0 && (nm[n - 1] == ' ' || nm[n - 1] == '\0'))
+                n--;
+            nm[n] = '\0';
+            memcpy(D.name, nm, (size_t)n + 1);
+            int sum = 0;
+            for (int i = 0; i < 4; i++)
+                sum += (D.mot[i] = (int)v[5 + i]);
+            D.rpm200 = sum / 4 / 200;
+            D.cv = (int)(v[9] >> 8);
+            D.thr = (int)(v[9] & 0xFF);
+            D.has_fr0g = fr0g_seen = true;
+            since_fr0g = 0;
+        }
+        break;
+    default:
+        return;
+    }
+    if (!fr0g_seen) {   // stock FC: no sticks / name; throttle unknown
+        D.has_fr0g = false;
+        D.name[0] = '\0';
+    }
+    D.wtxt[0] = '\0';   // the analog OSD from the FC shows its own warnings
+    D.wsev = 0;
+    D.analog = true;
+    fr0g_hud_seen();
+}
