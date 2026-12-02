@@ -35,7 +35,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     fr0g_tlm_frames++;   // counted for the "waiting for telemetry" screen, whatever the source
     if (len >= 3)
         fr0g_tlm_last_type = f[2];
-    if (len >= 4 && f[2] == 0x0C && f[3] == 0xF0)
+    if (len >= 4 && f[2] == 0x0C && f[3] >= 0xF0 && f[3] <= 0xF2)
         fr0g_tlm_fr0g++;
     if (len < 4 || g_source_info.source != SOURCE_AV_MODULE)
         return;
@@ -45,15 +45,18 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     const uint8_t type = f[2], *p = f + 3;
     const int pl = flen - 2;
     static bool fr0g_seen = false;
+    static bool fr0g_v2 = false;   // fr0gOS 3.x FC: compact fast frame
     static int since_fr0g = 0;
     if (++since_fr0g > 300)   // a few seconds of plain ELRS telemetry: this quad isn't running fr0gOS
-        fr0g_seen = false;
+        fr0g_seen = fr0g_v2 = false;
     switch (type) {
     case 0x08:   // battery: voltage dV, current dA, capacity mAh (24), remaining %
         if (pl < 8)
             return;
-        D.da = (int)be(p + 2, 2);
-        D.mah = (int)be(p + 4, 3);
+        if (!fr0g_v2) {   // the v2 fast frame carries current and mAh
+            D.da = (int)be(p + 2, 2);
+            D.mah = (int)be(p + 4, 3);
+        }
         if (!fr0g_seen) {   // no per-cell voltage from a stock FC: guess the cell count
             const int dv = (int)be(p, 2);
             const int cells = dv > 0 ? (dv + 42) / 43 : 1;
@@ -72,6 +75,8 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     case 0x1E: {   // attitude: pitch, roll, yaw, int16 rad * 10000
         if (pl < 6)
             return;
+        if (fr0g_v2)
+            break;   // the fr0g fast frame carries attitude
         const int16_t pi = (int16_t)be(p, 2), ro = (int16_t)be(p + 2, 2);
         D.roll = (int)(ro * 0.0572958f);
         D.pitch = -(int)(pi * 0.0572958f);   // Betaflight sends nose-down positive; HUD is nose-up positive
@@ -106,8 +111,50 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
         D.flags = fl;
         break;
     }
-    case 0x0C:   // RPM frame; source 0xF0 is the fr0gOS packet (see Betaflight telemetry/crsf.c)
-        if (pl >= 31 && p[0] == 0xF0) {
+    case 0x0C:   // RPM frame; sources 0xF0..0xF2 are fr0gOS packets (see Betaflight telemetry/crsf.c)
+        if (pl >= 7 && p[0] == 0xF2) {   // v2 craft name, sent every ~1.5 s
+            char nm[7];
+            memcpy(nm, p + 1, 6);
+            nm[6] = '\0';
+            int n = 6;
+            while (n > 0 && (nm[n - 1] == ' ' || nm[n - 1] == '\0'))
+                n--;
+            nm[n] = '\0';
+            memcpy(D.name, nm, (size_t)n + 1);
+            if (fr0g_seen)
+                since_fr0g = 0;
+            break;
+        }
+        if (pl >= 25 && p[0] == 0xF1) {   // v2 fast frame: everything the HUD draws, 24 bytes
+            const uint8_t *q = p + 1;
+            D.stk[0] = q[0];
+            D.stk[1] = q[1];
+            D.stk[2] = q[2];
+            D.stk[3] = q[3];
+            D.flags = q[4];
+            D.disarm_reason = q[5];
+            D.roll = (int16_t)be(q + 6, 2);
+            D.pitch = -(int)(int16_t)be(q + 8, 2);   // Betaflight nose-down positive; HUD nose-up positive
+            D.att_ok = true;
+            D.g10 = q[10];
+            rx_tenths = (int)be(q + 11, 2);
+            rx_tick = tick_ms;
+            if (rx_tenths < D.tenths - 20 || rx_tenths > D.tenths || !(D.flags & 1))
+                D.tenths = rx_tenths;
+            D.cv = (int)be(q + 13, 2);
+            D.thr = q[15];
+            int sum = 0;
+            for (int i = 0; i < 4; i++)
+                sum += (D.mot[i] = q[16 + i] * 250);
+            D.rpm200 = sum / 4 / 200;
+            D.da = (int)be(q + 20, 2);
+            D.mah = (int)be(q + 22, 2);
+            D.has_fr0g = fr0g_seen = fr0g_v2 = true;
+            since_fr0g = 0;
+            break;
+        }
+        if (pl >= 31 && p[0] == 0xF0) {   // v1 (fr0gOS 2.x FC firmware)
+            fr0g_v2 = false;
             uint32_t v[10];
             for (int i = 0; i < 10; i++)
                 v[i] = be(p + 1 + i * 3, 3);
