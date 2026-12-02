@@ -1,0 +1,29 @@
+name: fr0gOS goggle backpack
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install platformio wheel
+      - run: pio run -e HDZero_Goggle_ESP32_Backpack_via_UART
+      - name: Publish SD-card ELRS folder to fr0g-backpack-builds
+        run: |
+          B=.pio/build/HDZero_Goggle_ESP32_Backpack_via_UART
+          mkdir -p pub/ELRS
+          cp $B/firmware.bin $B/bootloader.bin $B/partitions.bin pub/ELRS/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin pub/ELRS/ || find ~/.platformio -name boot_app0.bin -exec cp {} pub/ELRS/ \; -quit
+          ls -la pub/ELRS
+          cd pub
+          git init -q -b fr0g-backpack-builds
+          git config user.name "fr0g-builds"
+          git config user.email "builds@users.noreply.github.com"
+          echo "${GITHUB_SHA}" > SOURCE_COMMIT
+          git add -A
+          git commit -qm "goggle backpack build @ ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-backpack-builds
