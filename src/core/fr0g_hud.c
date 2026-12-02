@@ -724,19 +724,12 @@ static void log_events(uint32_t ms) {
             snprintf(v, sizeof(v), "%d.%dA", pk_da / 10, pk_da % 10);
             log_push(ms, "MAX AMPS", v, C_VAL2);
         }
-        if (pk_rpm) {
-            snprintf(v, sizeof(v), "%d.%dK", pk_rpm / 1000, (pk_rpm % 1000) / 100);
-            log_push(ms, "MAX RPM", v, C_FRAME2);
-        }
-        if (pk_g >= 20) {
-            snprintf(v, sizeof(v), "%d.%dG", pk_g / 10, pk_g % 10);
-            log_push(ms, "MAX G", v, C_RED);
-        }
+        (void)pk_rpm, (void)pk_g;   // 3.5: MAX RPM / MAX G dropped from the log (Tom)
     }
     // a new warning while flying (not turtle / arming stuff) goes in the log too
     if (armed && D.wtxt[0] && strcmp(D.wtxt, p_wrn) != 0 && ms >= wrn_cool && !strstr(D.wtxt, "CRASH") && !strstr(D.wtxt, "FLIP") && !wrn_ignored(D.wtxt)) {
         const int ct = core_temp(D.wtxt);
-        if (ct < 0 || ct >= CPU_HOT_C) {
+        if (ct < 0 && !strstr(D.wtxt, "BAT")) {   // 3.5: temperature lives in the side bar, battery in the alert
             char title[24], hint[40];
             wrn_map(D.wtxt, title, sizeof(title), hint, sizeof(hint));
             if (ct >= 0) {
@@ -753,7 +746,7 @@ static void log_events(uint32_t ms) {
     (void)MODES;   // 2.16: AIR MODE / MODE entries dropped from the log (Tom: noise)
     if (batt > p_batt) {
         snprintf(v, sizeof(v), "%d.%02dV", D.cv / 100, D.cv % 100);
-        log_push(ms, batt == 2 ? "BATT CRIT" : "BATT LOW", v, batt == 2 ? C_RED : C_WARN);
+        (void)0;   // 3.5: BATT LOW dropped from the log (the alert covers it)
     }
     p_armed = armed;
     p_air = air;
@@ -1369,13 +1362,14 @@ static int dec(uint16_t ch) {
 
 uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
     if (row == ROW - 1) {
-        if (col < 10 && rb[0] == 0x100 + 0xFB) {
+        if (col < 11 && rb[0] == 0x100 + 0xFB) {
             if (col == 0) {
                 D.roll = dec(rb[1]) * 200 + dec(rb[2]) - 1800;
                 D.pitch = -(dec(rb[3]) * 200 + dec(rb[4]) - 1800);   // Betaflight: nose down positive; HUD: nose up positive
                 for (int i = 0; i < 4; i++)
                     D.mot[i] = dec(rb[5 + i]) * 250;
                 D.disarm_reason = dec(rb[9]);
+                D.temp_c = dec(rb[10]);   // fr0gOS 3.5 FC: core temperature (older FCs: 0 = unknown)
                 D.att_ok = true;
             }
             return 0x20;

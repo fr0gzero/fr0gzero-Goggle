@@ -29,18 +29,14 @@ static float st_pred(int i, uint32_t ms) {
             vel[i] = 0;
         raw[i] = v, raw_t[i] = ms;
     }
-    const uint32_t since = ms - raw_t[i];
-    if (since > per[i] * 2)
-        vel[i] = 0;   // stopped
-    const float lead = (float)(since < per[i] ? since : per[i]) * 0.8f;
-    float p = v + vel[i] * lead;
-    return p < -1 ? -1 : p > 1 ? 1 : p;
+    (void)vel, (void)per;
+    return v;   // 3.5: no lead. Prediction overshot then snapped back to the sample: that was the jitter
 }
 
 void fr0g_gimbal_tick(uint32_t ms) {
     const float dt = g_last ? (float)(ms - g_last) : 16.0f;
     g_last = ms;
-    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 18.0f);
+    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 28.0f);
     const float X[2] = {st_pred(0, ms), st_pred(2, ms)}, Y[2] = {st_pred(1, ms), st_pred(3, ms)};   // left: yaw / throttle, right: roll / pitch
     for (int i = 0; i < 2; i++) {
         gx[i] += (X[i] - gx[i]) * k;
@@ -156,6 +152,11 @@ static void plate(gimbal_t *g) {
 }
 
 void gimbal_draw(gimbal_t *g) {
+    const int k0 = g->stick & 1;
+    const float tsum = tx[k0][0] + ty[k0][0] + tx[k0][TRAIL / 2] + ty[k0][TRAIL / 2];
+    if (g->bg_ok && fabsf(gx[k0] - g->lx) < 0.002f && fabsf(gy[k0] - g->ly) < 0.002f && fabsf(tsum - g->lt) < 0.002f)
+        return;   // nothing moved: no redraw, no invalidate (keeps the goggle's frame time down)
+    g->lx = gx[k0], g->ly = gy[k0], g->lt = tsum;
     if (!g->bg_ok)
         plate(g);
     f3cv_t *c = &g->c;

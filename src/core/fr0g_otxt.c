@@ -30,20 +30,36 @@ void ot_make(otxt_t *t, lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, in
     lv_label_set_text(t->l, "");
     lv_obj_set_pos(t->l, x, y);
     t->x = x, t->y = y, t->opa = 255;
-    t->acc = lv_color_hex(0xFF2A3A);
+    t->acc = lv_color_hex(0x9AA3B0);
     t->mode = OT_DECODE;
     if (n_reg < OT_MAX)
         REG[n_reg++] = t;
 }
-void ot_mode(otxt_t *t, int mode, lv_color_t accent) { t->mode = (uint8_t)mode, t->acc = accent; }
+// accent is ignored since 3.5: coloured text over the video gets a dark fringe from the goggle's OSD blend,
+// so the decoding glyphs are a soft grey and the text itself stays white
+void ot_mode(otxt_t *t, int mode, lv_color_t accent) { (void)accent, t->mode = (uint8_t)mode, t->acc = lv_color_hex(0x9AA3B0); }
 void ot_replay(otxt_t *t) {
     if (!t->l)
         return;
     t->t0 = ot_now, t->anim = true;
 }
+static bool same_shape(const char *a, const char *b) {   // equal apart from digits: a number ticking over
+    for (; *a && *b; a++, b++) {
+        const bool da = *a >= '0' && *a <= '9', db = *b >= '0' && *b <= '9';
+        if (da != db || (!da && *a != *b))
+            return false;
+    }
+    return *a == *b;
+}
 void ot_set(otxt_t *t, const char *s) {
     if (!t->l || strcmp(t->tgt, s) == 0)
         return;
+    if (t->tgt[0] && same_shape(t->tgt, s)) {   // keep it persistent: no replay for a value update
+        snprintf(t->tgt, sizeof(t->tgt), "%s", s);
+        if (!t->anim)
+            lv_label_set_text(t->l, t->tgt);
+        return;
+    }
     snprintf(t->tgt, sizeof(t->tgt), "%s", s);
     for (char *q = t->tgt; *q; q++)
         if (*q == '#')
@@ -212,7 +228,7 @@ int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
     static int sev = 0;
     static uint32_t w_ms = 0;
     const int ct = core_temp(D.wtxt);
-    if (D.wtxt[0] && (ct < 0 || ct >= CPU_HOT_C) && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT")) {
+    if (D.wtxt[0] && ct < 0 && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT")) {   // temperature: side bar only
         int k = 0;
         for (const char *q = D.wtxt; *q && k < 15; q++)
             if (!(*q == ' ' && (k == 0 || w[k - 1] == ' ')))
@@ -220,8 +236,6 @@ int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
         while (k > 0 && w[k - 1] == ' ')
             k--;
         w[k] = '\0';
-        if (ct >= 0)
-            snprintf(w, sizeof(w), "FC HOT %dC", ct);
         sev = (D.wsev >= 3 || ct >= 0 || strstr(D.wtxt, "FLIP") || strstr(D.wtxt, "RX")) ? 2 : 1;
         w_ms = ms;
     } else if (ms - w_ms > 2000)
@@ -232,9 +246,18 @@ int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
 
 // ---- one alert block for every theme, bottom-left over the video above like & subscribe:
 // low battery (blinking, with voltage and time to 3.30 V) beats Betaflight warnings.
+// White text (coloured text fringes over the video); the colour lives in a solid accent stripe beside it.
 void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *sub, int x, int sh, float s) {
-    ot_make(&a->big, p, big, lv_color_hex(0xFF2A3A), x, sh - (int)lrintf(176 * s), (int)lrintf(2 * s));
-    ot_make(&a->sub, p, sub, lv_color_hex(0xFFFFFF), x, sh - (int)lrintf(176 * s) + lv_font_get_line_height(big) + (int)lrintf(2 * s), (int)lrintf(1 * s));
+    const int y = sh - (int)lrintf(176 * s), lh = lv_font_get_line_height(big), bw = (int)lrintf(5 * s), gap = (int)lrintf(10 * s);
+    a->bar = lv_obj_create(p);
+    lv_obj_remove_style_all(a->bar);
+    lv_obj_set_pos(a->bar, x, y + lh / 8);
+    lv_obj_set_size(a->bar, bw, lh * 3 / 4 + lv_font_get_line_height(sub));
+    lv_obj_set_style_bg_opa(a->bar, LV_OPA_COVER, 0);
+    lv_obj_add_flag(a->bar, LV_OBJ_FLAG_HIDDEN);
+    ot_make(&a->big, p, big, lv_color_hex(0xF2F4F7), x + bw + gap, y, 0);
+    ot_make(&a->sub, p, sub, lv_color_hex(0xF2F4F7), x + bw + gap, y + lh + (int)lrintf(1 * s), 0);
+    ot_mode(&a->big, OT_DECODE, lv_color_hex(0)), ot_mode(&a->sub, OT_TYPE, lv_color_hex(0));
     ot_hide(&a->big, true), ot_hide(&a->sub, true);
 }
 void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color_t yel, lv_color_t ink) {
@@ -254,11 +277,23 @@ void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color
     }
     const bool show = sev && !suppress;
     ot_hide(&a->big, !show), ot_hide(&a->sub, !show || !sub[0]);
+    if (lv_obj_has_flag(a->bar, LV_OBJ_FLAG_HIDDEN) == show) {
+        if (show)
+            lv_obj_clear_flag(a->bar, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(a->bar, LV_OBJ_FLAG_HIDDEN);
+    }
     if (!show)
         return;
     ot_set(&a->big, big);
     ot_set(&a->sub, sub);
-    ot_col(&a->big, sev >= 2 ? red : yel);
-    ot_col(&a->sub, ink);
-    ot_opa(&a->big, sev == 3 && !fr0g_low_blink(ms) ? 0 : 255);   // crisp on/off blink
+    ot_col(&a->big, ink), ot_col(&a->sub, ink);
+    const lv_color_t bc = sev >= 2 ? red : yel;
+    if (lv_obj_get_style_bg_color(a->bar, 0).full != bc.full)
+        lv_obj_set_style_bg_color(a->bar, bc, 0);
+    const bool on = !(sev == 3 && !fr0g_low_blink(ms));
+    ot_opa(&a->big, on ? 255 : 0);   // crisp blink: the words and the stripe together
+    const lv_opa_t bo = on ? LV_OPA_COVER : LV_OPA_TRANSP;
+    if (lv_obj_get_style_bg_opa(a->bar, 0) != bo)
+        lv_obj_set_style_bg_opa(a->bar, bo, 0);
 }

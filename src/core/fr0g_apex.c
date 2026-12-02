@@ -52,6 +52,8 @@ typedef struct {
     lv_obj_t *gv[2], *slotL[2], *slotR[2], *hdl, *ctr2;   // slot[0] HDZero, slot[1] analog
     f3cv_t tr2;
     bool rc_was;
+    float last_thr, last_g, last_gp;
+    lv_obj_t *rc_bar;
     uint8_t pop_seen;
     otxt_t pop, pop_s, card[2], warn, rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
     lv_obj_t *pop_bar;
@@ -160,7 +162,7 @@ static void gauge_map(int fi, float s) {
                             continue;
                         cov[k]++;
                         tsum[k] += t;
-                        if (k == 0 && fmodf(t * 26.0f, 1.0f) > 0.75f)
+                        if (fmodf(t * (k == 0 ? 26.0f : 22.0f), 1.0f) > 0.75f)
                             gap++;
                     }
                 }
@@ -170,7 +172,7 @@ static void gauge_map(int fi, float s) {
                 m[0] = 0;
                 continue;
             }
-            m[0] = (uint8_t)(k + 1) | (k == 0 && gap * 2 > cov[0] ? 0x80 : 0);
+            m[0] = (uint8_t)(k + 1) | (gap * 2 > cov[k] ? 0x80 : 0);
             m[1] = (uint8_t)(cov[k] * 255 / 16);
             m[2] = (uint8_t)lrintf(255 * tsum[k] / cov[k]);
         }
@@ -178,7 +180,10 @@ static void gauge_map(int fi, float s) {
 static lv_color_t thr_col(float t) {
     return t < 0.6f ? lv_color_mix(AX_YEL, AX_GRN, (uint8_t)(255 * t / 0.6f)) : lv_color_mix(AX_RED, AX_YEL, (uint8_t)(255 * (t - 0.6f) / 0.4f));
 }
-static void draw_gauge(ax_t *u, int fi, float thr, float rpm) {
+static lv_color_t g_col(float t) {   // G arc: violet, hotter toward red at the top
+    return t < 0.6f ? lv_color_mix(AX_PUR, lv_color_hex(0x6A5CFF), (uint8_t)(255 * t / 0.6f)) : lv_color_mix(AX_RED, AX_PUR, (uint8_t)(255 * (t - 0.6f) / 0.4f));
+}
+static void draw_gauge(ax_t *u, int fi, float thr, float gv, float gpk) {
     f3cv_t *c = &u->g;
     for (int i = 0; i < c->w * c->h; i++) {
         const uint8_t *m = g_map[fi][i];
@@ -192,7 +197,7 @@ static void draw_gauge(ax_t *u, int fi, float thr, float rpm) {
         if (k == 1)
             col = (m[0] & 0x80) ? AX_BG : (thr > 0.005f && t <= thr) ? thr_col(t) : AX_TRK;
         else
-            col = (rpm > 0.005f && t <= rpm) ? AX_CYA : AX_TRK;
+            col = (m[0] & 0x80) ? AX_BG : (gv > 0.005f && t <= gv) ? g_col(t) : (gpk > 0.01f && fabsf(t - gpk) < 0.03f) ? AX_INK : AX_TRK;
         c->b[i] = lv_color_mix(col, AX_BG, m[1]);
     }
     lv_obj_invalidate(u->cg);
@@ -264,9 +269,9 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     txt(Lc, lb, AX_DIM, 0, S(98), "THR");
     u->thr = txt(Lc, i34, AX_INK, 0, S(108), "");
     u->thr_p = txt(Lc, i16, AX_INK, 0, S(124), "%");
-    txt(Lc, lb, AX_CYA, 0, S(166), "RPM");
-    u->rpm = txt(Lc, i26, AX_CYA, 0, S(176), "");
-    u->rpm_k = txt(Lc, i16, AX_CYA, 0, S(184), "k");
+    txt(Lc, lb, AX_PUR, 0, S(166), "G-FORCE");
+    u->rpm = txt(Lc, i26, AX_INK, 0, S(176), "");
+    u->rpm_k = txt(Lc, i16, AX_INK, 0, S(184), "G");
     // big left gimbal
     const gimbal_style_t GS = {AX_BG, lv_color_hex(0x14161B), AX_LINE, AX_DIM, AX_INK, AX_RED, AX_RED, AX_CYA, false};
     for (int k = 0; k < 2; k++) {
@@ -294,7 +299,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
             u->mseg[k][j] = fill(Lc, S(k * 35), S(506 + 52 - j * 4), S(28), S(3), AX_LINE);
         u->motv[k] = txt(Lc, t11, AX_INK, S(k * 35 + 1), S(562), "");
     }
-    txt(Lc, lb, AX_DIM, 0, S(588), "G-FORCE");
+    txt(Lc, lb, AX_DIM, 0, S(588), "G TRACE");
     u->gval = rtxt(Lc, i16, AX_INK, S(582));
     u->gpk = txt(Lc, lb, AX_PUR, S(60), S(588), "");
     u->chg = canvas(Lc, &u->hg, b_hg[fhd], 0, S(606), iw, S(62));
@@ -361,14 +366,19 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     flashbar(u->pop_bar, 0, 0, S(28), S(5), AX_RED);
     lv_obj_set_size(u->pop_bar, S(36), S(6));
     lv_obj_set_pos(u->pop_bar, vx, S(26) + lv_font_get_line_height(i46) + S(10));
-    ot_make(&u->pop_s, R, i20, AX_CYA, vx + S(40), S(26) + lv_font_get_line_height(i46) + S(2), S(1));
+    ot_make(&u->pop_s, R, i20, AX_INK, vx + S(40), S(26) + lv_font_get_line_height(i46) + S(2), S(1));
     ot_make(&u->card[0], R, i20, AX_INK, vx, u->SH - S(84), S(2));
-    ot_make(&u->card[1], R, t13, AX_YEL, vx, u->SH - S(58), S(1));
+    ot_make(&u->card[1], R, t13, AX_INK, vx, u->SH - S(58), S(1));
     ot_set(&u->card[0], "LIKE & SUBSCRIBE"), ot_set(&u->card[1], "youtube.com/@fr0gzerofpv");
     ot_make(&u->warn, R, i20, AX_YEL, vx, u->SH - S(130), S(2));
     alert_make(&u->al, R, i34, t13, vx, u->SH, s);
     const int rx = u->BAR + S(40);
-    ot_make(&u->rc_h, R, F(fr0g_tbl_15, fr0g_tbl_15), AX_RED, rx, S(96), S(1));
+    u->rc_bar = box(R);
+    flashbar(u->rc_bar, 0, 0, S(22), S(6), AX_RED);
+    lv_obj_set_size(u->rc_bar, S(30), S(6));
+    lv_obj_set_pos(u->rc_bar, rx, S(104));
+    lv_obj_add_flag(u->rc_bar, LV_OBJ_FLAG_HIDDEN);
+    ot_make(&u->rc_h, R, i20, AX_INK, rx + S(36), S(92), S(1));
     ot_set(&u->rc_h, "SESSION REPORT");
     ot_make(&u->rc_t, R, F(fr0g_tbi_69, fr0g_tbi_69), AX_INK, rx, S(116), S(2));
     for (int i = 0; i < 6; i++) {
@@ -378,7 +388,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
     ot_make(&u->b_t, R, i34, AX_INK, rx, S(150), S(2));
-    ot_make(&u->b_c, R, i20, AX_CYA, rx, S(200), S(1));
+    ot_make(&u->b_c, R, i20, AX_INK, rx, S(200), S(1));
     for (int i = 0; i < 4; i++) {
         ot_make(&u->b_l[i], R, i20, AX_INK, rx, S(246 + i * 32), S(1));
         ot_make(&u->b_v[i], R, i20, AX_INK, rx + S(260), S(246 + i * 32), S(1));
@@ -419,12 +429,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     if (!show)
         return;
     const bool armed = D.flags & 1, air = D.flags & 32, flash = (ms / 250) % 2;
-    static float thr_s = 0, rpm_s = 0, rfull = 45000;
+    static float thr_s = 0, rpm_s = 0, rfull = 45000, g_s = 1;
     thr_s += (D.thr - thr_s) * 0.35f;
     int mavg = 0;
     for (int k = 0; k < 4; k++)
         mavg += D.mot[k] / 4;
     rpm_s += (mavg - rpm_s) * 0.35f;
+    g_s += (D.g10 / 10.0f - g_s) * 0.35f;
     if (mavg > rfull)
         rfull = mavg;
 
@@ -464,6 +475,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     }
     static uint32_t draw_ms = 0;
     const bool redraw = ms - draw_ms >= 40;
+    static uint32_t hist_ms = 0;
+    const bool hist_due = redraw && ms - hist_ms >= 120;   // histories move slowly: redraw them at 8 Hz
+    if (hist_due)
+        hist_ms = ms;
     if (redraw)
         draw_ms = ms;
 
@@ -474,7 +489,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     char best[4][16], gch[16];
     snprintf(nm, sizeof(nm), "%s", cn[0] ? cn : "?");
     snprintf(thr, sizeof(thr), "%d", (int)lrintf(thr_s));
-    snprintf(rpm, sizeof(rpm), "%d.%d", (int)rpm_s / 1000, ((int)rpm_s % 1000) / 100);
+    snprintf(rpm, sizeof(rpm), "%d.%d", (int)(g_s * 10 + 0.5f) / 10, (int)(g_s * 10 + 0.5f) % 10);
     static const int MORD[4] = {3, 1, 2, 0};
     for (int k = 0; k < 4; k++) {
         const int r = D.mot[MORD[k]];
@@ -504,10 +519,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         snprintf(vtx, sizeof(vtx), "VTX %d/8", FG.vtx_temp);
     else
         snprintf(vtx, sizeof(vtx), "VTX --");
+    if (D.temp_c > 0)
+        core_c = D.temp_c;
     if (core_c >= 0)
-        snprintf(core, sizeof(core), "CORE %dC", core_c);
+        snprintf(core, sizeof(core), "FC %dC", core_c);
     else
-        snprintf(core, sizeof(core), "CORE OK");
+        snprintf(core, sizeof(core), "FC --C");
     snprintf(best[0], 16, "%d.%d", F3.peak_g10 / 10, F3.peak_g10 % 10);
     snprintf(best[1], 16, "%d.%dk", best_rpm / 1000, (best_rpm % 1000) / 100);
     if (F3.spin > 0)
@@ -601,7 +618,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->vtx, vtx);
         set_tc(u->vtx, FG.vtx_temp >= 7 ? AX_RED : FG.vtx_temp >= 5 ? AX_YEL : AX_INK);
         set_txt(u->core, core);
-        set_tc(u->core, core_c >= CPU_HOT_C ? AX_RED : core_c >= 70 ? AX_YEL : AX_INK);
+        set_tc(u->core, core_c > 80 ? AX_RED : AX_INK);
         const lv_color_t BC[4] = {AX_PUR, AX_GRN, AX_INK, AX_YEL};
         for (int i = 0; i < 4; i++) {
             set_txt(u->best_v[i], best[i]);
@@ -642,8 +659,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             snprintf(t, sizeof(t), "ROL %+4d   PIT %+4d", (int)lrintf(fr0g_gimbal_x(1) * 100), (int)lrintf(fr0g_gimbal_y(1) * 100));
             set_txt(u->gv[1], t);
         }
-        if (redraw) {
-            draw_gauge(u, f, clampf(thr_s / 100.0f), clampf(rpm_s / rfull));
+        {
+            const float gt = clampf(thr_s / 100.0f), gg = clampf(g_s / 5.0f), gp = clampf(F3.peak_g10 / 50.0f);
+            if (fabsf(gt - u->last_thr) > 0.004f || fabsf(gg - u->last_g) > 0.004f || fabsf(gp - u->last_gp) > 0.004f) {
+                u->last_thr = gt, u->last_g = gg, u->last_gp = gp;
+                draw_gauge(u, f, gt, gg, gp);
+            }
+        }
+        if (redraw && hist_due) {
             f3_clear(&u->hg, AX_BG);
             dashed(&u->hg, (int)(u->hg.h - 1 - (u->hg.h - 3) * 1.0f / 4), AX_LINE);
             hist_line(&u->hg, h_g, HN, 0, 4, AX_PUR, true, s);
@@ -678,8 +701,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             u->pop_seen = (uint8_t)F3.pop_seq;
             ot_replay(&u->pop), ot_delay(&u->pop_s, 160);
         }
-        ot_col(&u->pop, F3.pop_kind == F3_POP_PB ? (flash ? AX_PUR : AX_INK) : AX_INK);
-        ot_col(&u->pop_s, F3.pop_kind == F3_POP_PB ? AX_PUR : AX_CYA);
+        ot_col(&u->pop, AX_INK);
+        ot_col(&u->pop_s, AX_INK);
+        {   // the colour is in the stripe: purple for a personal best
+            const lv_color_t pc = F3.pop_kind == F3_POP_PB ? AX_PUR : AX_RED;
+            for (uint32_t i = 0; i < lv_obj_get_child_cnt(u->pop_bar); i++)
+                set_bg(lv_obj_get_child(u->pop_bar, (int32_t)i), pc);
+        }
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
         const bool ph = rc || bt || popa == 0;
         ot_hide(&u->pop, ph), ot_hide(&u->pop_s, ph);
@@ -688,6 +716,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_hide(&u->warn, true);
         alert_tick(&u->al, ms, rc || bt, AX_RED, AX_YEL, AX_INK);
         ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
+        set_hidden(u->rc_bar, !rc);
         if (rc) {
             ot_set(&u->rc_t, rct);
             ot_set(&u->rc_c, F3.rc_combo);
@@ -701,7 +730,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (on) {
                 ot_set(&u->rc_l[i], F3.rc_l[j]);
                 ot_set(&u->rc_v[i], F3.rc_v[j]);
-                ot_col(&u->rc_v[i], strstr(F3.rc_v[j], "PB") ? AX_PUR : AX_INK);
+                ot_col(&u->rc_v[i], AX_INK);
             }
         }
         if (rc_start) {   // the report builds up line by line
@@ -717,7 +746,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (on) {
                 ot_set(&u->b_l[i], BOOT.line[i]);
                 ot_set(&u->b_v[i], BOOT.val[i]);
-                ot_col(&u->b_v[i], BOOT.ok[i] ? AX_GRN : AX_YEL);
+                ot_col(&u->b_v[i], AX_INK);
             }
         }
         if (bt) {

@@ -149,6 +149,8 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.rpm200 = sum / 4 / 200;
             D.da = (int)be(q + 20, 2);
             D.mah = (int)be(q + 22, 2);
+            if (pl >= 28)
+                D.temp_c = q[24];   // fr0gOS 3.5 FC
             D.has_fr0g = fr0g_seen = fr0g_v2 = true;
             since_fr0g = 0;
             break;

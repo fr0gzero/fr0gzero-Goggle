@@ -18,6 +18,7 @@ typedef struct {
     // analog quads (ELRS telemetry via the backpacks)
     bool analog;         // data came from ELRS telemetry, not the HDZero OSD stream
     bool has_fr0g;       // fr0gOS telemetry frame seen (sticks, motors, name)
+    int temp_c;          // FC core temperature, C (fr0gOS FC), 0 = unknown
     int rssi_dbm;        // uplink RSSI, dBm (negative), 0 = unknown
     int alt_dm;          // baro altitude, decimetres, -999999 = unknown
 } fr0g_data_t;
@@ -38,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.40"
+#define FR0G_VERSION "3.50"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -138,6 +139,7 @@ void fr0g_otxt_tick(uint32_t ms);
 int fr0g_specs(const char *name, const char **l, const char **v, int max);
 typedef struct {
     otxt_t big, sub;
+    lv_obj_t *bar;
 } alert_t;
 int fr0g_warn_text(char *out, size_t n, uint32_t ms);
 void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *sub, int x, int sh, float s);
@@ -161,7 +163,7 @@ typedef struct {
     bool bg_ok;
     int stick;   // 0 left (yaw / throttle), 1 right (roll / pitch)
     gimbal_style_t st;
-    float s;
+    float s, lx, ly, lt;   // last drawn: skip the redraw when nothing moved
 } gimbal_t;
 void fr0g_gimbal_tick(uint32_t ms);
 float fr0g_gimbal_x(int stick);
