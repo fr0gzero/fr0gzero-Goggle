@@ -1093,6 +1093,7 @@ static void boot_update(uint32_t ms, bool armed) {
 static void tick(lv_timer_t *tm) {
     (void)tm;
     const uint32_t ms = now_ms();
+    fr0g_tlm_tick(ms);
     // hold the HUD through short video/OSD dropouts instead of blinking it off
     const bool live = (ms - seen_ms) < 3000;
     static uint32_t prev_seen = 0;

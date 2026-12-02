@@ -10,6 +10,19 @@
 #include "fr0g_hud_int.h"
 #include "ui/page_common.h"
 
+// ELRS telemetry is slow (a fr0g frame can be seconds apart at low telemetry ratios), so the flight clock
+// runs locally between frames instead of jumping 0:00 -> 0:06 -> 0:12
+static int rx_tenths;
+static uint32_t rx_tick, tick_ms;
+void fr0g_tlm_tick(uint32_t ms) {
+    tick_ms = ms;
+    if (!D.analog || !D.has_fr0g || !(D.flags & 1) || ms - rx_tick > 15000)
+        return;
+    const int t = rx_tenths + (int)((ms - rx_tick) / 100);
+    if (t > D.tenths)
+        D.tenths = t;
+}
+
 static uint32_t be(const uint8_t *p, int n) {
     uint32_t v = 0;
     for (int i = 0; i < n; i++)
@@ -50,7 +63,10 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     case 0x14:   // link statistics: rssi1, rssi2, LQ, snr, antenna, mode, power, d-rssi, d-LQ, d-snr
         if (pl < 3)
             return;
-        D.rssi_dbm = -(int)(p[p[4] ? 1 : 0]);
+    {   // spec says "dBm * -1" (44 = -44 dBm) but ELRS sends it as int8 (-44 -> 212): accept both
+        const int r = (int8_t)p[p[4] ? 1 : 0];
+        D.rssi_dbm = r < 0 ? r : -r;
+    }
         D.lq = p[2];
         break;
     case 0x1E: {   // attitude: pitch, roll, yaw, int16 rad * 10000
@@ -102,7 +118,10 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.flags = (v[1] >> 8) & 0xFF;
             D.disarm_reason = v[1] & 0xFF;
             D.g10 = (v[2] >> 16) & 0xFF;
-            D.tenths = v[2] & 0xFFFF;
+            rx_tenths = (int)(v[2] & 0xFFFF);
+            rx_tick = tick_ms;
+            if (rx_tenths < D.tenths - 20 || rx_tenths > D.tenths || !(D.flags & 1))
+                D.tenths = rx_tenths;   // never step the clock backwards while it's running
             char nm[7];
             for (int i = 0; i < 3; i++) {
                 nm[i] = (char)((v[3] >> (16 - 8 * i)) & 0xFF);
