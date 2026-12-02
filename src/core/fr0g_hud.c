@@ -1386,6 +1386,14 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
 }
 
 void fr0g_hud_seen(void) { seen_ms = now_ms(); }
+// armed quad with fresh HUD data in the last 10 s (also covers a brief video/telemetry dropout)
+bool fr0g_hud_flying(void) {
+    static uint32_t last_armed = 0;
+    const uint32_t ms = now_ms();
+    if ((D.flags & 1) && ms - seen_ms < 3000)
+        last_armed = ms ? ms : 1;
+    return last_armed && ms - last_armed < 10000;
+}
 
 // ---- battery colour ramp (fr0gOS 2.14), shared by every theme
 static float batt_cv = -1;

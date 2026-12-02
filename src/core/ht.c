@@ -63,9 +63,16 @@ static void *head_alarm_thread(void *arg);
 
 ///////////////////////////////////////////////////////////////////////////////
 // no motion to disable OLED display
+bool fr0g_hud_flying(void);   // fr0g_hud.c
+
 static void detect_motion(bool is_moving) {
     static oled_motion_detect_state_t state = OLED_MD_DETECTING;
     static int cnt = 0;
+
+    // fr0gOS: never dim/blank the screen or kill the receiver while a quad is armed. A still head during a cruise
+    // (or goggles strapped tight) was tripping the stock no-motion "Auto Off": dim, then screen + RF off a minute later.
+    if (fr0g_hud_flying())
+        is_moving = true;
 
     switch (state) {
     case OLED_MD_DETECTING:

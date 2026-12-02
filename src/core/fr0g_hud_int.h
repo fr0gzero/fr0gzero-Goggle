@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "2.17"
+#define FR0G_VERSION "2.18"
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_tlm_crsf(const uint8_t *f, int len);   // one CRSF telemetry frame from the goggle's ELRS backpack
 #include "fr0g_gog.h"
