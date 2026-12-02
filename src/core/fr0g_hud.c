@@ -1,5 +1,6 @@
 #include "fr0g_hud.h"
 #include "fr0g_hud_int.h"
+#include "ui/page_common.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -108,6 +109,7 @@ static hud_t U[2];
 static bool created[2];
 static lv_timer_t *timer;
 static void tick(lv_timer_t *tm);
+static lv_obj_t *diag[2];
 static lv_color_t gbuf_hd[136 * 82], gbuf_fhd[204 * 123];
 static lv_color_t ball_hd[132 * 132], ball_fhd[198 * 198], tpl_hd[132 * 132], tpl_fhd[198 * 198];
 
@@ -570,6 +572,18 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_an_create(fhd, parent);
     fr0g_pinball_create(fhd, parent);
     fr0g_scope_create(fhd, parent);
+    {   // analog with no ELRS telemetry yet: say so, with counters, instead of blank bars
+        LV_FONT_DECLARE(fr0g_dvb_13);
+        LV_FONT_DECLARE(fr0g_dvb_20);
+        diag[fhd] = lv_label_create(parent);
+        lv_obj_set_style_text_font(diag[fhd], fhd ? &fr0g_dvb_20 : &fr0g_dvb_13, 0);
+        lv_obj_set_style_text_color(diag[fhd], lv_color_hex(0xFFD21F), 0);
+        lv_obj_set_style_bg_color(diag[fhd], lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(diag[fhd], LV_OPA_COVER, 0);
+        lv_obj_set_pos(diag[fhd], S(10) - lv_obj_get_style_pad_left(parent, LV_PART_MAIN), S(10) - lv_obj_get_style_pad_top(parent, LV_PART_MAIN));
+        lv_label_set_text(diag[fhd], "");
+        lv_obj_add_flag(diag[fhd], LV_OBJ_FLAG_HIDDEN);
+    }
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1108,6 +1122,27 @@ static void tick(lv_timer_t *tm) {
         if (created[f])
             set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || scope);
     fr0g_own_osd = live && (amber || swiss || pit || an || pinball || scope);
+    {
+        const bool an_src = g_source_info.source == SOURCE_AV_MODULE;
+        for (int f = 0; f < 2; f++)
+            if (diag[f]) {
+                const bool sh = an_src && !live;
+                if (sh) {
+                    char t[160];
+                    snprintf(t, sizeof(t), "fr0gOS %s\nANALOG\nNO ELRS\nTELEMETRY\n\nframes %d\nfr0g %d\nlast %s%02X", FR0G_VERSION,
+                             fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type < 0 ? "--" : "0x",
+                             fr0g_tlm_last_type < 0 ? 0 : fr0g_tlm_last_type);
+                    if (strcmp(lv_label_get_text(diag[f]), t))
+                        lv_label_set_text(diag[f], t);
+                }
+                if (lv_obj_has_flag(diag[f], LV_OBJ_FLAG_HIDDEN) == sh) {
+                    if (sh)
+                        lv_obj_clear_flag(diag[f], LV_OBJ_FLAG_HIDDEN);
+                    else
+                        lv_obj_add_flag(diag[f], LV_OBJ_FLAG_HIDDEN);
+                }
+            }
+    }
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);

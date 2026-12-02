@@ -17,7 +17,13 @@ static uint32_t be(const uint8_t *p, int n) {
     return v;
 }
 
+int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type = -1;
 void fr0g_tlm_crsf(const uint8_t *f, int len) {
+    fr0g_tlm_frames++;   // counted for the "waiting for telemetry" screen, whatever the source
+    if (len >= 3)
+        fr0g_tlm_last_type = f[2];
+    if (len >= 4 && f[2] == 0x0C && f[3] == 0xF0)
+        fr0g_tlm_fr0g++;
     if (len < 4 || g_source_info.source != SOURCE_AV_MODULE)
         return;
     const int flen = f[1];   // type + payload + crc
