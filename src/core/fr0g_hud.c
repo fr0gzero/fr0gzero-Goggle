@@ -587,7 +587,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
         lv_obj_add_flag(diag[fhd], LV_OBJ_FLAG_HIDDEN);
     }
     if (!timer)
-        timer = lv_timer_create(tick, 16, NULL);
+        timer = lv_timer_create(tick, 33, NULL);   // 3.5.1: 30 Hz. The goggle redraws the whole screen for any change (full_refresh), so 60 Hz HUD updates starved it: flicker
 #undef S
 }
 

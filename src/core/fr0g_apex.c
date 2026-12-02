@@ -556,6 +556,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         if (!a_made[f])
             continue;
         ax_t *u = &A[f];
+        if (lv_obj_has_flag(lv_obj_get_parent(u->root), LV_OBJ_FLAG_HIDDEN) && a_made[!f])
+            continue;   // only the resolution on screen does the work (halves the drawing)
         const float s = u->s;
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));
