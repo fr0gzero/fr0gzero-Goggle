@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.03"
+#define FR0G_VERSION "3.10"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -109,3 +109,22 @@ void fr0g_an_tick(uint32_t ms, int64_t card_t, int theme);   // 0 glass, 1 bluep
 void fr0g_batt_update(uint32_t ms);
 int fr0g_batt_level(void);   // 0 ok, 1 yellow, 2 orange, 3 red
 lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms);
+
+// ---- fr0gOS 3.1 shared (fr0g_otxt.c)
+#define OT_SH 6
+typedef struct {
+    lv_obj_t *l, *sh[OT_SH];
+    int o, x, y;
+    lv_opa_t opa;
+} otxt_t;   // outlined text over the video: no box
+void ot_make(otxt_t *t, lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, int o);
+void ot_set(otxt_t *t, const char *s);
+void ot_col(otxt_t *t, lv_color_t c);
+void ot_opa(otxt_t *t, lv_opa_t a);
+void ot_hide(otxt_t *t, bool h);
+void ot_right(otxt_t *t, int x_right);
+int fr0g_specs(const char *name, const char **l, const char **v, int max);
+int fr0g_low_batt(void);          // 0 fine, 1 low, 2 critical
+bool fr0g_low_blink(uint32_t ms); // false = the "off" half of the low-battery blink
+void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);

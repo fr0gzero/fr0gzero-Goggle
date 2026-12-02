@@ -571,6 +571,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_pit_create(fhd, parent);
     fr0g_an_create(fhd, parent);
     fr0g_pinball_create(fhd, parent);
+    fr0g_navy_create(fhd, parent);
     fr0g_scope_create(fhd, parent);
     {   // analog with no ELRS telemetry yet: say so, with counters, instead of blank bars
         LV_FONT_DECLARE(fr0g_dvb_13);
@@ -1117,12 +1118,12 @@ static void tick(lv_timer_t *tm) {
     const bool gouache = false, arcade = false, swiss = false,
                pit = false, amber = live && !an && strcmp(cn, "5-1") == 0;
     // fr0gOS 3.0: 4-2 Pinball (HDZero), 4-1 Scope (analog). Pit Wall and Swiss Mono parked.
-    const bool pinball = live && !an && strcmp(cn, "4-2") == 0, scope = live && an && strcmp(cn, "4-1") == 0;
+    const bool navy = live && !an && strcmp(cn, "4-2") == 0, pinball = false, scope = live && an && strcmp(cn, "4-1") == 0;
     const int an_theme = !live || !an || swiss || scope ? -1 : strcmp(cn, "7") == 0 ? 0 : strcmp(cn, "6-1") == 0 ? 1 : 2;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || scope);
-    fr0g_own_osd = live && (amber || swiss || pit || an || pinball || scope);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || navy || scope);
+    fr0g_own_osd = live && (amber || swiss || pit || an || pinball || navy || scope);
     {
         const bool an_src = g_source_info.source == SOURCE_AV_MODULE;
         for (int f = 0; f < 2; f++)
@@ -1152,6 +1153,7 @@ static void tick(lv_timer_t *tm) {
         fr0g_pit_tick(ms, -1, false);
         fr0g_an_tick(ms, -1, -1);
         fr0g_pinball_tick(ms, -1, false);
+        fr0g_navy_tick(ms, -1, false);
         fr0g_scope_tick(ms, -1, false);
         fr0g3_tick(ms, false);
         return;
@@ -1172,8 +1174,9 @@ static void tick(lv_timer_t *tm) {
     fr0g_an_tick(ms, card_t, an_theme);
     fr0g3_tick(ms, true);
     fr0g_pinball_tick(ms, card_t, pinball);
+    fr0g_navy_tick(ms, card_t, navy);
     fr0g_scope_tick(ms, card_t, scope);
-    if (gouache || amber || arcade || swiss || pit || an || pinball || scope)
+    if (gouache || amber || arcade || swiss || pit || an || pinball || navy || scope)
         return;
 
     // history (4 Hz)
