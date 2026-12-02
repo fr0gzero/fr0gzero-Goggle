@@ -24,7 +24,7 @@ typedef struct {
     float s;
     int SW, SH, BAR;
     lv_obj_t *root;
-    lv_obj_t *head, *sub, *volt, *vbar, *mahamp, *lq, *lqbar, *log[4], *cursor;
+    lv_obj_t *head, *sub, *volt, *vbar, *mahamp, *lq, *lqbar, *log[4], *cursor, *gog[5];
     lv_obj_t *tim, *status, *mode, *mrow[4], *thr, *thrbar, *att;
     lv_obj_t *hor;
     lv_color_t *hor_buf;
@@ -174,6 +174,11 @@ void fr0g_amber_create(uint8_t fhd, lv_obj_t *parent) {
     for (int i = 0; i < 4; i++)
         u->log[i] = text(L, f, A_ON, S(8), S(252 + i * 18));
     u->cursor = fill(L, S(8), S(252 + 4 * 18), S(8), S(15), A_ON);
+    // goggle status (was the stock HDZero overlay)
+    l = text(L, f, A_DIM, S(8), S(352));
+    lv_label_set_text(l, "GOGGLE");
+    for (int i = 0; i < 5; i++)
+        u->gog[i] = text(L, f, A_ON, S(8), S(370 + i * 18));
 
     // ---- right
     l = text(Rb, f, A_DIM, S(8), S(8));
@@ -379,6 +384,25 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
     bl[5][0] = '\0';
     snprintf(bl[6], sizeof(bl[6]), "> fly it, break it, fix it, send it again%s", flash ? "_" : " ");
 
+    // goggle status lines, 18 chars max
+    char gl[5][24];
+    if (FG.vlq >= 0)
+        snprintf(gl[0], sizeof(gl[0]), "VID %-3s VLQ %d", FG.ch, FG.vlq);
+    else
+        snprintf(gl[0], sizeof(gl[0]), "VID %-3s NO LINK", FG.ch);
+    snprintf(gl[1], sizeof(gl[1]), "ANT %d %d %d %d", FG.ant[0], FG.ant[1], FG.ant[2], FG.ant[3]);
+    snprintf(gl[2], sizeof(gl[2]), "%s%s", FG.nosd ? "NO SD   " : FG.rec ? (flash ? "REC *   " : "REC     ") : "DVR OFF ", FG.llock ? "LOCK" : "");
+    snprintf(gl[3], sizeof(gl[3]), "GOG %-6s %s", FG.gbat, FG.clock);
+    if (FG.vrx_hot)
+        snprintf(gl[4], sizeof(gl[4]), "%s", flash ? "VRX HOT!" : "");
+    else if (FG.vtx_temp) {
+        char tb[16];
+        tbar(tb, sizeof(tb), 8, FG.vtx_temp / 8.0f, '#');
+        snprintf(gl[4], sizeof(gl[4]), "VTX %s", tb);
+    } else
+        gl[4][0] = '\0';
+    const bool gl_hot[5] = {FG.vlq >= 0 && FG.vlq <= 3, false, FG.nosd || FG.rec, FG.gbat_low, FG.vrx_hot || FG.vtx_temp >= 7};
+
     for (int f = 0; f < 2; f++) {
         if (!m_created[f])
             continue;
@@ -411,6 +435,10 @@ void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show) {
         if (hor_dirty)
             hor_draw(u, roll_s, pitch_s, zoff);
         set_txt(u->att, att);
+        for (int i = 0; i < 5; i++) {
+            set_txt(u->gog[i], gl[i]);
+            set_tc(u->gog[i], gl_hot[i] ? A_HOT : A_ON);
+        }
         // sticks
         const int in = u->stk_sz - (int)(16 * s);
         for (int k = 0; k < 2; k++) {

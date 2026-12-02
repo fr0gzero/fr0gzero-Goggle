@@ -731,10 +731,7 @@ static void log_events(uint32_t ms) {
         }
     }
     snprintf(p_wrn, sizeof(p_wrn), "%s", D.wtxt);
-    if (air != p_air)
-        log_push(ms, "AIR MODE", air ? "ON" : "OFF", air ? C_OK : C_LAB);
-    if (mode != p_mode)
-        log_push(ms, "MODE", MODES[mode], C_MODE);
+    (void)MODES;   // 2.16: AIR MODE / MODE entries dropped from the log (Tom: noise)
     if (batt > p_batt) {
         snprintf(v, sizeof(v), "%d.%02dV", D.cv / 100, D.cv % 100);
         log_push(ms, batt == 2 ? "BATT CRIT" : "BATT LOW", v, batt == 2 ? C_RED : C_WARN);
@@ -753,8 +750,7 @@ static void log_events(uint32_t ms) {
         pk_rpm = D.rpm200 * 200;
     // liftoff: first real throttle after arming
     if (!lifted && D.thr >= 25) {
-        lifted = true;
-        log_push(ms, "LIFTOFF", "", C_ACC);
+        lifted = true;   // 2.16: LIFTOFF no longer logged
     }
     // flight time milestones
     if (D.tenths / 600 > minute) {
@@ -767,11 +763,9 @@ static void log_events(uint32_t ms) {
     {
         const int bp = (int)(100 * clampf((D.cv - 340) / 75.0f));
         if (bp <= 50 && batt_pct_mark > 50) {
-            batt_pct_mark = 50;
-            log_push(ms, "BATTERY", "50%", C_WARN);
+            batt_pct_mark = 50;   // 2.16: the voltage colours cover this now
         } else if (bp <= 25 && batt_pct_mark > 25) {
             batt_pct_mark = 25;
-            log_push(ms, "BATTERY", "25%", C_RED);
         }
     }
     // punch: low to high throttle in under a third of a second
@@ -791,18 +785,18 @@ static void log_events(uint32_t ms) {
         if (low_t && ms - low_t >= 800) {
             const uint32_t d = ms - low_t;
             snprintf(v, sizeof(v), "%d.%dS", (int)(d / 1000), (int)(d % 1000) / 100);
-            log_push(ms, "FREEFALL", v, C_FRAME);
+            (void)d;   // 2.16: FREEFALL dropped (Tom)
         }
         low_t = 0;
     }
     // impact: a G spike, logged with its peak once it settles
-    if (D.g10 >= 30 && ms >= imp_cool) {
+    if (D.g10 >= 60 && ms >= imp_cool) {   // 2.16: 6 G, real hits only (3 G fired on hard turns)
         if (!imp_t)
             imp_t = ms;
         if (D.g10 > imp_peak)
             imp_peak = D.g10;
     }
-    if (imp_t && (D.g10 < 20 || ms - imp_t > 600)) {
+    if (imp_t && (D.g10 < 40 || ms - imp_t > 600)) {
         snprintf(v, sizeof(v), "%d.%dG", imp_peak / 10, imp_peak % 10);
         log_push(ms, "IMPACT", v, C_RED);
         imp_t = 0;
@@ -814,7 +808,7 @@ static void log_events(uint32_t ms) {
         if (!send_t)
             send_t = ms;
         if (ms - send_t > 300 && ms >= send_cool) {
-            log_push(ms, "SEND IT", "100%", C_VAL);
+            ;   // 2.16: SEND IT dropped, PUNCH OUT covers it
             send_cool = ms + 6000;
         }
     } else
@@ -1104,6 +1098,7 @@ static void tick(lv_timer_t *tm) {
     for (int f = 0; f < 2; f++)
         if (created[f])
             set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit);
+    fr0g_own_osd = live && (amber || swiss || pit);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);

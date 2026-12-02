@@ -35,6 +35,7 @@ typedef struct {
     lv_obj_t *name, *volt, *vseg[NSEG], *amp, *mah, *lqb[5], *lq, *log[4], *logv[4];
     lv_obj_t *tim, *thr, *tseg[NSEG], *rpm[4], *flips, *plus, *mode, *air;
     lv_obj_t *ring;
+    lv_obj_t *gbat, *clock, *vtxl, *vtx[8], *ch, *ant[4][5], *vlq[8], *rec;
     lv_color_t *gbuf;
     int gsz;
     lv_obj_t *cur[2];
@@ -231,6 +232,26 @@ void fr0g_pit_create(uint8_t fhd, lv_obj_t *parent) {
     u->mode = rtext(Rc, fn, K_WHITE, iw, iw, S(394));
     u->air = rtext(Rc, fn, K_RED, iw, iw, S(416));
 
+    // ---- goggle status (was the stock HDZero overlay)
+    fill(Lc, 0, S(470), iw, S(1), K_OFF);
+    text(Lc, fl, K_GREY, 0, S(474), "GOGGLE");
+    u->gbat = text(Lc, fn, K_WHITE, 0, S(488), "");
+    u->clock = rtext(Lc, fn, K_WHITE, iw, iw, S(488));
+    u->vtxl = text(Lc, fl, K_GREY, 0, S(516), "VTX");
+    for (int i = 0; i < 8; i++)
+        u->vtx[i] = fill(Lc, S(34) + i * S(13), S(519), S(10), S(9), K_OFF);
+    fill(Rc, 0, S(470), iw, S(1), K_OFF);
+    text(Rc, fl, K_GREY, 0, S(474), "VIDEO");
+    u->ch = rtext(Rc, fs, K_WHITE, iw, iw, S(473));
+    for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 5; b++) {
+            const int h = S(4 + b * 3);
+            u->ant[a][b] = fill(Rc, a * (iw / 4) + b * S(6), S(510) - h, S(4), h, K_OFF);
+        }
+    for (int i = 0; i < 8; i++)
+        u->vlq[i] = fill(Rc, i * S(10), S(519), S(8), S(9), K_OFF);
+    u->rec = rtext(Rc, fs, K_RED, iw, iw, S(515));
+
     // ---- sticks
     u->stk_sz = S(116);
     u->stk_x = (iw - u->stk_sz) / 2;
@@ -415,6 +436,22 @@ void fr0g_pit_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->rpm[k], rp[k]);
         if (r_dirty)
             ring_draw(u, roll_s, pitch_s);
+        // goggle status
+        set_txt(u->gbat, FG.gbat);
+        set_tc(u->gbat, FG.gbat_low ? (flash ? K_RED : K_WHITE) : K_WHITE);
+        set_txt(u->clock, FG.clock);
+        set_txt(u->vtxl, FG.vrx_hot ? (flash ? "VRX HOT" : "") : "VTX");
+        set_tc(u->vtxl, FG.vrx_hot ? K_RED : K_GREY);
+        for (int i = 0; i < 8; i++)
+            set_bg(u->vtx[i], FG.vrx_hot ? K_BLK : i < FG.vtx_temp ? (i >= 6 ? K_RED : K_WHITE) : K_OFF);
+        set_txt(u->ch, FG.ch);
+        for (int a = 0; a < 4; a++)
+            for (int b = 0; b < 5; b++)
+                set_bg(u->ant[a][b], b < FG.ant[a] ? (FG.ant[a] <= 1 ? K_RED : K_WHITE) : K_OFF);
+        for (int i = 0; i < 8; i++)
+            set_bg(u->vlq[i], i < FG.vlq ? (FG.vlq <= 3 ? K_YEL : K_GREEN) : K_OFF);
+        set_txt(u->rec, FG.nosd ? "NO SD" : FG.rec ? (flash ? "REC" : "") : FG.llock ? "LOCK" : "");
+        set_tc(u->rec, FG.nosd ? K_YEL : FG.rec ? K_RED : K_GREY);
         set_txt(u->flips, fl);
         set_tc(u->flips, plus ? K_RED : K_WHITE);
         set_txt(u->plus, plus ? "+1" : "");

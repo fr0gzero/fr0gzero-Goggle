@@ -33,7 +33,8 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "2.15"
+#define FR0G_VERSION "2.16"
+#include "fr0g_gog.h"
 typedef struct {
     bool show;
     int visible;   // how many lines have typed in so far (title = line -1)

@@ -1,4 +1,5 @@
 #include "osd.h"
+#include "fr0g_gog.h"
 
 #include <fcntl.h>
 #include <pthread.h>
@@ -677,6 +678,39 @@ void osd_elements_set_dummy_sources() {
 }
 
 #define FC_OSD_CHECK_PERIOD 200 // 25ms
+fr0g_gog_t FG;
+bool fr0g_own_osd = false;
+
+// fr0gOS: copy the goggle's own status for the HUD themes, and hide the stock elements while a theme shows them
+static void fr0g_gog_update(bool source_is_hdzero) {
+    FG.hdz = source_is_hdzero;
+    battery_get_voltage_str(FG.gbat);
+    FG.gbat_low = battery_is_low();
+    snprintf(FG.clock, sizeof(FG.clock), "%s", clock_time);
+    FG.nosd = !g_sdcard_enable || !g_sdcard_ready;
+    FG.rec = dvr_is_recording;
+    FG.llock = g_latency_locked;
+    const uint8_t r[4] = {rx_status[0].rx_rssi[1], rx_status[0].rx_rssi[0], rx_status[1].rx_rssi[1], rx_status[1].rx_rssi[0]};
+    for (int i = 0; i < 4; i++)
+        FG.ant[i] = RSSI2Ant(r[i]) - 1;
+    FG.vlq = (rx_status[0].rx_valid || rx_status[1].rx_valid) && link_quality <= 8 ? link_quality : -1;
+    FG.vtx_temp = (vtxTempInfo & 0x80) ? ((vtxTempInfo & 0xF) == 0 ? 1 : (vtxTempInfo & 0xF) > 8 ? 8 : (vtxTempInfo & 0xF)) : 0;
+    FG.vrx_hot = g_temperature.is_overheat;
+    snprintf(FG.ch, sizeof(FG.ch), "%s", channel2str(1, g_setting.source.hdzero_band, g_setting.scan.channel & 0x7F));
+    if (!fr0g_own_osd)
+        return;
+    lv_obj_t *o[] = {g_osd_hdzero.sd_rec[is_fhd], g_osd_hdzero.latency_lock[is_fhd], g_osd_hdzero.topfan_speed[is_fhd],
+                     g_osd_hdzero.battery_voltage[is_fhd], g_osd_hdzero.clock[is_fhd][OSD_CLOCK_DATE], g_osd_hdzero.clock[is_fhd][OSD_CLOCK_TIME],
+                     g_osd_hdzero.clock[is_fhd][OSD_CLOCK_FORMAT], g_osd_hdzero.vrx_temp[is_fhd], g_osd_hdzero.vtx_temp[is_fhd],
+                     g_osd_hdzero.vlq[is_fhd], g_osd_hdzero.ant0[is_fhd], g_osd_hdzero.ant1[is_fhd], g_osd_hdzero.ant2[is_fhd],
+                     g_osd_hdzero.ant3[is_fhd], g_osd_hdzero.battery_low[is_fhd]};
+    for (unsigned i = 0; i < sizeof(o) / sizeof(o[0]); i++)
+        if (o[i])
+            lv_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN);
+    if (!(channel_osd_mode & 0x80) && g_osd_hdzero.channel[is_fhd])   // keep the "To R2?" channel-change prompt
+        lv_obj_add_flag(g_osd_hdzero.channel[is_fhd], LV_OBJ_FLAG_HIDDEN);
+}
+
 void osd_hdzero_update(void) {
     char buf[128], i;
 
@@ -795,6 +829,8 @@ void osd_hdzero_update(void) {
         lv_obj_clear_flag(g_osd_hdzero.ant3[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.ant3[is_fhd], LV_OBJ_FLAG_HIDDEN);
+
+    fr0g_gog_update(source_is_hdzero);
 
     if (g_setting.storage.selftest) {
         snprintf(buf, sizeof(buf), "T:%d-%d", fan_speed.top, g_temperature.top / 10);
