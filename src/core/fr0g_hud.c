@@ -1097,6 +1097,7 @@ static void tick(lv_timer_t *tm) {
     const uint32_t ms = now_ms();
     fr0g_tlm_tick(ms);
     fr0g_gimbal_tick(ms);
+    fr0g_otxt_tick(ms);
     // hold the HUD through short video/OSD dropouts instead of blinking it off
     const bool live = (ms - seen_ms) < 3000;
     static uint32_t prev_seen = 0;
@@ -1118,10 +1119,11 @@ static void tick(lv_timer_t *tm) {
     // analog quads (ELRS telemetry): 7 Glass Cockpit, 6-1 Blueprint, 4-1 Swiss Mono, anything else Night Vision
     const bool an = D.analog;
     const bool gouache = false, arcade = false, swiss = false,
-               pit = false, amber = false, apex = live && !an && strcmp(cn, "5-1") == 0;   // 3.2: 5-1 Apex (amber parked)
-    // fr0gOS 3.0: 4-2 Pinball (HDZero), 4-1 Scope (analog). Pit Wall and Swiss Mono parked.
-    const bool navy = live && !an && strcmp(cn, "4-2") == 0, pinball = false, scope = live && an && strcmp(cn, "4-1") == 0;
-    const int an_theme = !live || !an || swiss || scope ? -1 : strcmp(cn, "7") == 0 ? 0 : strcmp(cn, "6-1") == 0 ? 1 : 2;
+               pit = false, amber = false, apex = live;   // 3.4: Apex on every quad, HDZero and analog
+    // parked: Old Navy, Scope, Pinball, the analog themes
+    const bool navy = false, pinball = false, scope = false;
+    const int an_theme = -1;
+    (void)cn;
     for (int f = 0; f < 2; f++)
         if (created[f])
             set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex);

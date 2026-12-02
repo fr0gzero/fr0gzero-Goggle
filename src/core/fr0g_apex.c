@@ -48,8 +48,11 @@ typedef struct {
     lv_obj_t *cg, *chg, *ctr, *ccell, *cdraw, *chd, *crc;
     f3cv_t g, hg, tr, hcell, hdraw, hhd, hrc;
     alert_t al;
-    gimbal_t gm[2];
-    lv_obj_t *gv[2];
+    gimbal_t gm[2], gs[2];
+    lv_obj_t *gv[2], *slotL[2], *slotR[2], *hdl, *ctr2;   // slot[0] HDZero, slot[1] analog
+    f3cv_t tr2;
+    bool rc_was;
+    uint8_t pop_seen;
     otxt_t pop, pop_s, card[2], warn, rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
     lv_obj_t *pop_bar;
 } ax_t;
@@ -57,7 +60,7 @@ static ax_t A[2];
 static bool a_made[2];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 rpm, |0x80 = segment gap), coverage, position 0..255
-static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204];
+static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][96 * 96], b_gs_bg[2][2][96 * 96], b_tr2[2][204 * 204];
 static lv_color_t b_hg[2][204 * 96], b_tr[2][204 * 60], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 
 // histories
@@ -266,9 +269,25 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->rpm_k = txt(Lc, i16, AX_CYA, 0, S(184), "k");
     // big left gimbal
     const gimbal_style_t GS = {AX_BG, lv_color_hex(0x14161B), AX_LINE, AX_DIM, AX_INK, AX_RED, AX_RED, AX_CYA, false};
-    txt(Lc, lb, AX_DIM, 0, S(316), "STICK  THR / YAW");
-    gimbal_make(&u->gm[0], Lc, b_gm[fhd][0], b_gm_bg[fhd][0], 0, S(332), iw, 0, &GS, s);
-    u->gv[0] = txt(Lc, t11, AX_INK, 0, S(332) + iw + S(2), "");
+    for (int k = 0; k < 2; k++) {
+        u->slotL[k] = box(Lc), u->slotR[k] = box(Rc);
+        lv_obj_set_size(u->slotL[k], iw, S(172)), lv_obj_set_pos(u->slotL[k], 0, S(316));
+        lv_obj_set_size(u->slotR[k], iw, S(172)), lv_obj_set_pos(u->slotR[k], 0, S(334));
+    }
+    // HDZero: one big stick per side
+    txt(u->slotL[0], lb, AX_DIM, 0, 0, "STICK  THR / YAW");
+    gimbal_make(&u->gm[0], u->slotL[0], b_gm[fhd][0], b_gm_bg[fhd][0], 0, S(16), iw, 0, &GS, s);
+    u->gv[0] = txt(u->slotL[0], t11, AX_INK, 0, S(16) + iw + S(2), "");
+    // analog: both sticks small in one column, the 4-channel stick trace in the other
+    txt(u->slotL[1], lb, AX_DIM, 0, 0, "STICKS");
+    {
+        const int sk = S(64);
+        gimbal_make(&u->gs[0], u->slotL[1], b_gs[fhd][0], b_gs_bg[fhd][0], 0, S(16), sk, 0, &GS, s);
+        gimbal_make(&u->gs[1], u->slotL[1], b_gs[fhd][1], b_gs_bg[fhd][1], iw - sk, S(16), sk, 1, &GS, s);
+        txt(u->slotL[1], lb, AX_DIM, 0, S(16) + sk + S(3), "THR/YAW");
+        lv_obj_t *r = txt(u->slotL[1], lb, AX_DIM, 0, 0, "ROLL/PIT");
+        lv_obj_align(r, LV_ALIGN_TOP_RIGHT, 0, S(16) + sk + S(3));
+    }
     txt(Lc, lb, AX_DIM, 0, S(490), "MOTORS  k rpm");
     for (int k = 0; k < 4; k++) {
         for (int j = 0; j < 14; j++)
@@ -301,7 +320,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->draw = txt(Rc, i20, AX_INK, S(40), S(150), "");
     u->mah = rtxt(Rc, t11, AX_DIM, S(156));
     u->cdraw = canvas(Rc, &u->hdraw, b_draw[fhd], 0, S(176), iw, S(28));
-    txt(Rc, lb, AX_DIM, 0, S(216), "HD LINK");
+    u->hdl = txt(Rc, lb, AX_DIM, 0, S(216), "HD LINK");
     u->hdv = rtxt(Rc, i16, AX_GRN, S(210));
     u->chd = canvas(Rc, &u->hhd, b_hd[fhd], 0, S(232), iw, S(22));
     txt(Rc, lb, AX_DIM, 0, S(264), "RC LINK");
@@ -312,9 +331,17 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     for (int i = 0; i < 4; i++)
         u->best_v[i] = NULL;
     // big right gimbal
-    txt(Rc, lb, AX_DIM, 0, S(334), "STICK  ROLL / PITCH");
-    gimbal_make(&u->gm[1], Rc, b_gm[fhd][1], b_gm_bg[fhd][1], 0, S(350), iw, 1, &GS, s);
-    u->gv[1] = txt(Rc, t11, AX_INK, 0, S(350) + iw + S(2), "");
+    txt(u->slotR[0], lb, AX_DIM, 0, 0, "STICK  ROLL / PITCH");
+    gimbal_make(&u->gm[1], u->slotR[0], b_gm[fhd][1], b_gm_bg[fhd][1], 0, S(16), iw, 1, &GS, s);
+    u->gv[1] = txt(u->slotR[0], t11, AX_INK, 0, S(16) + iw + S(2), "");
+    txt(u->slotR[1], lb, AX_DIM, 0, 0, "STICK TRACE  5 S");
+    u->ctr2 = canvas(u->slotR[1], &u->tr2, b_tr2[fhd], 0, S(16), iw, iw);
+    {
+        static const char *CL[4] = {"THR", "ROLL", "PITCH", "YAW"};
+        const lv_color_t CC[4] = {AX_INK, AX_CYA, AX_PUR, AX_GRN};
+        for (int k = 0; k < 4; k++)
+            txt(u->slotR[1], lb, CC[k], S(2), S(16) + k * iw / 4 + S(1), CL[k]);
+    }
     txt(Rc, lb, AX_DIM, 0, S(512), "LOG");
     for (int i = 0; i < 4; i++) {
         u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(528 + i * 19), "");
@@ -346,7 +373,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ot_make(&u->rc_t, R, F(fr0g_tbi_69, fr0g_tbi_69), AX_INK, rx, S(116), S(2));
     for (int i = 0; i < 6; i++) {
         const int cx = rx + (i % 3) * S(280), cy = S(220) + (i / 3) * S(86);
-        ot_make(&u->rc_l[i], R, t13, AX_DIM, cx, cy, S(1));
+        ot_make(&u->rc_l[i], R, t13, AX_INK, cx, cy, S(1));
         ot_make(&u->rc_v[i], R, F(fr0g_tbi_39, fr0g_tbi_51), AX_INK, cx, cy + S(16), S(2));
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
@@ -356,8 +383,17 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         ot_make(&u->b_l[i], R, i20, AX_INK, rx, S(246 + i * 32), S(1));
         ot_make(&u->b_v[i], R, i20, AX_INK, rx + S(260), S(246 + i * 32), S(1));
     }
-    ot_make(&u->b_m, R, t13, AX_DIM, rx, S(390), S(1));
+    ot_make(&u->b_m, R, t13, AX_INK, rx, S(390), S(1));
     ot_set(&u->b_m, "Fly it. Break it. Fix it. Send it again.");
+    ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
+    ot_mode(&u->card[0], OT_TYPE, AX_RED), ot_mode(&u->card[1], OT_TYPE, AX_YEL);
+    ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
+    ot_mode(&u->rc_h, OT_TYPE, AX_INK), ot_mode(&u->rc_t, OT_DECODE, AX_RED), ot_mode(&u->rc_c, OT_TYPE, AX_RED);
+    for (int i = 0; i < 6; i++)
+        ot_mode(&u->rc_l[i], OT_TYPE, AX_RED), ot_mode(&u->rc_v[i], OT_DECODE, AX_CYA);
+    ot_mode(&u->b_t, OT_DECODE, AX_RED), ot_mode(&u->b_c, OT_TYPE, AX_CYA), ot_mode(&u->b_m, OT_TYPE, AX_RED);
+    for (int i = 0; i < 4; i++)
+        ot_mode(&u->b_l[i], OT_TYPE, AX_CYA), ot_mode(&u->b_v[i], OT_DECODE, AX_GRN);
     otxt_t *hide[] = {&u->card[0], &u->card[1], &u->warn, &u->rc_h, &u->rc_t, &u->rc_c, &u->pop, &u->pop_s};
     for (size_t i = 0; i < sizeof(hide) / sizeof(hide[0]); i++)
         ot_hide(hide[i], true);
@@ -451,7 +487,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     snprintf(cell, sizeof(cell), "%d.%02dV", D.cv / 100, D.cv % 100);
     snprintf(draw, sizeof(draw), "%d.%dA", D.da / 10, D.da % 10);
     snprintf(mah, sizeof(mah), "%dmAh", D.mah);
-    if (FG.vlq >= 0)
+    const bool an = D.analog;
+    if (an)
+        snprintf(hdv, sizeof(hdv), "%s", FG.ch);
+    else if (FG.vlq >= 0)
         snprintf(hdv, sizeof(hdv), "%d/8", FG.vlq);
     else
         snprintf(hdv, sizeof(hdv), "--");
@@ -459,7 +498,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         snprintf(rcv, sizeof(rcv), "%d LQ  %ddBm", D.lq, D.rssi_dbm);
     else
         snprintf(rcv, sizeof(rcv), "%d LQ", D.lq);
-    if (FG.vtx_temp > 0)
+    if (an)
+        snprintf(vtx, sizeof(vtx), "VTX ANALOG");
+    else if (FG.vtx_temp > 0)
         snprintf(vtx, sizeof(vtx), "VTX %d/8", FG.vtx_temp);
     else
         snprintf(vtx, sizeof(vtx), "VTX --");
@@ -474,7 +515,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     else
         snprintf(best[2], 16, "--");
     snprintf(best[3], 16, "%d.%dA", best_da / 10, best_da % 10);
-    snprintf(gch, sizeof(gch), "%s HDZ", FG.ch);
+    snprintf(gch, sizeof(gch), "%s %s", FG.ch, an ? "ANALOG" : "HDZ");
     const int lbat = fr0g_low_batt();
     const bool blink = fr0g_low_blink(ms);
     const lv_color_t ccol = lbat ? AX_RED : fr0g_batt_col(AX_INK, ms);
@@ -500,7 +541,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ax_t *u = &A[f];
         const float s = u->s;
         set_txt(u->name, nm);
-        set_txt(u->model, strstr(cn, "5-1") ? "MOBULA 8 / HDZ 90" : "HDZERO");
+        set_txt(u->model, fr0g_model(cn, an));
+        set_hidden(u->slotL[0], an), set_hidden(u->slotR[0], an);
+        set_hidden(u->slotL[1], !an), set_hidden(u->slotR[1], !an);
+        set_hidden(u->chd, an);
+        set_txt(u->hdl, an ? "VIDEO  ANALOG" : "HD LINK");
         if (set_txt(u->thr, thr)) {
             lv_obj_update_layout(u->thr);
             lv_obj_set_x(u->thr_p, lv_obj_get_width(u->thr) + (int)(2 * s));
@@ -550,7 +595,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->draw, draw);
         set_txt(u->mah, mah);
         set_txt(u->hdv, hdv);
-        set_tc(u->hdv, FG.vlq >= 7 ? AX_GRN : FG.vlq >= 5 ? AX_YEL : AX_RED);
+        set_tc(u->hdv, an ? AX_INK : FG.vlq >= 7 ? AX_GRN : FG.vlq >= 5 ? AX_YEL : AX_RED);
         set_txt(u->rcv, rcv);
         set_tc(u->rcv, D.lq < 70 ? AX_YEL : AX_INK);
         set_txt(u->vtx, vtx);
@@ -574,7 +619,22 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
-        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        if (an) {
+            gimbal_draw(&u->gs[0]), gimbal_draw(&u->gs[1]);
+        } else
+            gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        if (an && redraw) {
+            f3cv_t *c = &u->tr2;
+            f3_clear(c, AX_BG);
+            const int lane = c->h / 4, ch[4] = {1, 2, 3, 0};
+            const lv_color_t CC[4] = {AX_INK, AX_CYA, AX_PUR, AX_GRN};
+            for (int k = 0; k < 4; k++) {
+                dashed(c, k * lane + lane / 2, AX_LINE);
+                if (F3.sticks)
+                    f3_trace(c, ch[k], 0, k * lane + (int)(4 * s), c->w, lane - (int)(8 * s), CC[k], 0.9f * s);
+            }
+            lv_obj_invalidate(u->ctr2);
+        }
         {
             char t[32];
             snprintf(t, sizeof(t), "THR %3d   YAW %+4d", (int)lrintf((fr0g_gimbal_y(0) + 1) * 50), (int)lrintf(fr0g_gimbal_x(0) * 100));
@@ -614,6 +674,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
 
         ot_set(&u->pop, pop);
         ot_set(&u->pop_s, F3.pop3);
+        if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again
+            u->pop_seen = (uint8_t)F3.pop_seq;
+            ot_replay(&u->pop), ot_delay(&u->pop_s, 160);
+        }
         ot_col(&u->pop, F3.pop_kind == F3_POP_PB ? (flash ? AX_PUR : AX_INK) : AX_INK);
         ot_col(&u->pop_s, F3.pop_kind == F3_POP_PB ? AX_PUR : AX_CYA);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
@@ -628,6 +692,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             ot_set(&u->rc_t, rct);
             ot_set(&u->rc_c, F3.rc_combo);
         }
+        const bool rc_start = rc && !u->rc_was;
+        u->rc_was = rc;
         for (int i = 0; i < 6; i++) {
             const int j = i + 1;
             const bool on = rc && j < F3.rc_n;
@@ -637,6 +703,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 ot_set(&u->rc_v[i], F3.rc_v[j]);
                 ot_col(&u->rc_v[i], strstr(F3.rc_v[j], "PB") ? AX_PUR : AX_INK);
             }
+        }
+        if (rc_start) {   // the report builds up line by line
+            ot_delay(&u->rc_h, 0), ot_delay(&u->rc_t, 250);
+            for (int i = 0; i < 6; i++)
+                ot_delay(&u->rc_l[i], 700 + i * 160), ot_delay(&u->rc_v[i], 760 + i * 160);
+            ot_delay(&u->rc_c, 1800);
         }
         ot_hide(&u->b_t, !bt), ot_hide(&u->b_c, !bt), ot_hide(&u->b_m, !bt || BOOT.visible <= BOOT.n);
         for (int i = 0; i < 4; i++) {

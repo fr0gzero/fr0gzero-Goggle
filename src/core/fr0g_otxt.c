@@ -1,7 +1,6 @@
 /*
- * fr0gOS 3.1 shared bits for the themes:
- *  - outlined text: a label with four dark copies behind it, so pops, cards and the recap read over the video
- *    without a box behind them;
+ * fr0gOS shared bits for the themes:
+ *  - text over the video (no box, no shadow) that arrives with a glyph-decode or typewriter animation;
  *  - quad spec sheets for the side bars (static, per craft name);
  *  - the low-battery state every theme flashes the same way.
  */
@@ -11,33 +10,47 @@
 
 #include "fr0g_hud_int.h"
 
-static lv_obj_t *mk(lv_obj_t *p, const lv_font_t *f, lv_color_t c) {
-    lv_obj_t *l = lv_label_create(p);
-    lv_obj_set_style_text_font(l, f, 0);
-    lv_obj_set_style_text_color(l, c, 0);
-    lv_label_set_text(l, "");
-    return l;
-}
+// ---- text over the video, fr0gOS 3.4: no shadow, no box. Text arrives animated:
+//   OT_DECODE  each character cycles through glyphs (accent colour) and locks in, left to right
+//   OT_TYPE    typed on with a block cursor that blinks out
+// It plays whenever the text changes or the text is shown again; ot_replay() plays it on demand.
+#define OT_MAX 512
+static otxt_t *REG[OT_MAX];
+static int n_reg;
+static uint32_t ot_now;
+static const char GL[] = "0123456789ABCDEFX<>/=+*%$&@|";
 
 void ot_make(otxt_t *t, lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, int o) {
-    static const int DX[OT_SH] = {-1, 1, -1, 1, 0, 0}, DY[OT_SH] = {-1, -1, 1, 1, 2, 3};
-    t->o = o > 0 ? o : 1;
-    t->x = x, t->y = y;
-    for (int i = 0; i < OT_SH; i++) {
-        t->sh[i] = mk(p, f, lv_color_hex(0x000000));
-        lv_obj_set_pos(t->sh[i], x + DX[i] * t->o, y + DY[i] * t->o);
-        lv_obj_set_style_text_opa(t->sh[i], i < 4 ? 200 : 140, 0);
-    }
-    t->l = mk(p, f, c);
+    (void)o;
+    memset(t, 0, sizeof(*t));
+    t->l = lv_label_create(p);
+    lv_obj_set_style_text_font(t->l, f, 0);
+    lv_obj_set_style_text_color(t->l, c, 0);
+    lv_label_set_recolor(t->l, true);
+    lv_label_set_text(t->l, "");
     lv_obj_set_pos(t->l, x, y);
-    t->opa = 255;
+    t->x = x, t->y = y, t->opa = 255;
+    t->acc = lv_color_hex(0xFF2A3A);
+    t->mode = OT_DECODE;
+    if (n_reg < OT_MAX)
+        REG[n_reg++] = t;
+}
+void ot_mode(otxt_t *t, int mode, lv_color_t accent) { t->mode = (uint8_t)mode, t->acc = accent; }
+void ot_replay(otxt_t *t) {
+    if (!t->l)
+        return;
+    t->t0 = ot_now, t->anim = true;
 }
 void ot_set(otxt_t *t, const char *s) {
-    if (!t->l || strcmp(lv_label_get_text(t->l), s) == 0)
+    if (!t->l || strcmp(t->tgt, s) == 0)
         return;
-    lv_label_set_text(t->l, s);
-    for (int i = 0; i < OT_SH; i++)
-        lv_label_set_text(t->sh[i], s);
+    snprintf(t->tgt, sizeof(t->tgt), "%s", s);
+    for (char *q = t->tgt; *q; q++)
+        if (*q == '#')
+            *q = ' ';   // '#' starts a colour tag
+    ot_replay(t);
+    if (!t->tgt[0])
+        lv_label_set_text(t->l, ""), t->anim = false;
 }
 void ot_col(otxt_t *t, lv_color_t c) {
     if (t->l && lv_obj_get_style_text_color(t->l, 0).full != c.full)
@@ -48,31 +61,94 @@ void ot_opa(otxt_t *t, lv_opa_t a) {
         return;
     t->opa = a;
     lv_obj_set_style_text_opa(t->l, a, 0);
-    for (int i = 0; i < OT_SH; i++)
-        lv_obj_set_style_text_opa(t->sh[i], (lv_opa_t)(a * (i < 4 ? 200 : 140) / 255), 0);
 }
 void ot_hide(otxt_t *t, bool h) {
     if (!t->l || lv_obj_has_flag(t->l, LV_OBJ_FLAG_HIDDEN) == h)
         return;
-    for (int i = 0; i <= OT_SH; i++) {
-        lv_obj_t *o = i < OT_SH ? t->sh[i] : t->l;
-        if (h)
-            lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-        else
-            lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (h)
+        lv_obj_add_flag(t->l, LV_OBJ_FLAG_HIDDEN);
+    else {
+        lv_obj_clear_flag(t->l, LV_OBJ_FLAG_HIDDEN);
+        ot_replay(t);   // shown again: arrive again
     }
 }
-// right-align the whole stack to x_right
 void ot_right(otxt_t *t, int x_right) {
     lv_obj_update_layout(t->l);
-    const int w = lv_obj_get_width(t->l), x = x_right - w;
-    if (x == t->x)
+    const int x = x_right - lv_obj_get_width(t->l);
+    if (x != t->x)
+        t->x = x, lv_obj_set_x(t->l, x);
+}
+
+void ot_delay(otxt_t *t, int d) {
+    if (t->l)
+        t->t0 = ot_now + (uint32_t)d, t->anim = true;
+}
+static void ot_frame(otxt_t *t) {
+    if ((int32_t)(ot_now - t->t0) < 0) {   // waiting for its turn
+        lv_label_set_text(t->l, "");
         return;
-    const int d = x - t->x;
-    t->x = x;
-    lv_obj_set_x(t->l, x);
-    for (int i = 0; i < OT_SH; i++)
-        lv_obj_set_x(t->sh[i], lv_obj_get_x(t->sh[i]) + d);
+    }
+    const int L = (int)strlen(t->tgt);
+    const uint32_t el = ot_now - t->t0;
+    char out[200];
+    char hex[8];
+    {   // 24-bit hex of the accent colour
+        const uint32_t c32 = lv_color_to32(t->acc);
+        snprintf(hex, sizeof(hex), "%06X", (unsigned)(c32 & 0xFFFFFF));
+    }
+    int n = 0;
+    if (t->mode == OT_TYPE) {
+        const int step = 28, shown = (int)(el / step);
+        const bool done = shown >= L;
+        const int k = done ? L : shown;
+        memcpy(out, t->tgt, (size_t)k);
+        n = k;
+        const bool cur = !done || ((el - (uint32_t)L * step) / 120) % 2 == 0;
+        if (cur && n + 12 < (int)sizeof(out))
+            n += snprintf(out + n, sizeof(out) - n, "#%s _#", hex);
+        out[n] = '\0';
+        if (done && el > (uint32_t)L * step + 600) {
+            lv_label_set_text(t->l, t->tgt);
+            t->anim = false;
+            return;
+        }
+    } else {
+        const int step = 22, lock = 140;
+        bool open = false;
+        for (int i = 0; i < L && n < (int)sizeof(out) - 12; i++) {
+            const int64_t a = (int64_t)el - i * step;
+            if (a < 0)
+                break;
+            const char c = t->tgt[i];
+            if (a >= lock || c == ' ') {
+                if (open)
+                    out[n++] = '#', open = false;
+                out[n++] = c;
+            } else {
+                if (!open)
+                    n += snprintf(out + n, sizeof(out) - n, "#%s ", hex), open = true;
+                const uint32_t r = (ot_now / 45 + (uint32_t)i * 7919u) * 2654435761u;
+                out[n++] = GL[(r >> 16) % (sizeof(GL) - 1)];
+            }
+        }
+        if (open)
+            out[n++] = '#';
+        out[n] = '\0';
+        if ((int64_t)el >= (int64_t)(L - 1) * step + lock) {
+            lv_label_set_text(t->l, t->tgt);
+            t->anim = false;
+            return;
+        }
+    }
+    lv_label_set_text(t->l, out);
+}
+void fr0g_otxt_tick(uint32_t ms) {
+    ot_now = ms;
+    for (int i = 0; i < n_reg; i++) {
+        otxt_t *t = REG[i];
+        if (t->anim && t->l && !lv_obj_has_flag(t->l, LV_OBJ_FLAG_HIDDEN))
+            ot_frame(t);
+    }
 }
 
 // ---- spec sheets: label / value, short enough for a 160 px side bar
@@ -83,15 +159,25 @@ typedef struct {
 static const spec_t SPECS[] = {
     {"4-1", {"AIRFRAME", "FC", "RX", "CAM", "VTX", "MOT", "BAT"},
      {"AIR65 FS2", "MATRIX G473", "ELRS 4", "CADDX ANT", "R8 200mW", "0702 25000KV", "1S"}},
+    {"7", {"FRAME", "FC", "RX", "BAT"}, {"NAZGUL5 ECO", "BLITZ F722", "ELRS 4", "6S"}},
+    {"6-1", {"FRAME", "FC", "RX"}, {"ANGEL 35", "TBS LUCID", "ELRS 4"}},
     {"5-1", {"CAM", "VTX", "FC", "RX"}, {"NANO 90 V2", "WHOOP LITE", "X14 G473", "ELRS 4"}},
     {"4-2", {"VTX", "CAM", "FC", "RX", "MOT", "PROP"},
      {"HDZ AIO5 200mW", "HDZ ECO 4:3", "CRAZYBEE F4", "ELRS4 SPI", "SE0702 28000KV", "GF 1208 3B 1S"}},
 };
+const char *fr0g_model(const char *name, bool analog) {
+    static const char *M[][2] = {{"4-1", "AIR65 FS2 / ANALOG"}, {"4-2", "MOBULA 6 / HDZ RACE"}, {"5-1", "MOBULA 8 / HDZ 90"},
+                                 {"6-1", "ANGEL 35 / ANALOG"}, {"6-2", "BEE35 / ANALOG"}, {"7", "NAZGUL5 / ANALOG"}};
+    for (size_t i = 0; name && i < sizeof(M) / sizeof(M[0]); i++)
+        if (strcmp(name, M[i][0]) == 0)
+            return M[i][1];
+    return analog ? "ANALOG" : "HDZERO";
+}
 int fr0g_specs(const char *name, const char **l, const char **v, int max) {
     if (!name)
         return 0;
     for (size_t i = 0; i < sizeof(SPECS) / sizeof(SPECS[0]); i++)
-        if (strstr(name, SPECS[i].craft)) {
+        if (strcmp(name, SPECS[i].craft) == 0) {
             int n = 0;
             while (n < max && n < 8 && SPECS[i].l[n]) {
                 l[n] = SPECS[i].l[n], v[n] = SPECS[i].v[n];
@@ -174,6 +260,5 @@ void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color
     ot_set(&a->sub, sub);
     ot_col(&a->big, sev >= 2 ? red : yel);
     ot_col(&a->sub, ink);
-    if (sev == 3 && !fr0g_low_blink(ms))
-        ot_hide(&a->big, true);   // crisp on/off blink, no faded ghost
+    ot_opa(&a->big, sev == 3 && !fr0g_low_blink(ms) ? 0 : 255);   // crisp on/off blink
 }

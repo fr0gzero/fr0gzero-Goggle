@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.30"
+#define FR0G_VERSION "3.40"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -113,7 +113,12 @@ lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms);
 // ---- fr0gOS 3.1 shared (fr0g_otxt.c)
 #define OT_SH 6
 typedef struct {
-    lv_obj_t *l, *sh[OT_SH];
+    lv_obj_t *l;
+    char tgt[48];
+    uint32_t t0;
+    uint8_t mode;
+    bool anim;
+    lv_color_t acc;
     int o, x, y;
     lv_opa_t opa;
 } otxt_t;   // outlined text over the video: no box
@@ -123,6 +128,13 @@ void ot_col(otxt_t *t, lv_color_t c);
 void ot_opa(otxt_t *t, lv_opa_t a);
 void ot_hide(otxt_t *t, bool h);
 void ot_right(otxt_t *t, int x_right);
+#define OT_DECODE 0
+#define OT_TYPE 1
+void ot_mode(otxt_t *t, int mode, lv_color_t accent);
+void ot_replay(otxt_t *t);
+void ot_delay(otxt_t *t, int d);
+const char *fr0g_model(const char *name, bool analog);
+void fr0g_otxt_tick(uint32_t ms);
 int fr0g_specs(const char *name, const char **l, const char **v, int max);
 typedef struct {
     otxt_t big, sub;

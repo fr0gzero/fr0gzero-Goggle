@@ -14,13 +14,34 @@ static float gx[2], gy[2];                  // smoothed position, -1..1 (y up = 
 static float tx[2][TRAIL], ty[2][TRAIL];    // trail, newest last
 static uint32_t g_last, g_trail;
 
-static float st(int i) { return D.stk[i] / 99.5f - 1.0f; }
+// Each new stick sample: estimate how fast it is moving and lead it by up to one sample period, so a 20-30 Hz
+// stream (HDZero OSD link) or slower (ELRS telemetry) still draws as a fluid, low-latency gimbal.
+static float raw[4], vel[4];
+static uint32_t raw_t[4], per[4] = {50, 50, 50, 50};
+static float st_pred(int i, uint32_t ms) {
+    const float v = D.stk[i] / 99.5f - 1.0f;
+    if (v != raw[i]) {
+        const uint32_t dt = ms - raw_t[i];
+        if (raw_t[i] && dt > 5 && dt < 250) {
+            vel[i] = (v - raw[i]) / dt;
+            per[i] = (per[i] * 3 + dt) / 4;
+        } else
+            vel[i] = 0;
+        raw[i] = v, raw_t[i] = ms;
+    }
+    const uint32_t since = ms - raw_t[i];
+    if (since > per[i] * 2)
+        vel[i] = 0;   // stopped
+    const float lead = (float)(since < per[i] ? since : per[i]) * 0.8f;
+    float p = v + vel[i] * lead;
+    return p < -1 ? -1 : p > 1 ? 1 : p;
+}
 
 void fr0g_gimbal_tick(uint32_t ms) {
     const float dt = g_last ? (float)(ms - g_last) : 16.0f;
     g_last = ms;
-    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 35.0f);
-    const float X[2] = {st(0), st(2)}, Y[2] = {st(1), st(3)};   // left: yaw / throttle, right: roll / pitch
+    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 18.0f);
+    const float X[2] = {st_pred(0, ms), st_pred(2, ms)}, Y[2] = {st_pred(1, ms), st_pred(3, ms)};   // left: yaw / throttle, right: roll / pitch
     for (int i = 0; i < 2; i++) {
         gx[i] += (X[i] - gx[i]) * k;
         gy[i] += (Y[i] - gy[i]) * k;
