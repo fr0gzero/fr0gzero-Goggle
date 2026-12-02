@@ -82,6 +82,7 @@ typedef struct {
 static const spec_t SPECS[] = {
     {"4-1", {"AIRFRAME", "FC", "RX", "CAM", "VTX", "MOT", "BAT"},
      {"AIR65 FS2", "MATRIX G473", "ELRS 4", "CADDX ANT", "R8 200mW", "0702 25000KV", "1S"}},
+    {"5-1", {"CAM", "VTX", "FC", "RX"}, {"NANO 90 V2", "WHOOP LITE", "X14 G473", "ELRS 4"}},
     {"4-2", {"VTX", "CAM", "FC", "RX", "MOT", "PROP"},
      {"HDZ AIO5 200mW", "HDZ ECO 4:3", "CRAZYBEE F4", "ELRS4 SPI", "SE0702 28000KV", "GF 1208 3B 1S"}},
 };

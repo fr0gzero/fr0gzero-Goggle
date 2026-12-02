@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.11"
+#define FR0G_VERSION "3.20"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -128,3 +128,5 @@ int fr0g_low_batt(void);          // 0 fine, 1 low, 2 critical
 bool fr0g_low_blink(uint32_t ms); // false = the "off" half of the low-battery blink
 void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);
+void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show);
