@@ -1,0 +1,406 @@
+/*
+ * fr0gOS 3.0 engine: everything the 3.0 themes show that isn't a raw number.
+ *   - trick detector (flip, backflip, roll, power loop, front loop, twist, dive, yaw spin, punch out)
+ *   - each trick pops with how fast it spun (peak deg/s); peak G and fastest spin kept as records
+ *   - flight recap on disarm, per-quad records on the goggle SD card, battery pace
+ *   - stick history for ribbons/traces, rotation rate for "attitude that wakes up"
+ *   - a small software rasteriser the themes draw their canvases with
+ * Works the same from the HDZero OSD stream and from ELRS telemetry (analog quads); analog needs a telemetry
+ * ratio of 1:4 or better at 250 Hz+ or flips are sampled too coarsely to see.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include <minIni.h>
+
+#include "fr0g_hud_int.h"
+
+f3_t F3;
+
+// ---------------- rasteriser ----------------
+void f3_clear(f3cv_t *c, lv_color_t col) {
+    for (int i = 0; i < c->w * c->h; i++)
+        c->b[i] = col;
+}
+void f3_dot(f3cv_t *c, float x, float y, float r, lv_color_t col) {
+    const int x0 = (int)floorf(x - r), x1 = (int)ceilf(x + r), y0 = (int)floorf(y - r), y1 = (int)ceilf(y + r);
+    const float r2 = r * r;
+    for (int yy = y0; yy <= y1; yy++) {
+        if (yy < 0 || yy >= c->h)
+            continue;
+        for (int xx = x0; xx <= x1; xx++) {
+            if (xx < 0 || xx >= c->w)
+                continue;
+            const float dx = xx + 0.5f - x, dy = yy + 0.5f - y;
+            if (dx * dx + dy * dy <= r2)
+                c->b[yy * c->w + xx] = col;
+        }
+    }
+}
+void f3_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col) {
+    const float len = hypotf(x1 - x0, y1 - y0);
+    const int steps = (int)(len / (w * 0.5f + 0.4f)) + 1;
+    for (int i = 0; i <= steps; i++) {
+        const float t = (float)i / steps;
+        f3_dot(c, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, w, col);
+    }
+}
+// stick channel value -1..1 (throttle 0..1) from the history, i samples back (0 = newest)
+float f3_stk(int ch, int back) {
+    if (F3.sh_n == 0)
+        return ch == 1 ? 0.0f : 0.0f;
+    if (back >= F3.sh_n)
+        back = F3.sh_n - 1;
+    const int i = (F3.sh_i - 1 - back + F3_HIST * 2) % F3_HIST;
+    const float v = F3.sh[ch][i] / 199.0f;
+    return ch == 1 ? v : v * 2.0f - 1.0f;
+}
+// one channel as a scrolling trace across a lane, newest at the right
+void f3_trace(f3cv_t *c, int ch, int x0, int y0, int w, int h, lv_color_t col, float thick) {
+    const int n = F3.sh_n < F3_HIST ? F3.sh_n : F3_HIST;
+    if (n < 2)
+        return;
+    float px = 0, py = 0;
+    for (int k = n - 1; k >= 0; k--) {
+        const float v = f3_stk(ch, k);
+        const float x = x0 + (float)(w - 1) * (n - 1 - k) / (F3_HIST - 1) + (float)(w - 1) * (F3_HIST - n) / (F3_HIST - 1);
+        const float y = ch == 1 ? y0 + (h - 1) * (1 - v) : y0 + (h - 1) * (0.5f - v * 0.5f);
+        if (k != n - 1)
+            f3_line(c, px, py, x, y, thick, col);
+        px = x, py = y;
+    }
+}
+// stick pair k (0 = yaw/throttle, 1 = roll/pitch) as an XY plot with a fading trail
+void f3_xy(f3cv_t *c, int k, lv_color_t col, lv_color_t bg, float r, int trail) {
+    const int n = F3.sh_n < trail ? F3.sh_n : trail;
+    const float m = r + 2;
+    float px = 0, py = 0;
+    for (int b = n - 1; b >= 0; b--) {
+        const float sx = k ? f3_stk(2, b) : f3_stk(0, b);
+        const float sy = k ? f3_stk(3, b) : f3_stk(1, b) * 2 - 1;
+        const float x = m + (c->w - 2 * m) * (sx * 0.5f + 0.5f), y = m + (c->h - 2 * m) * (0.5f - sy * 0.5f);
+        const uint8_t mix = (uint8_t)(255 * (1.0f - (float)b / (n ? n : 1)) * 0.75f);
+        if (b != n - 1)
+            f3_line(c, px, py, x, y, r * 0.35f, lv_color_mix(col, bg, mix));
+        px = x, py = y;
+    }
+    if (n)
+        f3_dot(c, px, py, r, col);
+}
+
+// ---------------- helpers ----------------
+static void pop(uint32_t ms, int kind, const char *a, const char *b, const char *c3) {
+    snprintf(F3.pop1, sizeof(F3.pop1), "%s", a ? a : "");
+    snprintf(F3.pop2, sizeof(F3.pop2), "%s", b ? b : "");
+    snprintf(F3.pop3, sizeof(F3.pop3), "%s", c3 ? c3 : "");
+    F3.pop_kind = kind;
+    F3.pop_ms = ms;
+    F3.pop_seq++;
+}
+static const struct {
+    const char *name, *l1, *l2;
+    int pts;
+} TR[] = {
+    {"FLIP", "FLIP", "", 100},           {"BACKFLIP", "BACK", "FLIP", 120}, {"ROLL", "ROLL", "", 100},
+    {"POWER LOOP", "POWER", "LOOP", 250}, {"FRONT LOOP", "FRONT", "LOOP", 200}, {"TWIST", "TWIST", "", 300},
+    {"DIVE", "DIVE", "", 80},             {"YAW SPIN", "YAW", "SPIN", 150},   {"PUNCH OUT", "PUNCH", "OUT", 50},
+};
+enum { T_FLIP, T_BACK, T_ROLL, T_PLOOP, T_FLOOP, T_TWIST, T_DIVE, T_YAW, T_PUNCH };
+
+// ---------------- records (per craft, goggle SD card) ----------------
+#define REC_FILE "/mnt/extsd/fr0g/records.ini"
+static char rec_name[8] = "";
+static int rec_g10, rec_spin, rec_tricks, rec_tenths;
+static void rec_load(const char *cn) {
+    if (!cn[0] || strcmp(cn, rec_name) == 0)
+        return;
+    snprintf(rec_name, sizeof(rec_name), "%s", cn);
+    rec_g10 = ini_getl(cn, "max_g10", 0, REC_FILE);
+    rec_spin = ini_getl(cn, "fastest_spin", 0, REC_FILE);
+    rec_tricks = ini_getl(cn, "tricks", 0, REC_FILE);
+    rec_tenths = ini_getl(cn, "flight_tenths", 0, REC_FILE);
+}
+static void rec_save(void) {
+    if (!rec_name[0])
+        return;
+    mkdir("/mnt/extsd/fr0g", 0755);
+    ini_putl(rec_name, "max_g10", rec_g10, REC_FILE);
+    ini_putl(rec_name, "fastest_spin", rec_spin, REC_FILE);
+    ini_putl(rec_name, "tricks", rec_tricks, REC_FILE);
+    ini_putl(rec_name, "flight_tenths", rec_tenths, REC_FILE);
+}
+
+// ---------------- the flight ----------------
+static int fl_tricks, fl_g10, fl_min_cv, fl_punches, fl_spin, fl_count[9];
+static bool pb_g, pb_spin;
+static float seq_peak;   // fastest rotation in the trick being detected, deg/s
+
+static void trick(uint32_t ms, int id, int spin) {
+    fl_tricks++;
+    fl_count[id]++;
+    F3.tricks = fl_tricks;
+    char sub[24];
+    if (spin > 0) {
+        snprintf(sub, sizeof(sub), "%d DEG/S", spin);
+        if (spin > fl_spin)
+            fl_spin = spin;
+        F3.spin = fl_spin;
+        if (rec_spin > 0 && spin > rec_spin && !pb_spin) {
+            pb_spin = true;
+            pop(ms, F3_POP_PB, "NEW PB", "SPIN", sub);
+            rec_spin = spin;
+            snprintf(sub, sizeof(sub), "%d/S", spin);
+            fr0g_log(ms, TR[id].name, sub);
+            return;
+        }
+        if (spin > rec_spin)
+            rec_spin = spin;
+    } else if (id == T_PUNCH)
+        snprintf(sub, sizeof(sub), "%d%% THR", D.thr);
+    else
+        sub[0] = '\0';
+    pop(ms, F3_POP_TRICK, TR[id].l1, TR[id].l2, sub);
+    if (spin > 0)
+        snprintf(sub, sizeof(sub), "%d/S", spin);
+    if (id != T_PUNCH)   // the HUD log already records punch-outs
+        fr0g_log(ms, TR[id].name, sub);
+}
+
+void f3_reset_pack(void) {
+    F3.sh_n = F3.sh_i = 0;
+    F3.tricks = F3.spin = F3.peak_g10 = 0;
+    F3.recap_until = 0;
+    F3.pace_s = -1;
+    F3.legend_until = 0;
+    F3.first_arm_done = false;
+}
+
+void fr0g3_tick(uint32_t ms, bool live) {
+    static uint32_t last_live = 0, stk_ms = 0, last_ms = 0;
+    if (!live) {
+        if (ms - last_live > 8000 && last_live)
+            f3_reset_pack(), last_live = 0;
+        return;
+    }
+    if (!last_live || ms - last_live > 8000)
+        f3_reset_pack();
+    last_live = ms;
+    const uint32_t dt = ms - last_ms < 500 ? ms - last_ms : 0;
+    last_ms = ms;
+
+    const char *cn = D.name;
+    if (cn[0] == 'M' && cn[1] == 'K')
+        cn += cn[2] == '.' ? 3 : 2;
+    rec_load(cn);
+    const bool armed = D.flags & 1;
+    const bool sticks = !D.analog || D.has_fr0g;
+
+    // stick history, 30 Hz
+    if (sticks && ms - stk_ms >= 33) {
+        stk_ms = ms;
+        for (int k = 0; k < 4; k++)
+            F3.sh[k][F3.sh_i] = (uint8_t)(D.stk[k] < 0 ? 0 : D.stk[k] > 199 ? 199 : D.stk[k]);
+        F3.sh_i = (F3.sh_i + 1) % F3_HIST;
+        if (F3.sh_n < F3_HIST)
+            F3.sh_n++;
+    }
+    F3.sticks = sticks;
+
+    // arming edges: legend on the pack's first arm, recap on disarm
+    static bool was_armed = false;
+    static int arm_tenths0 = 0;
+    static uint32_t arm_ms = 0;
+    if (armed && !was_armed) {
+        arm_ms = ms;
+        arm_tenths0 = D.tenths;
+        fl_tricks = fl_g10 = fl_punches = fl_spin = 0;
+        memset(fl_count, 0, sizeof(fl_count));
+        fl_min_cv = 9999;
+        pb_g = pb_spin = false;
+        F3.tricks = F3.spin = F3.peak_g10 = 0;
+        F3.recap_until = 0;
+        if (!F3.first_arm_done) {
+            F3.first_arm_done = true;
+            F3.legend_until = ms + 4000;
+        }
+    }
+    if (!armed && was_armed) {
+        // this flight only: the FC's armed timer runs across a whole pack; stock FCs on analog send none
+        const int tenths = D.tenths > arm_tenths0 ? D.tenths - arm_tenths0 : (int)((ms - arm_ms) / 100);
+        if (tenths >= 100 || ms - arm_ms > 10000) {
+            int n = 0;
+            char v[24];
+            snprintf(v, sizeof(v), "%d:%02d", tenths / 600, (tenths / 10) % 60);
+            snprintf(F3.rc_l[n], 16, "TIME"), snprintf(F3.rc_v[n++], 24, "%s%s", v, rec_tenths > 0 && tenths > rec_tenths ? " PB" : "");
+            snprintf(F3.rc_l[n], 16, "TRICKS"), snprintf(F3.rc_v[n++], 24, "%d%s", fl_tricks, rec_tricks > 0 && fl_tricks > rec_tricks ? " PB" : "");
+            snprintf(F3.rc_l[n], 16, "FASTEST SPIN"), snprintf(F3.rc_v[n++], 24, fl_spin ? "%d/S%s" : "-", fl_spin, pb_spin ? " PB" : "");
+            snprintf(F3.rc_l[n], 16, "PEAK G"), snprintf(F3.rc_v[n++], 24, "%d.%d%s", fl_g10 / 10, fl_g10 % 10, pb_g ? " PB" : "");
+            if (fl_min_cv < 9999)
+                snprintf(F3.rc_l[n], 16, "LOW CELL"), snprintf(F3.rc_v[n++], 24, "%d.%02dV", fl_min_cv / 100, fl_min_cv % 100);
+            snprintf(F3.rc_l[n], 16, "PUNCHES"), snprintf(F3.rc_v[n++], 24, "%d", fl_punches);
+            F3.rc_n = n;
+            // which tricks, most first
+            F3.rc_combo[0] = '\0';
+            for (int k = 0; k < 3; k++) {
+                int best = -1;
+                for (int i = 0; i < 9; i++)
+                    if (fl_count[i] > 0 && (best < 0 || fl_count[i] > fl_count[best]))
+                        best = i;
+                if (best < 0)
+                    break;
+                char t[20];
+                snprintf(t, sizeof(t), "%s%s X%d", F3.rc_combo[0] ? "  " : "", TR[best].name, fl_count[best]);
+                strncat(F3.rc_combo, t, sizeof(F3.rc_combo) - strlen(F3.rc_combo) - 1);
+                fl_count[best] = -fl_count[best];   // taken
+            }
+            for (int i = 0; i < 9; i++)
+                if (fl_count[i] < 0)
+                    fl_count[i] = -fl_count[i];
+            F3.recap_until = ms + 8000;
+            if (fl_tricks > rec_tricks)
+                rec_tricks = fl_tricks;
+            if (tenths > rec_tenths)
+                rec_tenths = tenths;
+            rec_save();
+        }
+    }
+    was_armed = armed;
+    F3.recap = ms < F3.recap_until && !armed;
+    F3.legend = ms < F3.legend_until;
+
+    // flight stats
+    if (armed) {
+        if (D.g10 > fl_g10) {
+            fl_g10 = D.g10;
+            F3.peak_g10 = fl_g10;
+            if (rec_g10 > 0 && fl_g10 > rec_g10 && !pb_g && fl_g10 >= 30) {
+                pb_g = true;
+                char v[16];
+                snprintf(v, sizeof(v), "%d.%dG", fl_g10 / 10, fl_g10 % 10);
+                pop(ms, F3_POP_PB, "NEW PB", "MAX G", v);
+            }
+            if (fl_g10 > rec_g10)
+                rec_g10 = fl_g10;
+        }
+        if (ms - arm_ms > 3000 && D.cv > 250 && D.cv < fl_min_cv)
+            fl_min_cv = D.cv;
+    }
+
+    // ---- trick detector: travel of the gravity direction in the body frame
+    static float gx, gy, gz, acc, Sx, Sy, thr_sum;
+    static int thr_n;
+    static bool have = false;
+    static uint32_t seq_t0, last_rot, last_sample;
+    static int last_roll = 99999, last_pitch = 99999;
+    if (D.att_ok && (D.roll != last_roll || D.pitch != last_pitch || ms - last_sample > 300)) {
+        const float sdt = (ms - last_sample) / 1000.0f;
+        last_sample = ms;
+        last_roll = D.roll, last_pitch = D.pitch;
+        const float r = D.roll * 0.00174533f, p = D.pitch * 0.00174533f;   // decidegrees -> rad; pitch nose-up +
+        const float x = -sinf(p), y = sinf(r) * cosf(p), z = cosf(r) * cosf(p);
+        if (have && sdt > 0 && sdt < 1.0f) {
+            float d = gx * x + gy * y + gz * z;
+            d = d > 1 ? 1 : d < -1 ? -1 : d;
+            const float step = acosf(d) * 57.2958f, rate = step / sdt;
+            F3.rot += (rate - F3.rot) * 0.35f;
+            if (armed && rate > 150) {
+                if (!acc)
+                    seq_t0 = ms, thr_sum = 0, thr_n = 0, Sx = Sy = 0, seq_peak = 0;
+                if (rate > seq_peak)
+                    seq_peak = rate;
+                acc += step;
+                Sx += -(gy * z - gz * y);   // roll rate share  (-(g x g')_x)
+                Sy += -(gz * x - gx * z);   // pitch rate share (-(g x g')_y), nose up +
+                thr_sum += D.thr, thr_n++;
+                last_rot = ms;
+                if (acc >= 330) {
+                    const float ax = fabsf(Sx), ay = fabsf(Sy), dur = (ms - seq_t0) / 1000.0f, thr = thr_n ? thr_sum / thr_n : 0;
+                    int id;
+                    if (ax >= 2 * ay)
+                        id = T_ROLL;
+                    else if (ay >= 2 * ax)
+                        id = Sy > 0 ? (dur >= 0.9f && thr >= 40 ? T_PLOOP : T_BACK) : (dur >= 0.9f && thr >= 40 ? T_FLOOP : T_FLIP);
+                    else
+                        id = T_TWIST;
+                    trick(ms, id, (int)(seq_peak / 10) * 10);
+                    acc -= 360;
+                    seq_peak = 0;
+                    if (acc < 0)
+                        acc = 0;
+                    Sx = Sy = 0, seq_t0 = ms, thr_sum = 0, thr_n = 0;
+                }
+            } else if (ms - last_rot > 400)
+                acc = 0;
+        } else if (sdt >= 1.0f)
+            F3.rot = 0;
+        gx = x, gy = y, gz = z, have = true;
+    }
+    if (ms - last_sample > 600)
+        F3.rot *= 0.9f;
+
+    if (armed) {
+        // dive: nose down past 55 deg, throttle low, held 0.7 s
+        static uint32_t dive_t = 0;
+        static bool dive_done = false;
+        if (D.pitch < -550 && D.pitch > -1200 && D.thr < 25) {
+            if (!dive_t)
+                dive_t = ms;
+            if (!dive_done && ms - dive_t > 700)
+                trick(ms, T_DIVE, 0), dive_done = true;
+        } else if (D.pitch > -300)
+            dive_t = 0, dive_done = false;
+        // yaw spin: yaw stick held hard over 0.6 s
+        static uint32_t yaw_t = 0;
+        static bool yaw_done = false;
+        if (sticks && (D.stk[0] < 15 || D.stk[0] > 184)) {
+            if (!yaw_t)
+                yaw_t = ms;
+            if (!yaw_done && ms - yaw_t > 600)
+                trick(ms, T_YAW, 0), yaw_done = true;
+        } else
+            yaw_t = 0, yaw_done = false;
+        // punch out: low to high throttle in a third of a second
+        static uint32_t low_t = 0, punch_cool = 0;
+        if (D.thr <= 30)
+            low_t = ms;
+        if (D.thr >= 85 && low_t && ms - low_t < 330 && ms >= punch_cool) {
+            fl_punches++;
+            trick(ms, T_PUNCH, 0);
+            punch_cool = ms + 4000;
+            low_t = 0;
+        }
+    }
+
+    // battery pace: slope of the smoothed cell voltage over the last minute while armed
+    static float pv[30], pt[30];
+    static int pn = 0, pi = 0;
+    static uint32_t p_ms = 0;
+    const float cv = fr0g_batt_cv();
+    if (armed && cv > 2.5f && ms - p_ms >= 2000) {
+        p_ms = ms;
+        pv[pi] = cv, pt[pi] = ms / 1000.0f;
+        pi = (pi + 1) % 30;
+        if (pn < 30)
+            pn++;
+    }
+    if (!armed)
+        pn = 0, pi = 0;
+    F3.pace_s = -1;
+    if (pn >= 10 && cv < 3.85f) {
+        float mt = 0, mv = 0;
+        for (int i = 0; i < pn; i++)
+            mt += pt[i], mv += pv[i];
+        mt /= pn, mv /= pn;
+        float sxy = 0, sxx = 0;
+        for (int i = 0; i < pn; i++)
+            sxy += (pt[i] - mt) * (pv[i] - mv), sxx += (pt[i] - mt) * (pt[i] - mt);
+        const float slope = sxx > 0 ? sxy / sxx : 0;   // V per second
+        if (slope < -0.0004f) {
+            const float s = (cv - 3.30f) / -slope;
+            F3.pace_s = s < 0 ? 0 : s > 900 ? 900 : (int)(s / 10) * 10;
+        }
+    }
+    (void)dt;
+}

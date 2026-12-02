@@ -38,8 +38,46 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "2.18"
+#define FR0G_VERSION "3.0"
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
+void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
+float fr0g_batt_cv(void);                        // smoothed cell voltage, V (<0 = none)
+
+// ---- fr0gOS 3.0 engine (fr0g3.c)
+#define F3_HIST 150   // stick history: 5 s at 30 Hz
+enum { F3_POP_TRICK, F3_POP_PB };
+typedef struct {
+    uint8_t sh[4][F3_HIST];   // stick history (yaw, throttle, roll, pitch; 0..199)
+    int sh_n, sh_i;
+    bool sticks;              // stick data available
+    float rot;                // rotation rate, deg/s (smoothed)
+    int pop_seq, pop_kind;    // a new pop each time pop_seq changes
+    uint32_t pop_ms;
+    char pop1[16], pop2[16], pop3[24];   // e.g. "POWER" / "LOOP" / "640 DEG/S"
+    int tricks, spin, peak_g10;          // this flight: trick count, fastest spin (deg/s), peak G x10
+    bool recap, legend, first_arm_done;
+    uint32_t recap_until, legend_until;
+    int rc_n;
+    char rc_l[8][16], rc_v[8][24], rc_combo[40];
+    int pace_s;               // seconds to 3.30 V/cell at the current rate, -1 = unknown
+} f3_t;
+extern f3_t F3;
+typedef struct {
+    lv_color_t *b;
+    int w, h;
+} f3cv_t;
+void fr0g3_tick(uint32_t ms, bool live);
+void f3_reset_pack(void);
+void f3_clear(f3cv_t *c, lv_color_t col);
+void f3_dot(f3cv_t *c, float x, float y, float r, lv_color_t col);
+void f3_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col);
+float f3_stk(int ch, int back);
+void f3_trace(f3cv_t *c, int ch, int x0, int y0, int w, int h, lv_color_t col, float thick);
+void f3_xy(f3cv_t *c, int k, lv_color_t col, lv_color_t bg, float r, int trail);
+void fr0g_pinball_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_pinball_tick(uint32_t ms, int64_t card_t, bool show);
+void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_tlm_crsf(const uint8_t *f, int len);   // one CRSF telemetry frame from the goggle's ELRS backpack
 #include "fr0g_gog.h"
 typedef struct {

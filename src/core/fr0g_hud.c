@@ -568,6 +568,8 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_swiss_create(fhd, parent);
     fr0g_pit_create(fhd, parent);
     fr0g_an_create(fhd, parent);
+    fr0g_pinball_create(fhd, parent);
+    fr0g_scope_create(fhd, parent);
     if (!timer)
         timer = lv_timer_create(tick, 16, NULL);
 #undef S
@@ -1097,13 +1099,15 @@ static void tick(lv_timer_t *tm) {
         cn += cn[2] == '.' ? 3 : 2;
     // analog quads (ELRS telemetry): 7 Glass Cockpit, 6-1 Blueprint, 4-1 Swiss Mono, anything else Night Vision
     const bool an = D.analog;
-    const bool gouache = false, arcade = false, swiss = live && an && strcmp(cn, "4-1") == 0,
-               pit = live && !an && strcmp(cn, "4-2") == 0, amber = live && !an && strcmp(cn, "5-1") == 0;
-    const int an_theme = !live || !an || swiss ? -1 : strcmp(cn, "7") == 0 ? 0 : strcmp(cn, "6-1") == 0 ? 1 : 2;
+    const bool gouache = false, arcade = false, swiss = false,
+               pit = false, amber = live && !an && strcmp(cn, "5-1") == 0;
+    // fr0gOS 3.0: 4-2 Pinball (HDZero), 4-1 Scope (analog). Pit Wall and Swiss Mono parked.
+    const bool pinball = live && !an && strcmp(cn, "4-2") == 0, scope = live && an && strcmp(cn, "4-1") == 0;
+    const int an_theme = !live || !an || swiss || scope ? -1 : strcmp(cn, "7") == 0 ? 0 : strcmp(cn, "6-1") == 0 ? 1 : 2;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an);
-    fr0g_own_osd = live && (amber || swiss || pit || an);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || scope);
+    fr0g_own_osd = live && (amber || swiss || pit || an || pinball || scope);
     if (!live) {
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);
@@ -1111,6 +1115,9 @@ static void tick(lv_timer_t *tm) {
         fr0g_swiss_tick(ms, -1, false);
         fr0g_pit_tick(ms, -1, false);
         fr0g_an_tick(ms, -1, -1);
+        fr0g_pinball_tick(ms, -1, false);
+        fr0g_scope_tick(ms, -1, false);
+        fr0g3_tick(ms, false);
         return;
     }
 
@@ -1127,7 +1134,10 @@ static void tick(lv_timer_t *tm) {
     fr0g_swiss_tick(ms, card_t, swiss);
     fr0g_pit_tick(ms, card_t, pit);
     fr0g_an_tick(ms, card_t, an_theme);
-    if (gouache || amber || arcade || swiss || pit || an)
+    fr0g3_tick(ms, true);
+    fr0g_pinball_tick(ms, card_t, pinball);
+    fr0g_scope_tick(ms, card_t, scope);
+    if (gouache || amber || arcade || swiss || pit || an || pinball || scope)
         return;
 
     // history (4 Hz)
@@ -1386,6 +1396,7 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
 }
 
 void fr0g_hud_seen(void) { seen_ms = now_ms(); }
+void fr0g_log(uint32_t ms, const char *e, const char *v) { log_push(ms, e, v, C_VAL); }
 // armed quad with fresh HUD data in the last 10 s (also covers a brief video/telemetry dropout)
 bool fr0g_hud_flying(void) {
     static uint32_t last_armed = 0;
@@ -1421,6 +1432,7 @@ void fr0g_batt_update(uint32_t ms) {
     batt_lvl = lv;
 }
 int fr0g_batt_level(void) { return batt_lvl; }
+float fr0g_batt_cv(void) { return batt_cv / 100.0f; }
 lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms) {
     switch (batt_lvl) {
     case 1:
