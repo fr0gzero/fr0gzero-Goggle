@@ -37,6 +37,7 @@ typedef struct {
     lv_obj_t *tim, *mode, *air, *thr, *log[4], *logv[4], *tricks;
     lv_obj_t *tr, *xy[2];
     f3cv_t ctr, cxy[2];
+    alert_t al;
     otxt_t pop, pop_s, card[2], rc_t, rc_l[8], rc_v[8], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
 } sc_t;
 static sc_t P[2];
@@ -207,12 +208,13 @@ void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent) {
     lv_label_set_text(lv_obj_get_child(Rc, lv_obj_get_child_cnt(Rc) - 1), "ROLL/PITCH");
 
     // ---- over the picture, text only: trick pop, like & subscribe, recap, boot
-    const int vx = u->BAR + S(30);
+    const int vx = u->BAR + S(36);
     ot_make(&u->pop, R, fb, SC_INK, vx, S(30), S(2));
     ot_make(&u->pop_s, R, fm, SC_CH2, vx, S(30) + lv_font_get_line_height(fb) + S(2), S(1));
     ot_make(&u->card[0], R, fm, SC_INK, vx, u->SH - S(84), S(2));
     ot_make(&u->card[1], R, fs, SC_CH1, vx, u->SH - S(58), S(1));
     ot_set(&u->card[0], "LIKE & SUBSCRIBE"), ot_set(&u->card[1], "youtube.com/@fr0gzerofpv");
+    alert_make(&u->al, R, fb, fs, vx, u->SH, s);
     ot_hide(&u->card[0], true), ot_hide(&u->card[1], true);
     const int rx = u->BAR + S(48);
     ot_make(&u->rc_t, R, fb, SC_CH2, rx, S(90), S(2));
@@ -345,11 +347,10 @@ void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show) {
         set_tc(u->run, armed ? SC_CH4 : SC_RED);
         set_txt(u->volt, volt);
         set_tc(u->volt, vcol);
-        set_opa(u->volt, lb && !blink ? 40 : 255);
+        set_opa(u->volt, 255);
         set_w(u->vbar_f, (int)(u->IW * clampf((D.cv - 320) / 100.0f)));
         set_bg(u->vbar_f, vcol);
-        set_txt(u->low, lb == 2 ? "LAND NOW" : lb ? "LOW BATT" : "");
-        set_opa(u->low, blink ? 255 : 30);
+        set_txt(u->low, "");
         set_txt(u->pace, pace);
         set_tc(u->pace, lb ? lv_color_hex(0xFF8A80) : SC_DIM);
         set_hidden(u->edge, !lb);
@@ -404,6 +405,7 @@ void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_hide(&u->pop, rc || bt || popa == 0), ot_hide(&u->pop_s, rc || bt || popa == 0);
         ot_hide(&u->card[0], !cshow || bt), ot_hide(&u->card[1], !cshow || bt);
         ot_hide(&u->rc_t, !rc);
+        alert_tick(&u->al, ms, rc || bt, SC_RED, SC_YEL, SC_INK);
         for (int i = 0; i < 8; i++) {
             const bool on = rc && i < F3.rc_n && i < 6;
             ot_hide(&u->rc_l[i], !on), ot_hide(&u->rc_v[i], !on);

@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.20"
+#define FR0G_VERSION "3.21"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -124,6 +124,12 @@ void ot_opa(otxt_t *t, lv_opa_t a);
 void ot_hide(otxt_t *t, bool h);
 void ot_right(otxt_t *t, int x_right);
 int fr0g_specs(const char *name, const char **l, const char **v, int max);
+typedef struct {
+    otxt_t big, sub;
+} alert_t;
+int fr0g_warn_text(char *out, size_t n, uint32_t ms);
+void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *sub, int x, int sh, float s);
+void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color_t yel, lv_color_t ink);
 int fr0g_low_batt(void);          // 0 fine, 1 low, 2 critical
 bool fr0g_low_blink(uint32_t ms); // false = the "off" half of the low-battery blink
 void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);

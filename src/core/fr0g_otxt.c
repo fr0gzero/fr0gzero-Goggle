@@ -5,6 +5,7 @@
  *  - quad spec sheets for the side bars (static, per craft name);
  *  - the low-battery state every theme flashes the same way.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -116,4 +117,63 @@ bool fr0g_low_blink(uint32_t ms) {
     if (!lb)
         return true;
     return lb == 2 ? (ms / 125) % 2 : (ms / 250) % 2;
+}
+
+// ---- Betaflight warning text for the HUD: collapsed spaces, our own battery handling wins (no doubled
+// "LOW BATTERY"), core temperature only from CPU_HOT_C, held 2 s after it clears. Returns 0 none, 1 caution, 2 red.
+int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
+    static char w[24];
+    static int sev = 0;
+    static uint32_t w_ms = 0;
+    const int ct = core_temp(D.wtxt);
+    if (D.wtxt[0] && (ct < 0 || ct >= CPU_HOT_C) && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT")) {
+        int k = 0;
+        for (const char *q = D.wtxt; *q && k < 15; q++)
+            if (!(*q == ' ' && (k == 0 || w[k - 1] == ' ')))
+                w[k++] = *q;
+        while (k > 0 && w[k - 1] == ' ')
+            k--;
+        w[k] = '\0';
+        if (ct >= 0)
+            snprintf(w, sizeof(w), "FC HOT %dC", ct);
+        sev = (D.wsev >= 3 || ct >= 0 || strstr(D.wtxt, "FLIP") || strstr(D.wtxt, "RX")) ? 2 : 1;
+        w_ms = ms;
+    } else if (ms - w_ms > 2000)
+        w[0] = '\0', sev = 0;
+    snprintf(out, n, "%s", w);
+    return w[0] ? sev : 0;
+}
+
+// ---- one alert block for every theme, bottom-left over the video above like & subscribe:
+// low battery (blinking, with voltage and time to 3.30 V) beats Betaflight warnings.
+void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *sub, int x, int sh, float s) {
+    ot_make(&a->big, p, big, lv_color_hex(0xFF2A3A), x, sh - (int)lrintf(176 * s), (int)lrintf(2 * s));
+    ot_make(&a->sub, p, sub, lv_color_hex(0xFFFFFF), x, sh - (int)lrintf(176 * s) + lv_font_get_line_height(big) + (int)lrintf(2 * s), (int)lrintf(1 * s));
+    ot_hide(&a->big, true), ot_hide(&a->sub, true);
+}
+void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color_t yel, lv_color_t ink) {
+    const int lb = fr0g_low_batt();
+    char big[24], sub[40];
+    int sev = 0;
+    if (lb) {
+        snprintf(big, sizeof(big), "%s", lb == 2 ? "LAND NOW" : "LOW BATT");
+        if (F3.pace_s >= 0 && lb == 1)
+            snprintf(sub, sizeof(sub), "%d.%02dV   ~%d:%02d TO 3.30", D.cv / 100, D.cv % 100, F3.pace_s / 60, F3.pace_s % 60);
+        else
+            snprintf(sub, sizeof(sub), "%d.%02dV PER CELL", D.cv / 100, D.cv % 100);
+        sev = 3;
+    } else {
+        sev = fr0g_warn_text(big, sizeof(big), ms);
+        sub[0] = '\0';
+    }
+    const bool show = sev && !suppress;
+    ot_hide(&a->big, !show), ot_hide(&a->sub, !show || !sub[0]);
+    if (!show)
+        return;
+    ot_set(&a->big, big);
+    ot_set(&a->sub, sub);
+    ot_col(&a->big, sev >= 2 ? red : yel);
+    ot_col(&a->sub, ink);
+    if (sev == 3 && !fr0g_low_blink(ms))
+        ot_hide(&a->big, true);   // crisp on/off blink, no faded ghost
 }

@@ -47,6 +47,7 @@ typedef struct {
     lv_obj_t *best_v[4], *logt[4], *loge[4], *spec_l[4], *spec_v[4], *edge;
     lv_obj_t *cg, *chg, *ctr, *ccell, *cdraw, *chd, *crc;
     f3cv_t g, hg, tr, hcell, hdraw, hhd, hrc;
+    alert_t al;
     otxt_t pop, pop_s, card[2], warn, rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
     lv_obj_t *pop_bar;
 } ax_t;
@@ -335,6 +336,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ot_make(&u->card[1], R, t13, AX_YEL, vx, u->SH - S(58), S(1));
     ot_set(&u->card[0], "LIKE & SUBSCRIBE"), ot_set(&u->card[1], "youtube.com/@fr0gzerofpv");
     ot_make(&u->warn, R, i20, AX_YEL, vx, u->SH - S(130), S(2));
+    alert_make(&u->al, R, i34, t13, vx, u->SH, s);
     const int rx = u->BAR + S(40);
     ot_make(&u->rc_h, R, F(fr0g_tbl_15, fr0g_tbl_15), AX_RED, rx, S(96), S(1));
     ot_set(&u->rc_h, "SESSION REPORT");
@@ -476,22 +478,6 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const lv_opa_t eopa = (lv_opa_t)(lbat == 2 ? (blink ? 255 : 60) : 60 + 195 * (0.5f + 0.5f * sinf(ms * 0.0126f)));
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 4);
-    // Betaflight warnings (crash flip, rxloss, ...) over the video, held 2 s
-    static char wshow[24];
-    static uint32_t w_ms = 0;
-    if (D.wtxt[0] && (ct < 0 || ct >= CPU_HOT_C) && !wrn_ignored(D.wtxt)) {
-        int n = 0;
-        for (const char *q = D.wtxt; *q && n < 15; q++)
-            if (!(*q == ' ' && (n == 0 || wshow[n - 1] == ' ')))
-                wshow[n++] = *q;
-        while (n > 0 && wshow[n - 1] == ' ')
-            n--;
-        wshow[n] = '\0';
-        if (ct >= 0)
-            snprintf(wshow, sizeof(wshow), "FC HOT %dC", ct);
-        w_ms = ms;
-    } else if (ms - w_ms > 2000)
-        wshow[0] = '\0';
 
     const uint32_t pa = ms - F3.pop_ms;
     const lv_opa_t popa = F3.pop_seq == 0 ? 0 : pa < 2500 ? 255 : pa < 3000 ? (lv_opa_t)(255 * (3000 - pa) / 500) : 0;
@@ -553,9 +539,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_tc(u->chip_t[1], air ? AX_BG : AX_DIM);
         set_txt(u->cell, cell);
         set_tc(u->cell, ccol);
-        set_opa(u->cell, lbat && !blink ? 40 : 255);
-        set_txt(u->low, lbat == 2 ? "LAND NOW" : lbat ? "LOW BATT" : "");
-        set_opa(u->low, blink ? 255 : 30);
+        set_opa(u->cell, 255);
+        set_txt(u->low, "");
         set_hidden(u->edge, !lbat);
         if (lbat)
             lv_obj_set_style_bg_opa(u->edge, eopa, 0);
@@ -629,9 +614,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_hide(&u->pop, ph), ot_hide(&u->pop_s, ph);
         set_hidden(u->pop_bar, ph);
         ot_hide(&u->card[0], !cshow || bt), ot_hide(&u->card[1], !cshow || bt);
-        ot_set(&u->warn, wshow);
-        ot_col(&u->warn, D.wsev >= 3 || strstr(wshow, "FLIP") || strstr(wshow, "HOT") ? AX_RED : AX_YEL);
-        ot_hide(&u->warn, !wshow[0] || rc || bt);
+        ot_hide(&u->warn, true);
+        alert_tick(&u->al, ms, rc || bt, AX_RED, AX_YEL, AX_INK);
         ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
         if (rc) {
             ot_set(&u->rc_t, rct);

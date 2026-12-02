@@ -37,6 +37,7 @@ typedef struct {
     lv_obj_t *tim, *mode, *air, *logt[4], *loge[4], *tricks, *spec_l[8], *spec_v[8];
     lv_obj_t *ctel, *ccli, *chelm[2], *ctr;
     f3cv_t tel, cli, helm[2], tr;
+    alert_t al;
     otxt_t pop, pop_s, card[2], rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
 } nv_t;
 static nv_t N[2];
@@ -143,8 +144,8 @@ void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent) {
     u->low = txt(Lc, sm, NV_RED, 0, S(150), "");
     static const char *ROWL[4] = {"AMPS", "USED", "LINK", "PEAK G"};
     for (int i = 0; i < 4; i++) {
-        txt(Lc, cr, NV_STEEL, 0, S(180 + i * 17), ROWL[i]);
-        u->row_v[i] = rtxt(Lc, cr, NV_CREAM, S(180 + i * 17));
+        txt(Lc, cr, NV_STEEL, 0, S(158 + i * 18), ROWL[i]);
+        u->row_v[i] = rtxt(Lc, cr, NV_CREAM, S(158 + i * 18));
     }
     rule(Lc, S(250), iw, 1, NV_LINE);
     txt(Lc, st, NV_STEEL, 0, S(256), "ENGINE ORDER");
@@ -202,9 +203,10 @@ void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent) {
     const int vx = u->BAR + S(36);
     ot_make(&u->pop, R, sb, NV_CREAM, vx, S(30), S(2));
     ot_make(&u->pop_s, R, cp, NV_BRASS, vx, S(30) + lv_font_get_line_height(sb) + S(2), S(1));
-    ot_make(&u->card[0], R, sm, NV_CREAM, vx, u->SH - S(86), S(2));
-    ot_make(&u->card[1], R, cr, NV_BRASS, vx, u->SH - S(60), S(1));
+    ot_make(&u->card[0], R, sm, NV_CREAM, vx, u->SH - S(84), S(2));
+    ot_make(&u->card[1], R, cr, NV_BRASS, vx, u->SH - S(58), S(1));
     ot_set(&u->card[0], "LIKE & SUBSCRIBE"), ot_set(&u->card[1], "youtube.com/@fr0gzerofpv");
+    alert_make(&u->al, R, sb, cr, vx, u->SH, s);
     ot_hide(&u->card[0], true), ot_hide(&u->card[1], true);
     const int rx = u->BAR + S(40);
     ot_make(&u->rc_h, R, sm, NV_BRASS, rx, S(96), S(1));
@@ -364,27 +366,7 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
     const lv_opa_t eopa = (lv_opa_t)(lb == 2 ? (blink ? 255 : 60) : 60 + 195 * (0.5f + 0.5f * sinf(ms * 0.0126f)));
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 6);
-    // Betaflight's own warnings (CRASH FLIP, RXLOSS, THROTTLE, CORE temp...) under the fuel gauge, held 2 s
-    static char wshow[20];
-    static uint32_t w_ms = 0;
-    static bool w_red = false;
-    {
-        const int ct = core_temp(D.wtxt);
-        if (D.wtxt[0] && (ct < 0 || ct >= CPU_HOT_C) && !wrn_ignored(D.wtxt)) {
-            int n = 0;
-            for (const char *q = D.wtxt; *q && n < 11; q++)
-                if (!(*q == ' ' && (n == 0 || wshow[n - 1] == ' ')))
-                    wshow[n++] = *q;
-            while (n > 0 && wshow[n - 1] == ' ')
-                n--;
-            wshow[n] = '\0';
-            if (ct >= 0)
-                snprintf(wshow, sizeof(wshow), "FC HOT %dC", ct);
-            w_red = D.wsev >= 3 || ct >= 0 || strstr(D.wtxt, "FLIP");
-            w_ms = ms;
-        } else if (ms - w_ms > 2000)
-            wshow[0] = '\0';
-    }
+
 
     const uint32_t pa = ms - F3.pop_ms;
     const lv_opa_t popa = F3.pop_seq == 0 ? 0 : pa < 2500 ? 255 : pa < 3000 ? (lv_opa_t)(255 * (3000 - pa) / 500) : 0;
@@ -406,12 +388,10 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->model, strstr(cn, "4-2") ? "HDZERO  MOBULA 6" : "HDZERO");
         set_txt(u->volt, volt);
         set_tc(u->volt, vcol);
-        set_opa(u->volt, lb && !blink ? 40 : 255);
+        set_opa(u->volt, 255);
         for (int i = 0; i < 8; i++)
             set_bg(u->seg[i], i < segs ? (lb ? NV_RED : NV_BRASS) : NV_LINE);
-        set_txt(u->low, lb == 2 ? "LAND NOW" : lb ? "LOW FUEL" : wshow);
-        set_tc(u->low, lb || w_red ? NV_RED : NV_YEL);
-        set_opa(u->low, lb ? (blink ? 255 : 30) : (wshow[0] && !flash && w_red ? 120 : 255));
+        set_txt(u->low, "");
         set_hidden(u->edge, !lb);
         if (lb)
             lv_obj_set_style_bg_opa(u->edge, eopa, 0);
@@ -462,6 +442,7 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_hide(&u->pop, rc || bt || popa == 0), ot_hide(&u->pop_s, rc || bt || popa == 0);
         ot_hide(&u->card[0], !cshow || bt), ot_hide(&u->card[1], !cshow || bt);
         ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
+        alert_tick(&u->al, ms, rc || bt, NV_RED, NV_YEL, NV_CREAM);
         if (rc) {
             ot_set(&u->rc_t, rct);
             ot_set(&u->rc_c, F3.rc_combo);
