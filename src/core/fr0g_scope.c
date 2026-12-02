@@ -38,11 +38,12 @@ typedef struct {
     lv_obj_t *tr, *xy[2];
     f3cv_t ctr, cxy[2];
     alert_t al;
+    gimbal_t gm[2];
     otxt_t pop, pop_s, card[2], rc_t, rc_l[8], rc_v[8], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
 } sc_t;
 static sc_t P[2];
 static bool p_made[2];
-static lv_color_t b_tr[2][204 * 240], b_xy[2][2][96 * 96];
+static lv_color_t b_tr[2][204 * 240], b_xy[2][2][96 * 96], b_xy_bg[2][2][96 * 96];
 
 static float clampf(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static lv_obj_t *box(lv_obj_t *p) {
@@ -201,8 +202,11 @@ void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent) {
     }
     u->tricks = txt(Rc, fs, SC_DIM, 0, S(402), "");
     const int sk = S(64), sy = S(612);
-    u->xy[0] = canvas(Rc, &u->cxy[0], b_xy[fhd][0], 0, sy, sk, sk);
-    u->xy[1] = canvas(Rc, &u->cxy[1], b_xy[fhd][1], iw - sk, sy, sk, sk);
+    const gimbal_style_t GS0 = {SC_BG, lv_color_hex(0x16191D), SC_GRID, SC_GRID2, SC_CH1, SC_CH1, SC_CH1, SC_DIM, false};
+    const gimbal_style_t GS1 = {SC_BG, lv_color_hex(0x16191D), SC_GRID, SC_GRID2, SC_CH2, SC_CH2, SC_CH2, SC_DIM, false};
+    gimbal_make(&u->gm[0], Rc, b_xy[fhd][0], b_xy_bg[fhd][0], 0, sy, sk, 0, &GS0, s);
+    gimbal_make(&u->gm[1], Rc, b_xy[fhd][1], b_xy_bg[fhd][1], iw - sk, sy, sk, 1, &GS1, s);
+    u->xy[0] = u->xy[1] = NULL;
     txt(Rc, fl, SC_DIM, 0, sy + sk + S(4), "YAW/THR");
     rtxt(Rc, fl, SC_DIM, sy + sk + S(4));
     lv_label_set_text(lv_obj_get_child(Rc, lv_obj_get_child_cnt(Rc) - 1), "ROLL/PITCH");
@@ -252,7 +256,7 @@ static void draw_trace(sc_t *u) {
         }
     lv_obj_invalidate(u->tr);
 }
-static void draw_xy(sc_t *u, int k) {
+__attribute__((unused)) static void draw_xy(sc_t *u, int k) {
     f3cv_t *c = &u->cxy[k];
     graticule(c, 4, 4);
     const lv_color_t col = k ? SC_CH2 : SC_CH1;
@@ -390,9 +394,9 @@ void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show) {
             set_tc(u->log[i], i == 0 ? SC_INK : SC_DIM);
         }
         set_txt(u->tricks, tricks);
+        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
         if (redraw) {
             draw_trace(u);
-            draw_xy(u, 0), draw_xy(u, 1);
         }
 
         // pop over the video

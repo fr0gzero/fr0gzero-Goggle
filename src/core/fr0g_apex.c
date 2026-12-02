@@ -32,10 +32,10 @@ LV_FONT_DECLARE(fr0g_tb_16); LV_FONT_DECLARE(fr0g_tb_18); LV_FONT_DECLARE(fr0g_t
 #define AX_CYA lv_color_hex(0x35C6FF)
 
 // gauge canvas: covers both arcs; bar coords x 28..140, y 60..440 (720p units)
-#define GX 28
-#define GY 60
-#define GW 112
-#define GH 380
+#define GX 40
+#define GY 56
+#define GW 96
+#define GH 252
 #define HN 48   // history samples
 
 typedef struct {
@@ -48,6 +48,8 @@ typedef struct {
     lv_obj_t *cg, *chg, *ctr, *ccell, *cdraw, *chd, *crc;
     f3cv_t g, hg, tr, hcell, hdraw, hhd, hrc;
     alert_t al;
+    gimbal_t gm[2];
+    lv_obj_t *gv[2];
     otxt_t pop, pop_s, card[2], warn, rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
     lv_obj_t *pop_bar;
 } ax_t;
@@ -55,7 +57,8 @@ static ax_t A[2];
 static bool a_made[2];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 rpm, |0x80 = segment gap), coverage, position 0..255
-static lv_color_t b_hg[2][204 * 60], b_tr[2][204 * 60], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
+static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204];
+static lv_color_t b_hg[2][204 * 96], b_tr[2][204 * 60], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 
 // histories
 static float h_g[HN], h_thr[HN], h_rpm[HN], h_lq[HN];   // 8 Hz
@@ -135,8 +138,8 @@ static void flashbar(lv_obj_t *p, int x, int y, int w, int h, lv_color_t c) {
 // precompute which gauge pixels belong to which arc, how much (4x4 supersampled) and how far along
 static void gauge_map(int fi, float s) {
     const int w = (int)lrintf(GW * s), h = (int)lrintf(GH * s);
-    const float CX = -260, CY = 250;
-    static const float RR[2] = {380, 352}, HW[2] = {9, 4.5f};
+    const float CX = -100, CY = 182;
+    static const float RR[2] = {220, 192}, HW[2] = {9, 4.5f};
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             int cov[2] = {0, 0};
@@ -149,12 +152,12 @@ static void gauge_map(int fi, float s) {
                     for (int k = 0; k < 2; k++) {
                         if (fabsf(r - RR[k]) > HW[k])
                             continue;
-                        const float am = asinf(180.0f / RR[k]), t = (am - a) / (2 * am);
+                        const float am = asinf(118.0f / RR[k]), t = (am - a) / (2 * am);
                         if (t < 0 || t > 1)
                             continue;
                         cov[k]++;
                         tsum[k] += t;
-                        if (k == 0 && fmodf(t * 36.0f, 1.0f) > 0.75f)
+                        if (k == 0 && fmodf(t * 26.0f, 1.0f) > 0.75f)
                             gap++;
                     }
                 }
@@ -254,27 +257,29 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->name = txt(Lc, i34, AX_INK, 0, S(4), "");
     flashbar(Lc, S(64), S(22), S(22), S(6), AX_RED);
     u->model = txt(Lc, lb, AX_DIM, 0, S(46), "");
-    fill(L, S(133), S(GY + 10), S(17), 1, AX_DIM), fill(L, S(133), S(GY + 370), S(17), 1, AX_DIM);
-    txt(Lc, lb, AX_DIM, 0, S(150), "THR");
-    u->thr = txt(Lc, i46, AX_INK, 0, S(160), "");
-    u->thr_p = txt(Lc, i16, AX_INK, 0, S(188), "%");
-    txt(Lc, lb, AX_CYA, 0, S(236), "RPM");
-    u->rpm = txt(Lc, i26, AX_CYA, 0, S(248), "");
-    u->rpm_k = txt(Lc, i16, AX_CYA, 0, S(256), "k");
-    txt(Lc, lb, AX_DIM, 0, S(446), "MOTORS  k rpm");
+    fill(L, S(133), S(64), S(17), 1, AX_DIM), fill(L, S(133), S(300), S(17), 1, AX_DIM);
+    txt(Lc, lb, AX_DIM, 0, S(98), "THR");
+    u->thr = txt(Lc, i34, AX_INK, 0, S(108), "");
+    u->thr_p = txt(Lc, i16, AX_INK, 0, S(124), "%");
+    txt(Lc, lb, AX_CYA, 0, S(166), "RPM");
+    u->rpm = txt(Lc, i26, AX_CYA, 0, S(176), "");
+    u->rpm_k = txt(Lc, i16, AX_CYA, 0, S(184), "k");
+    // big left gimbal
+    const gimbal_style_t GS = {AX_BG, lv_color_hex(0x14161B), AX_LINE, AX_DIM, AX_INK, AX_RED, AX_RED, AX_CYA, false};
+    txt(Lc, lb, AX_DIM, 0, S(316), "STICK  THR / YAW");
+    gimbal_make(&u->gm[0], Lc, b_gm[fhd][0], b_gm_bg[fhd][0], 0, S(332), iw, 0, &GS, s);
+    u->gv[0] = txt(Lc, t11, AX_INK, 0, S(332) + iw + S(2), "");
+    txt(Lc, lb, AX_DIM, 0, S(490), "MOTORS  k rpm");
     for (int k = 0; k < 4; k++) {
         for (int j = 0; j < 14; j++)
-            u->mseg[k][j] = fill(Lc, S(k * 35), S(462 + 52 - j * 4), S(28), S(3), AX_LINE);
-        u->motv[k] = txt(Lc, t11, AX_INK, S(k * 35 + 1), S(520), "");
+            u->mseg[k][j] = fill(Lc, S(k * 35), S(506 + 52 - j * 4), S(28), S(3), AX_LINE);
+        u->motv[k] = txt(Lc, t11, AX_INK, S(k * 35 + 1), S(562), "");
     }
-    txt(Lc, lb, AX_DIM, 0, S(546), "G-FORCE");
-    u->gval = rtxt(Lc, i16, AX_INK, S(540));
-    u->gpk = txt(Lc, lb, AX_PUR, S(60), S(546), "");
-    u->chg = canvas(Lc, &u->hg, b_hg[fhd], 0, S(564), iw, S(40));
-    txt(Lc, lb, AX_INK, 0, S(610), "THR");
-    txt(Lc, lb, AX_DIM, S(28), S(610), "/");
-    txt(Lc, lb, AX_CYA, S(38), S(610), "RPM   5 S");
-    u->ctr = canvas(Lc, &u->tr, b_tr[fhd], 0, S(626), iw, S(40));
+    txt(Lc, lb, AX_DIM, 0, S(588), "G-FORCE");
+    u->gval = rtxt(Lc, i16, AX_INK, S(582));
+    u->gpk = txt(Lc, lb, AX_PUR, S(60), S(588), "");
+    u->chg = canvas(Lc, &u->hg, b_hg[fhd], 0, S(606), iw, S(62));
+    u->ctr = NULL;
     u->gch = txt(Lc, t11, AX_DIM, 0, S(678), "");
     u->grec = rtxt(Lc, t11, AX_RED, S(678));
     u->gbat = txt(Lc, t11, AX_DIM, 0, S(694), "");
@@ -288,34 +293,32 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->chip[i] = fill(Rc, i ? S(58) : 0, S(64), i ? S(40) : S(52), S(16), AX_INK);
         u->chip_t[i] = txt(u->chip[i], t11, AX_BG, 0, 0, "");
     }
-    txt(Rc, lb, AX_DIM, 0, S(104), "CELL");
-    u->cell = rtxt(Rc, i26, AX_INK, S(92));
-    u->low = txt(Rc, lb, AX_RED, S(34), S(104), "");
-    u->ccell = canvas(Rc, &u->hcell, b_cell[fhd], 0, S(126), iw, S(36));
-    txt(Rc, lb, AX_DIM, 0, S(176), "DRAW");
-    u->draw = txt(Rc, i20, AX_INK, S(40), S(168), "");
-    u->mah = rtxt(Rc, t11, AX_DIM, S(174));
-    u->cdraw = canvas(Rc, &u->hdraw, b_draw[fhd], 0, S(194), iw, S(36));
-    txt(Rc, lb, AX_DIM, 0, S(248), "HD LINK");
-    u->hdv = rtxt(Rc, i16, AX_GRN, S(242));
-    u->chd = canvas(Rc, &u->hhd, b_hd[fhd], 0, S(266), iw, S(30));
-    txt(Rc, lb, AX_DIM, 0, S(310), "RC LINK");
-    u->rcv = rtxt(Rc, t12, AX_INK, S(306));
-    u->crc = canvas(Rc, &u->hrc, b_rc[fhd], 0, S(328), iw, S(30));
-    txt(Rc, lb, AX_DIM, 0, S(370), "VTX TEMP");
-    txt(Rc, lb, AX_DIM, S(72), S(370), "FC CORE");
-    u->vtx = txt(Rc, i20, AX_INK, 0, S(382), "");
-    u->core = txt(Rc, i20, AX_INK, S(72), S(382), "");
-    txt(Rc, lb, AX_DIM, 0, S(432), "BEST THIS PACK");
-    static const char *BL[4] = {"MAX G", "TOP RPM", "FASTEST SPIN", "PEAK DRAW"};
+    txt(Rc, lb, AX_DIM, 0, S(98), "CELL");
+    u->cell = rtxt(Rc, i26, AX_INK, S(88));
+    u->low = txt(Rc, lb, AX_RED, S(34), S(98), "");
+    u->ccell = canvas(Rc, &u->hcell, b_cell[fhd], 0, S(118), iw, S(28));
+    txt(Rc, lb, AX_DIM, 0, S(158), "DRAW");
+    u->draw = txt(Rc, i20, AX_INK, S(40), S(150), "");
+    u->mah = rtxt(Rc, t11, AX_DIM, S(156));
+    u->cdraw = canvas(Rc, &u->hdraw, b_draw[fhd], 0, S(176), iw, S(28));
+    txt(Rc, lb, AX_DIM, 0, S(216), "HD LINK");
+    u->hdv = rtxt(Rc, i16, AX_GRN, S(210));
+    u->chd = canvas(Rc, &u->hhd, b_hd[fhd], 0, S(232), iw, S(22));
+    txt(Rc, lb, AX_DIM, 0, S(264), "RC LINK");
+    u->rcv = rtxt(Rc, t12, AX_INK, S(260));
+    u->crc = canvas(Rc, &u->hrc, b_rc[fhd], 0, S(280), iw, S(20));
+    u->vtx = txt(Rc, t12, AX_INK, 0, S(308), "");
+    u->core = rtxt(Rc, t12, AX_INK, S(308));
+    for (int i = 0; i < 4; i++)
+        u->best_v[i] = NULL;
+    // big right gimbal
+    txt(Rc, lb, AX_DIM, 0, S(334), "STICK  ROLL / PITCH");
+    gimbal_make(&u->gm[1], Rc, b_gm[fhd][1], b_gm_bg[fhd][1], 0, S(350), iw, 1, &GS, s);
+    u->gv[1] = txt(Rc, t11, AX_INK, 0, S(350) + iw + S(2), "");
+    txt(Rc, lb, AX_DIM, 0, S(512), "LOG");
     for (int i = 0; i < 4; i++) {
-        txt(Rc, t12, AX_DIM, 0, S(448 + i * 20), BL[i]);
-        u->best_v[i] = rtxt(Rc, t12, AX_INK, S(448 + i * 20));
-    }
-    txt(Rc, lb, AX_DIM, 0, S(540), "LOG");
-    for (int i = 0; i < 4; i++) {
-        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(556 + i * 19), "");
-        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(556 + i * 19), "");
+        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(528 + i * 19), "");
+        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(528 + i * 19), "");
     }
     for (int i = 0; i < 4; i++) {
         u->spec_l[i] = txt(Rc, t11, AX_DIM, 0, S(646 + i * 16), "");
@@ -431,7 +434,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
-    char nm[12], thr[8], rpm[12], mv[4][8], gv[12], gpk[16], tim[12], timt[6], cell[12], draw[12], mah[16], hdv[8], rcv[24], vtx[8], core[8];
+    char nm[12], thr[8], rpm[12], mv[4][8], gv[12], gpk[16], tim[12], timt[6], cell[12], draw[12], mah[16], hdv[8], rcv[24], vtx[16], core[16];
     char best[4][16], gch[16];
     snprintf(nm, sizeof(nm), "%s", cn[0] ? cn : "?");
     snprintf(thr, sizeof(thr), "%d", (int)lrintf(thr_s));
@@ -457,13 +460,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     else
         snprintf(rcv, sizeof(rcv), "%d LQ", D.lq);
     if (FG.vtx_temp > 0)
-        snprintf(vtx, sizeof(vtx), "%d/8", FG.vtx_temp);
+        snprintf(vtx, sizeof(vtx), "VTX %d/8", FG.vtx_temp);
     else
-        snprintf(vtx, sizeof(vtx), "--");
+        snprintf(vtx, sizeof(vtx), "VTX --");
     if (core_c >= 0)
-        snprintf(core, sizeof(core), "%dC", core_c);
+        snprintf(core, sizeof(core), "CORE %dC", core_c);
     else
-        snprintf(core, sizeof(core), "OK");
+        snprintf(core, sizeof(core), "CORE OK");
     snprintf(best[0], 16, "%d.%d", F3.peak_g10 / 10, F3.peak_g10 % 10);
     snprintf(best[1], 16, "%d.%dk", best_rpm / 1000, (best_rpm % 1000) / 100);
     if (F3.spin > 0)
@@ -571,16 +574,20 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
+        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        {
+            char t[32];
+            snprintf(t, sizeof(t), "THR %3d   YAW %+4d", (int)lrintf((fr0g_gimbal_y(0) + 1) * 50), (int)lrintf(fr0g_gimbal_x(0) * 100));
+            set_txt(u->gv[0], t);
+            snprintf(t, sizeof(t), "ROL %+4d   PIT %+4d", (int)lrintf(fr0g_gimbal_x(1) * 100), (int)lrintf(fr0g_gimbal_y(1) * 100));
+            set_txt(u->gv[1], t);
+        }
         if (redraw) {
             draw_gauge(u, f, clampf(thr_s / 100.0f), clampf(rpm_s / rfull));
             f3_clear(&u->hg, AX_BG);
             dashed(&u->hg, (int)(u->hg.h - 1 - (u->hg.h - 3) * 1.0f / 4), AX_LINE);
             hist_line(&u->hg, h_g, HN, 0, 4, AX_PUR, true, s);
             lv_obj_invalidate(u->chg);
-            f3_clear(&u->tr, AX_BG);
-            hist_line(&u->tr, h_thr, HN, 0, 100, AX_INK, false, s);
-            hist_line(&u->tr, h_rpm, HN, 0, rfull, AX_CYA, false, s);
-            lv_obj_invalidate(u->ctr);
             f3_clear(&u->hcell, AX_BG);
             dashed(&u->hcell, (int)((u->hcell.h - 2) - (3.50f - 3.4f) / 0.85f * (u->hcell.h - 3) + 1), AX_YEL);
             hist_line(&u->hcell, h_cell, HN, 3.4f, 4.25f, lbat ? AX_RED : AX_GRN, true, s);

@@ -38,7 +38,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.21"
+#define FR0G_VERSION "3.30"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -136,3 +136,23 @@ void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show);
+
+// ---- fr0gOS 3.3 stick gimbals (fr0g_gimbal.c)
+typedef struct {
+    lv_color_t bg, plate, grid, ring, dot, glow, trail, axis;
+    bool round;
+} gimbal_style_t;
+typedef struct {
+    f3cv_t c;
+    lv_obj_t *cv;
+    lv_color_t *bg;
+    bool bg_ok;
+    int stick;   // 0 left (yaw / throttle), 1 right (roll / pitch)
+    gimbal_style_t st;
+    float s;
+} gimbal_t;
+void fr0g_gimbal_tick(uint32_t ms);
+float fr0g_gimbal_x(int stick);
+float fr0g_gimbal_y(int stick);
+void gimbal_make(gimbal_t *g, lv_obj_t *parent, lv_color_t *buf, lv_color_t *bgbuf, int x, int y, int size, int stick, const gimbal_style_t *st, float s);
+void gimbal_draw(gimbal_t *g);

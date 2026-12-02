@@ -37,6 +37,8 @@ typedef struct {
     lv_obj_t *tim, *mode, *air, *logt[4], *loge[4], *tricks, *spec_l[8], *spec_v[8];
     lv_obj_t *ctel, *ccli, *chelm[2], *ctr;
     f3cv_t tel, cli, helm[2], tr;
+    gimbal_t gm[2];
+    lv_obj_t *gv[2];
     alert_t al;
     otxt_t pop, pop_s, card[2], rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
 } nv_t;
@@ -44,6 +46,7 @@ static nv_t N[2];
 static bool n_made[2];
 static lv_color_t b_tel[2][204 * 117], b_cli[2][204 * 66], b_helm[2][2][96 * 96], b_helm_bg[2][96 * 96], b_tr[2][204 * 114];
 static bool helm_bg_ok[2];
+static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204];
 
 static float clampf(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static lv_obj_t *box(lv_obj_t *p) {
@@ -161,6 +164,12 @@ void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent) {
     u->ccli = canvas(Lc, &u->cli, b_cli[fhd], 0, S(410), iw, S(44), NV_BG);
     u->heel = txt(Lc, cs, NV_CREAM, 0, S(458), "");
     u->trim = rtxt(Lc, cs, NV_CREAM, S(458));
+    // big left gimbal: plotting board, one stick per side
+    const gimbal_style_t GS = {NV_BG, NV_PLOT, NV_LINE, NV_BRASS, NV_CREAM, NV_BRASS, NV_STEEL, NV_STEEL, true};
+    rule(Lc, S(478), iw, 1, NV_LINE);
+    txt(Lc, st, NV_STEEL, 0, S(484), "HELM  THR / YAW");
+    gimbal_make(&u->gm[0], Lc, b_gm[fhd][0], b_gm_bg[fhd][0], 0, S(502), iw, 0, &GS, s);
+    u->gv[0] = txt(Lc, cs, NV_CREAM, 0, S(502) + iw + S(3), "");
     rule(Lc, S(674), iw, 1, NV_LINE);
     u->gch = txt(Lc, cs, NV_STEEL, 0, S(680), "");
     u->grec = rtxt(Lc, cs, NV_RED, S(680));
@@ -175,22 +184,22 @@ void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent) {
     u->mode = txt(Rc, st, NV_CREAM, 0, S(70), "");
     u->air = rtxt(Rc, cs, NV_BRASS, S(71));
     rule(Rc, S(88), iw, S(2), NV_BRASS);
-    txt(Rc, st, NV_STEEL, 0, S(96), "HELM");
-    const int hk = S(64);
-    u->chelm[0] = canvas(Rc, &u->helm[0], b_helm[fhd][0], 0, S(114), hk, hk, NV_BG);
-    u->chelm[1] = canvas(Rc, &u->helm[1], b_helm[fhd][1], iw - hk, S(114), hk, hk, NV_BG);
+    txt(Rc, st, NV_STEEL, 0, S(96), "HELM  ROLL / PITCH");
+    gimbal_make(&u->gm[1], Rc, b_gm[fhd][1], b_gm_bg[fhd][1], 0, S(114), iw, 1, &GS, s);
+    u->gv[1] = txt(Rc, cs, NV_CREAM, 0, S(114) + iw + S(3), "");
+    const int dy = S(286) - S(186);   // everything below moves down under the big gimbal
     static const char *TRL[4] = {"THR", "ROLL", "PTCH", "YAW"};
     const lv_color_t TRC[4] = {NV_CREAM, NV_BRASS, NV_STEEL, NV_RED};
     for (int k = 0; k < 4; k++)
-        txt(Rc, cs, TRC[k], 0, S(186 + k * 19), TRL[k]);
-    u->ctr = canvas(Rc, &u->tr, b_tr[fhd], S(36), S(186), iw - S(36), S(76), NV_BG);
-    rule(Rc, S(270), iw, 1, NV_LINE);
-    txt(Rc, st, NV_STEEL, 0, S(276), "SHIP'S LOG");
+        txt(Rc, cs, TRC[k], 0, S(186 + k * 19) + dy, TRL[k]);
+    u->ctr = canvas(Rc, &u->tr, b_tr[fhd], S(36), S(186) + dy, iw - S(36), S(76), NV_BG);
+    rule(Rc, S(270) + dy, iw, 1, NV_LINE);
+    txt(Rc, st, NV_STEEL, 0, S(276) + dy, "SHIP'S LOG");
     for (int i = 0; i < 4; i++) {
-        u->logt[i] = txt(Rc, cs, NV_DIM, 0, S(294 + i * 16), "");
-        u->loge[i] = txt(Rc, cs, NV_CREAM, S(40), S(294 + i * 16), "");
+        u->logt[i] = txt(Rc, cs, NV_DIM, 0, S(294 + i * 16) + dy, "");
+        u->loge[i] = txt(Rc, cs, NV_CREAM, S(40), S(294 + i * 16) + dy, "");
     }
-    u->tricks = txt(Rc, cs, NV_STEEL, 0, S(362), "");
+    u->tricks = txt(Rc, cs, NV_STEEL, 0, S(362) + dy, "");
     rule(Rc, S(574), iw, 1, NV_LINE);
     txt(Rc, st, NV_STEEL, 0, S(580), "SPECS");
     for (int i = 0; i < 6; i++) {
@@ -283,7 +292,7 @@ static void draw_cli(nv_t *u, float roll) {
     lv_obj_invalidate(u->ccli);
 }
 // plotting board: range rings, cross, the stick as a dot with a short wake
-static void draw_helm(nv_t *u, int k) {
+__attribute__((unused)) static void draw_helm(nv_t *u, int k) {
     f3cv_t *c = &u->helm[k];
     const float s = u->s;
     const int fi = s > 1.2f;
@@ -428,10 +437,17 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
+        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        {
+            char t[32];
+            snprintf(t, sizeof(t), "THR %3d   YAW %+4d", (int)lrintf((fr0g_gimbal_y(0) + 1) * 50), (int)lrintf(fr0g_gimbal_x(0) * 100));
+            set_txt(u->gv[0], t);
+            snprintf(t, sizeof(t), "ROL %+4d  PIT %+4d", (int)lrintf(fr0g_gimbal_x(1) * 100), (int)lrintf(fr0g_gimbal_y(1) * 100));
+            set_txt(u->gv[1], t);
+        }
         if (redraw) {
             draw_tel(u, thr_s);
             draw_cli(u, roll_s);
-            draw_helm(u, 0), draw_helm(u, 1);
             draw_tr(u);
         }
 
