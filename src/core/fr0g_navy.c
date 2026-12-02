@@ -364,6 +364,27 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
     const lv_opa_t eopa = (lv_opa_t)(lb == 2 ? (blink ? 255 : 60) : 60 + 195 * (0.5f + 0.5f * sinf(ms * 0.0126f)));
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 6);
+    // Betaflight's own warnings (CRASH FLIP, RXLOSS, THROTTLE, CORE temp...) under the fuel gauge, held 2 s
+    static char wshow[20];
+    static uint32_t w_ms = 0;
+    static bool w_red = false;
+    {
+        const int ct = core_temp(D.wtxt);
+        if (D.wtxt[0] && (ct < 0 || ct >= CPU_HOT_C) && !wrn_ignored(D.wtxt)) {
+            int n = 0;
+            for (const char *q = D.wtxt; *q && n < 11; q++)
+                if (!(*q == ' ' && (n == 0 || wshow[n - 1] == ' ')))
+                    wshow[n++] = *q;
+            while (n > 0 && wshow[n - 1] == ' ')
+                n--;
+            wshow[n] = '\0';
+            if (ct >= 0)
+                snprintf(wshow, sizeof(wshow), "FC HOT %dC", ct);
+            w_red = D.wsev >= 3 || ct >= 0 || strstr(D.wtxt, "FLIP");
+            w_ms = ms;
+        } else if (ms - w_ms > 2000)
+            wshow[0] = '\0';
+    }
 
     const uint32_t pa = ms - F3.pop_ms;
     const lv_opa_t popa = F3.pop_seq == 0 ? 0 : pa < 2500 ? 255 : pa < 3000 ? (lv_opa_t)(255 * (3000 - pa) / 500) : 0;
@@ -388,8 +409,9 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show) {
         set_opa(u->volt, lb && !blink ? 40 : 255);
         for (int i = 0; i < 8; i++)
             set_bg(u->seg[i], i < segs ? (lb ? NV_RED : NV_BRASS) : NV_LINE);
-        set_txt(u->low, lb == 2 ? "LAND NOW" : lb ? "LOW FUEL" : "");
-        set_opa(u->low, blink ? 255 : 30);
+        set_txt(u->low, lb == 2 ? "LAND NOW" : lb ? "LOW FUEL" : wshow);
+        set_tc(u->low, lb || w_red ? NV_RED : NV_YEL);
+        set_opa(u->low, lb ? (blink ? 255 : 30) : (wshow[0] && !flash && w_red ? 120 : 255));
         set_hidden(u->edge, !lb);
         if (lb)
             lv_obj_set_style_bg_opa(u->edge, eopa, 0);
