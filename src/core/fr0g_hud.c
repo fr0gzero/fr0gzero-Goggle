@@ -1092,7 +1092,7 @@ static void tick(lv_timer_t *tm) {
     fr0g_gimbal_tick(ms);
     fr0g_otxt_tick(ms);
     // hold the HUD through short video/OSD dropouts instead of blinking it off
-    const bool live = (ms - seen_ms) < 3000;
+    const bool live = (int32_t)(ms - seen_ms) < 3000;
     static uint32_t prev_seen = 0;
     static bool hist_init = false;
     if (seen_ms != prev_seen) {
@@ -1440,7 +1440,7 @@ void fr0g_log(uint32_t ms, const char *e, const char *v) { log_push(ms, e, v, C_
 bool fr0g_hud_flying(void) {
     static uint32_t last_armed = 0;
     const uint32_t ms = now_ms();
-    if ((D.flags & 1) && ms - seen_ms < 3000)
+    if ((D.flags & 1) && (int32_t)(ms - seen_ms) < 3000)
         last_armed = ms ? ms : 1;
     return last_armed && ms - last_armed < 10000;
 }
