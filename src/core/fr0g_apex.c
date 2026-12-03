@@ -57,12 +57,17 @@ typedef struct {
     uint8_t pop_seen;
     otxt_t pop, pop_s, card[2], warn, rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
     lv_obj_t *pop_bar;
+    // crash mode (turtle): hazard bands top and bottom of both bars, amber inner edges; recovery splash
+    lv_obj_t *hz[4], *cedge[2], *rec_bar;
+    f3cv_t hzc[4];
+    otxt_t rec, rec_s;
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 rpm, |0x80 = segment gap), coverage, position 0..255
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][96 * 96], b_gs_bg[2][2][96 * 96], b_tr2[2][204 * 204];
+static lv_color_t b_hz[2][4][240 * 12];
 static lv_color_t b_hg[2][204 * 96], b_tr[2][204 * 60], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 
 // histories
@@ -357,11 +362,31 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->spec_v[i] = rtxt(Rc, t11, AX_INK, S(646 + i * 16));
     }
     u->edge = fill(R, xR, 0, S(3), u->SH, AX_RED);
+    for (int i = 0; i < 4; i++) {   // 0/1 left top/bottom, 2/3 right top/bottom
+        u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR, (i & 1) ? u->SH - S(8) : 0, u->BAR, S(8));
+        lv_obj_add_flag(u->hz[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    u->cedge[0] = fill(R, u->BAR - S(3), 0, S(3), u->SH, AX_YEL);
+    u->cedge[1] = fill(R, xR, 0, S(3), u->SH, AX_YEL);
+    lv_obj_add_flag(u->cedge[0], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->cedge[1], LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(u->edge, LV_OBJ_FLAG_HIDDEN);
 
     // ---- over the picture, text only
     const int vx = u->BAR + S(36);
     ot_make(&u->pop, R, i46, AX_INK, vx, S(26), S(2));
+    {   // recovery splash: white text, green stripe, at the pop's spot
+        const int vx2 = u->BAR + S(36);
+        u->rec_bar = box(R);
+        flashbar(u->rec_bar, 0, 0, S(28), S(5), AX_GRN);
+        lv_obj_set_size(u->rec_bar, S(36), S(6));
+        lv_obj_set_pos(u->rec_bar, vx2, S(26) + lv_font_get_line_height(i34) + S(10));
+        lv_obj_add_flag(u->rec_bar, LV_OBJ_FLAG_HIDDEN);
+        ot_make(&u->rec, R, i34, AX_INK, vx2, S(26), 0);
+        ot_make(&u->rec_s, R, t13, AX_INK, vx2 + S(40), S(26) + lv_font_get_line_height(i34) + S(5), 0);
+        ot_mode(&u->rec, OT_DECODE, AX_GRN), ot_mode(&u->rec_s, OT_TYPE, AX_GRN);
+        ot_set(&u->rec, "RECOVERED"), ot_set(&u->rec_s, "BACK IN THE AIR");
+        ot_hide(&u->rec, true), ot_hide(&u->rec_s, true);
+    }
     u->pop_bar = box(R);
     flashbar(u->pop_bar, 0, 0, S(28), S(5), AX_RED);
     lv_obj_set_size(u->pop_bar, S(36), S(6));
@@ -482,6 +507,20 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     if (redraw)
         draw_ms = ms;
 
+    // crash mode (Betaflight turtle) and the recovery: flipped over in crash mode, upright again, crash mode off,
+    // then throttle up while armed = back in the air
+    const bool crash = D.flags & 64;
+    static int rst = 0;
+    static uint32_t rst_ms = 0, rec_ms = 0;
+    const bool inv = D.roll > 1100 || D.roll < -1100;
+    if (rst == 0 && crash && inv)
+        rst = 1, rst_ms = ms;
+    else if (rst == 1 && !inv)
+        rst = 2, rst_ms = ms;
+    else if (rst == 2 && !crash && armed && D.thr > 25)
+        rst = 0, rec_ms = ms;
+    if (rst && ms - rst_ms > 60000)
+        rst = 0;
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
@@ -597,9 +636,26 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_txt(u->tim_t, timt);
         const char *mode = (D.flags & 8) ? "ANGLE" : (D.flags & 16) ? "HORZ" : "ACRO";
-        set_txt(u->chip_t[0], armed ? mode : "SAFE");
+        set_txt(u->chip_t[0], crash ? "CRASH" : armed ? mode : "SAFE");
         lv_obj_center(u->chip_t[0]);
-        set_bg(u->chip[0], armed ? AX_INK : AX_RED);
+        set_bg(u->chip[0], crash ? AX_YEL : armed ? AX_INK : AX_RED);
+        // crash mode: hazard bands crawl, inner edges glow amber
+        for (int i = 0; i < 4; i++) {
+            set_hidden(u->hz[i], !crash);
+            if (crash && redraw) {
+                f3cv_t *c = &u->hzc[i];
+                const int ph = (int)(ms / 40) % (int)(16 * s), w = (int)(8 * s);
+                for (int y = 0; y < c->h; y++)
+                    for (int x = 0; x < c->w; x++)
+                        c->b[y * c->w + x] = (((x + y + ph) / w) & 1) ? AX_YEL : AX_BG;
+                lv_obj_invalidate(u->hz[i]);
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            set_hidden(u->cedge[i], !crash);
+            if (crash)
+                lv_obj_set_style_bg_opa(u->cedge[i], (lv_opa_t)(90 + 165 * (0.5f + 0.5f * sinf(ms * 0.006f))), 0);
+        }
         set_txt(u->chip_t[1], "AIR");
         lv_obj_center(u->chip_t[1]);
         set_bg(u->chip[1], air ? AX_GRN : AX_LINE);
@@ -712,7 +768,15 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
         const bool ph = rc || bt || popa == 0;
-        ot_hide(&u->pop, ph), ot_hide(&u->pop_s, ph);
+        const bool rs_on = rec_ms && ms - rec_ms < 3200 && !rc && !bt;
+        ot_hide(&u->pop, ph || rs_on), ot_hide(&u->pop_s, ph || rs_on);
+        ot_hide(&u->rec, !rs_on), ot_hide(&u->rec_s, !rs_on);
+        set_hidden(u->rec_bar, !rs_on);
+        if (rs_on) {   // subtle: arrives, holds, fades
+            const uint32_t a = ms - rec_ms;
+            const lv_opa_t o = a < 2600 ? 255 : (lv_opa_t)(255 * (3200 - a) / 600);
+            ot_opa(&u->rec, o), ot_opa(&u->rec_s, o);
+        }
         set_hidden(u->pop_bar, ph);
         ot_hide(&u->card[0], !cshow || bt), ot_hide(&u->card[1], !cshow || bt);
         ot_hide(&u->warn, true);

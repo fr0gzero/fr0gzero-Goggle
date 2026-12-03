@@ -228,7 +228,7 @@ int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
     static int sev = 0;
     static uint32_t w_ms = 0;
     const int ct = core_temp(D.wtxt);
-    if (D.wtxt[0] && ct < 0 && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT")) {   // temperature: side bar only
+    if (D.wtxt[0] && ct < 0 && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT") && !strstr(D.wtxt, "FLIP") && !strstr(D.wtxt, "CRASH")) {   // temperature: side bar only
         int k = 0;
         for (const char *q = D.wtxt; *q && k < 15; q++)
             if (!(*q == ' ' && (k == 0 || w[k - 1] == ' ')))
@@ -264,7 +264,11 @@ void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color
     const int lb = fr0g_low_batt();
     char big[24], sub[40];
     int sev = 0;
-    if (lb) {
+    if (D.flags & 64) {   // crash mode (turtle): stays up the whole time the switch is on
+        snprintf(big, sizeof(big), "CRASH MODE");
+        snprintf(sub, sizeof(sub), "FLIP IT, THEN SWITCH OFF TO FLY");
+        sev = 1;
+    } else if (lb) {
         snprintf(big, sizeof(big), "%s", lb == 2 ? "LAND NOW" : "LOW BATT");
         if (F3.pace_s >= 0 && lb == 1)
             snprintf(sub, sizeof(sub), "%d.%02dV   ~%d:%02d TO 3.30", D.cv / 100, D.cv % 100, F3.pace_s / 60, F3.pace_s % 60);
