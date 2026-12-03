@@ -1,0 +1,34 @@
+name: fr0gOS ELRS TX (radio sticks to the goggle)
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+      - run: pip install platformio wheel
+      - name: Build ESP32 2.4 GHz TX (RadioMaster Pocket internal), ISM 2400
+        run: |
+          cd src
+          PLATFORMIO_BUILD_FLAGS="-DRegulatory_Domain_ISM_2400" pio run -e Unified_ESP32_2400_TX_via_WIFI
+      - name: Publish to fr0g-elrs-builds
+        run: |
+          B=src/.pio/build/Unified_ESP32_2400_TX_via_WIFI
+          mkdir -p pub
+          cp $B/firmware.bin pub/fr0g_elrs_tx_esp32_2400_raw.bin
+          ls -la pub
+          cd pub
+          git init -q -b fr0g-elrs-builds
+          git config user.name "fr0g-builds"
+          git config user.email "builds@users.noreply.github.com"
+          echo "${GITHUB_SHA}" > SOURCE_COMMIT
+          git add -A
+          git commit -qm "ELRS TX build @ ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-elrs-builds
