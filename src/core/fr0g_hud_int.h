@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "4.1"
+#define FR0G_VERSION "4.2"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -88,7 +88,13 @@ void fr0g_pinball_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_tlm_tick(uint32_t ms);
-void fr0g_tlm_crsf(const uint8_t *f, int len);   // one CRSF telemetry frame from the goggle's ELRS backpack
+void fr0g_tlm_crsf(const uint8_t *f, int len);
+// fr0gOS 4.2 radio sticks (fr0g_tlm.c): straight from the handset via the TX backpack, ~66 Hz
+bool fr0g_rs_fresh(void);
+uint32_t fr0g_rs_stamp(void);
+float fr0g_rs(int k);   // 0 yaw, 1 throttle, 2 roll, 3 pitch; -1..1
+void fr0g_rs_map_check(void);
+int fr0g_stick(int k);  // 0..199 like D.stk: the radio's when fresh, else the quad's   // one CRSF telemetry frame from the goggle's ELRS backpack
 #include "fr0g_gog.h"
 typedef struct {
     bool show;
@@ -175,10 +181,10 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c);   // 
 void f3_records(int *g10, int *spin, int *tenths);
 // ---- fr0gOS 4.1 like & subscribe card (fr0g_card.c)
 typedef struct {
-    lv_obj_t *frog, *heart, *t[24], *u[32];
+    lv_obj_t *frog, *heart, *t[24], *u[48];
     const lv_img_dsc_t *idle, *wink;
-    int16_t tx[24], ux[32];
-    int nt, nu, fx, fy, ty, uy, hx, hy;
+    int16_t tx[24], ux[48], uyy[48];
+    int nt, nu, fx, fy, ty, uy, gy, hx, hy;
     float s;
     bool shown;
 } subcard_t;

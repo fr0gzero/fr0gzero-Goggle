@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fr0gOS 4.1: the like & subscribe card's art as LVGL 8 TRUE_COLOR_ALPHA images (32-bit B, G, R, A):
+"""fr0gOS 4.2: the like & subscribe card's art as LVGL 8 TRUE_COLOR_ALPHA images (32-bit B, G, R, A):
 the frog (idle and winking) and a small heart, at 720p and 1080p sizes. usage: cardgen.py <frog_dir> <out.c>"""
 import sys
 from PIL import Image, ImageDraw, ImageFilter
@@ -18,6 +18,19 @@ def emit(name, im):
     out.append("};\n")
     out.append(f"const lv_img_dsc_t {name} = {{.header.always_zero = 0, .header.w = {w}, .header.h = {h}, .data_size = {len(data)}, "
                f".header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA, .data = {name}_map}};\n\n")
+from PIL import ImageChops
+def crisp(im, ring=(16, 20, 24, 255)):
+    """binary alpha (the goggle's OSD blend makes soft edges look dirty over the video) and a 1 px dark ring"""
+    im = im.copy()
+    a = im.split()[3].point(lambda v: 255 if v >= 128 else 0)
+    im.putalpha(a)
+    big = a.filter(ImageFilter.MaxFilter(3))
+    ringmask = ImageChops.subtract(big, a)
+    solid = Image.new("RGBA", im.size, ring)
+    im = Image.composite(solid, im, ringmask)
+    return im
+def pad(im, n=2):
+    c = Image.new("RGBA", (im.width + 2 * n, im.height + 2 * n), (0, 0, 0, 0)); c.alpha_composite(im, (n, n)); return c
 idle = Image.open(f"{FROG_DIR}/frame_01_idle.png").convert("RGBA")
 wink = Image.open(f"{FROG_DIR}/frame_18_wink.png").convert("RGBA")
 bb = idle.getbbox()
@@ -25,23 +38,27 @@ for tag, H in (("s", 50), ("l", 75)):
     for n, im in (("idle", idle), ("wink", wink)):
         c = im.crop(bb)
         W = round(c.width * H / c.height)
-        emit(f"fr0g_card_frog_{n}_{tag}", c.resize((W, H), Image.LANCZOS))
-# heart: drawn 8x oversize, a soft highlight, a thin dark rim so the goggle's blend has nothing to fringe
+        emit(f"fr0g_card_frog_{n}_{tag}", crisp(pad(c.resize((W, H), Image.LANCZOS))))
 def heart(size):
     S = size * 8
-    im = Image.new("RGBA", (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    def shape(dr, inset, col):
-        r = S * 0.27 - inset
-        d.ellipse((S * 0.5 - 2 * r + inset * 0.2, S * 0.30 - r, S * 0.5 + inset * 0.2, S * 0.30 + r), fill=col)
-        d.ellipse((S * 0.5 - inset * 0.2, S * 0.30 - r, S * 0.5 + 2 * r - inset * 0.2, S * 0.30 + r), fill=col)
-        d.polygon([(S * 0.5 - 2 * r + S * 0.012, S * 0.30 + r * 0.35), (S * 0.5 + 2 * r - S * 0.012, S * 0.30 + r * 0.35), (S * 0.5, S * 0.92 - inset * 1.4)], fill=col)
-    shape(d, 0, (110, 10, 30, 255))
-    shape(d, S * 0.045, (255, 59, 92, 255))
-    hl = Image.new("RGBA", (S, S), (0, 0, 0, 0)); ImageDraw.Draw(hl).ellipse((S * 0.22, S * 0.16, S * 0.40, S * 0.30), fill=(255, 190, 200, 200))
-    hl = hl.filter(ImageFilter.GaussianBlur(S * 0.02))
-    im.alpha_composite(Image.composite(hl, Image.new("RGBA", (S, S), (0, 0, 0, 0)), im.split()[3]))
-    return im.resize((size, size), Image.LANCZOS)
-emit("fr0g_card_heart_s", heart(20))
-emit("fr0g_card_heart_l", heart(30))
+    m = Image.new("L", (S, S), 0); d = ImageDraw.Draw(m)
+    r = S * 0.25
+    d.ellipse((S * 0.5 - 2 * r, S * 0.32 - r, S * 0.5, S * 0.32 + r), fill=255)
+    d.ellipse((S * 0.5, S * 0.32 - r, S * 0.5 + 2 * r, S * 0.32 + r), fill=255)
+    d.polygon([(S * 0.5 - 2 * r + S * 0.01, S * 0.32 + r * 0.3), (S * 0.5 + 2 * r - S * 0.01, S * 0.32 + r * 0.3), (S * 0.5, S * 0.90)], fill=255)
+    m = m.resize((size, size), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    body = Image.new("RGBA", (size, size), (255, 59, 92, 255))
+    # shading: a darker lower right, a light spot upper left (all opaque)
+    sh = Image.new("RGBA", (size, size), (0, 0, 0, 0)); sd = ImageDraw.Draw(sh)
+    sd.ellipse((size * 0.45, size * 0.45, size * 1.2, size * 1.2), fill=(200, 28, 60, 255))
+    body.alpha_composite(sh)
+    hl = Image.new("RGBA", (size, size), (0, 0, 0, 0)); hd = ImageDraw.Draw(hl)
+    hd.ellipse((size * 0.20, size * 0.16, size * 0.38, size * 0.31), fill=(255, 200, 210, 255))
+    body.alpha_composite(hl)
+    im = Image.composite(body, im, m)
+    return crisp(pad(im, 2), (110, 10, 30, 255))
+emit("fr0g_card_heart_s", heart(18))
+emit("fr0g_card_heart_l", heart(27))
 open(OUT, "w").write("".join(out))
 print("ok", OUT)

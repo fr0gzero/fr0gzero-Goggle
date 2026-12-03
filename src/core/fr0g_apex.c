@@ -115,7 +115,8 @@ typedef struct {
     // 4.1: boot console, like & subscribe card, quiet low battery
     dos_t dos;
     subcard_t card;
-    otxt_t bat_big, bat_sub;
+    otxt_t bat_big;
+    odo_t bat_t;
     lv_obj_t *bat_bar, *cell_tab, *cell2;
     int bat_h;
     uint32_t bat_seen;
@@ -824,15 +825,18 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     subcard_make(&u->card, R, fhd, vx, u->SH);
     alert_make(&u->al, R, i34, t13, vx, u->SH, s);
     fr0g_alert_no_batt = true;
-    {   // low battery: announced once per step, where the alert block lives; stripe, decoded words, typed detail
+    {   // low battery, persistent and calm: a stripe, BAT LOW, and the time left rolling down second by second
         const int y = u->SH - S(176), bw = S(4), gap = S(10);
-        u->bat_h = lv_font_get_line_height(i26) * 3 / 4 + lv_font_get_line_height(t13);
-        u->bat_bar = fill(R, vx, y + lv_font_get_line_height(i26) / 8, bw, u->bat_h, AX_ORG);
+        const int lh = lv_font_get_line_height(i26);
+        u->bat_h = lh * 5 / 8;
+        u->bat_bar = fill(R, vx, y + lh - i26->base_line - u->bat_h + S(1), bw, u->bat_h, AX_ORG);
         lv_obj_add_flag(u->bat_bar, LV_OBJ_FLAG_HIDDEN);
         ot_make(&u->bat_big, R, i26, AX_INK, vx + bw + gap, y, 0);
-        ot_make(&u->bat_sub, R, t13, AX_INK, vx + bw + gap, y + lv_font_get_line_height(i26) + S(1), 0);
-        ot_mode(&u->bat_big, OT_DECODE, AX_ORG), ot_mode(&u->bat_sub, OT_TYPE, AX_ORG);
-        ot_hide(&u->bat_big, true), ot_hide(&u->bat_sub, true);
+        ot_mode(&u->bat_big, OT_DECODE, AX_ORG);
+        ot_hide(&u->bat_big, true);
+        const int tx = vx + bw + gap + tw(i26, "BAT LOW") + S(14);
+        odo_make(&u->bat_t, R, i26, AX_INK, tx, y + lh - i26->base_line, tx + S(80), false, true);
+        lv_obj_add_flag(u->bat_t.box, LV_OBJ_FLAG_HIDDEN);
     }
     const int rx = u->BAR + S(40);
     u->rc_bar = flashbar(R, rx, S(104), S(22), S(6), AX_RED);
@@ -903,7 +907,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
     }
     const float k77 = 1 - expf(-dt / 0.077f);   // same feel as 0.35 per 30 Hz frame, at any frame rate
-    thr_s += (D.thr - thr_s) * k77;
+    // 4.2: throttle straight from the radio when its sticks are coming in (~66 Hz): quicker, smoother
+    const bool rs = fr0g_rs_fresh();
+    const float thr_in = rs ? (fr0g_rs(1) + 1) * 50 : (float)D.thr;
+    thr_s += (thr_in - thr_s) * (rs ? 1 - expf(-dt / 0.035f) : k77);
     g_s += (D.g10 / 10.0f - g_s) * k77;
     da_s += (D.da - da_s) * (1 - expf(-dt / 0.25f));   // amps settle over a quarter second: readable, still live
     int mavg = 0;
@@ -1144,31 +1151,32 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     // row: a stripe tab beside it and the time left as its secondary value
     const int lbat = fr0g_low_batt(), blvl = fr0g_batt_level();
     const lv_color_t ccol = lbat == 2 || blvl >= 3 ? AX_RED : lbat || blvl == 2 ? AX_ORG : blvl == 1 ? AX_YEL : AX_INK;
-    static int ann_lvl = 0, ann_kind = 0;
-    static uint32_t ann_ms = 0, ann_next = 0;
-    if (!lbat)
-        ann_lvl = 0;
-    else if (lbat > ann_lvl)
-        ann_lvl = lbat, ann_kind = lbat, ann_ms = ms ? ms : 1, ann_next = ms + 20000;
-    else if (lbat == 2 && armed && (int32_t)(ms - ann_next) >= 0)
-        ann_kind = 2, ann_ms = ms ? ms : 1, ann_next = ms + 20000;
-    const uint32_t ann_a = ms - ann_ms, ann_hold = ann_kind == 2 ? 5000 : 3500;
-    const bool ann_on = ann_ms && ann_a < ann_hold + 600;
-    char bat_big[16], bat_sub[40], cell2[12];
-    {
-        const float cvs = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f;
-        const int cvi = (int)lrintf(cvs * 100);
-        snprintf(bat_big, sizeof(bat_big), "%s", ann_kind == 2 ? "LAND NOW" : "BATTERY LOW");
-        if (F3.pace_s > 0)   // the time-to-3.30 V estimate, only when there is one worth showing
-            snprintf(bat_sub, sizeof(bat_sub), "%d.%02dV   ~%d:%02d LEFT", cvi / 100, cvi % 100, F3.pace_s / 60, F3.pace_s % 60);
+    // time left: the pace estimate (seconds to 3.30 V, in 10 s steps, every 2 s) becomes a smooth countdown
+    static float left_s = -1;
+    static int pace_last = -1;
+    static uint32_t bat_on_ms = 0;
+    if (F3.pace_s >= 0 && F3.pace_s != pace_last) {
+        if (left_s < 0 || fabsf(F3.pace_s - left_s) > 12)
+            left_s = (float)F3.pace_s;
         else
-            snprintf(bat_sub, sizeof(bat_sub), "%d.%02dV PER CELL", cvi / 100, cvi % 100);
-        if (lbat && F3.pace_s > 0)
-            snprintf(cell2, sizeof(cell2), "~%d:%02d", F3.pace_s / 60, F3.pace_s % 60);
-        else
-            snprintf(cell2, sizeof(cell2), "%s", lbat == 2 ? "LAND" : lbat ? "LOW" : "");
+            left_s += (F3.pace_s - left_s) * 0.3f;
     }
-    const lv_color_t bcol = lbat == 2 || ann_kind == 2 ? AX_RED : AX_ORG;
+    pace_last = F3.pace_s;
+    if (left_s > 0 && armed)
+        left_s -= dt;
+    if (left_s < 0 && left_s > -1)
+        left_s = 0;
+    if (!lbat)
+        bat_on_ms = 0, left_s = F3.pace_s >= 0 ? left_s : -1;
+    else if (!bat_on_ms)
+        bat_on_ms = ms ? ms : 1;
+    const uint32_t bat_a = bat_on_ms ? ms - bat_on_ms : 0;
+    char cell2[4] = "", bat_tm[12] = "";
+    if (left_s >= 0) {
+        const int sec = (int)ceilf(left_s);
+        snprintf(bat_tm, sizeof(bat_tm), "%d:%02d", sec / 60, sec % 60);
+    }
+    const lv_color_t bcol = lbat == 2 ? AX_RED : AX_ORG;
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 4);
     const char *mode = (D.flags & 8) ? "ANGLE" : (D.flags & 16) ? "HORZ" : "ACRO";
@@ -1443,24 +1451,28 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
         subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
-        {   // the battery announcement: the stripe grows, the words decode, the detail types, then it all fades
-            const bool on = ann_on && !rc && !bt_on;
-            ot_hide(&u->bat_big, !on), ot_hide(&u->bat_sub, !on);
+        {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
+            // digits roll in), then just sits there counting down; the stripe turns red when it's critical
+            const bool on = bat_on_ms && !rc && !bt_on;
+            ot_hide(&u->bat_big, !on);
             set_hidden(u->bat_bar, !on);
+            set_hidden(u->bat_t.box, !on || !bat_tm[0] || bat_a < 500);
             if (on) {
-                if (u->bat_seen != ann_ms) {
-                    u->bat_seen = ann_ms;
-                    ot_delay(&u->bat_big, 90), ot_delay(&u->bat_sub, 300);
+                if (u->bat_seen != bat_on_ms) {
+                    u->bat_seen = bat_on_ms;
+                    ot_delay(&u->bat_big, 120);
+                    odo_set(&u->bat_t, "0:00", ms);   // the real time rolls in from zero
                 }
-                ot_set(&u->bat_big, bat_big), ot_set(&u->bat_sub, bat_sub);
-                const lv_opa_t o = ann_a < ann_hold ? 255 : (lv_opa_t)(255 * (ann_hold + 600 - ann_a) / 600);
-                ot_opa(&u->bat_big, o), ot_opa(&u->bat_sub, o);
+                ot_set(&u->bat_big, "BAT LOW");
                 set_bg(u->bat_bar, bcol);
-                const float g = ann_a < 180 ? ease_out(ann_a / 180.0f) : ann_a < ann_hold + 200 ? 1 : 1 - ease_io((ann_a - ann_hold - 200) / 350.0f);
-                lv_obj_set_height(u->bat_bar, 1 + (int)lrintf((u->bat_h - 1) * (g < 0 ? 0 : g)));
+                lv_obj_set_height(u->bat_bar, 1 + (int)lrintf((u->bat_h - 1) * (bat_a < 220 ? ease_out(bat_a / 220.0f) : 1)));
+                if (bat_tm[0] && bat_a >= 500)
+                    odo_set(&u->bat_t, bat_tm, ms);
+                else
+                    odo_tick(&u->bat_t, ms);
             }
         }
-        alert_tick(&u->al, ms, rc || bt_on || (ann_on && !rc), AX_RED, AX_YEL, AX_INK);
+        alert_tick(&u->al, ms, rc || bt_on || (bat_on_ms && !rc), AX_RED, AX_YEL, AX_INK);
         ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
         set_hidden(u->rc_bar, !rc);
         if (rc) {

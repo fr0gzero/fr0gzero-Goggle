@@ -196,13 +196,15 @@ void fr0g3_tick(uint32_t ms, bool live) {
         cn += cn[2] == '.' ? 3 : 2;
     rec_load(cn);
     const bool armed = D.flags & 1;
-    const bool sticks = !D.analog || D.has_fr0g;
+    const bool sticks = !D.analog || D.has_fr0g || fr0g_rs_fresh();
 
     // stick history, 30 Hz
     if (sticks && ms - stk_ms >= 33) {
         stk_ms = ms;
-        for (int k = 0; k < 4; k++)
-            F3.sh[k][F3.sh_i] = (uint8_t)(D.stk[k] < 0 ? 0 : D.stk[k] > 199 ? 199 : D.stk[k]);
+        for (int k = 0; k < 4; k++) {   // 4.2: the radio's own sticks when they're coming in
+            const int v = fr0g_stick(k);
+            F3.sh[k][F3.sh_i] = (uint8_t)(v < 0 ? 0 : v > 199 ? 199 : v);
+        }
         F3.sh_i = (F3.sh_i + 1) % F3_HIST;
         if (F3.sh_n < F3_HIST)
             F3.sh_n++;

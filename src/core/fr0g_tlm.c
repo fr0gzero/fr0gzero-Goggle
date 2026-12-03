@@ -6,6 +6,7 @@
  */
 #include <limits.h>
 #include <string.h>
+#include <sys/time.h>
 
 #include "fr0g_hud_int.h"
 #include "ui/page_common.h"
@@ -31,12 +32,75 @@ static uint32_t be(const uint8_t *p, int n) {
 }
 
 int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type = -1;
+
+// ---- fr0gOS 4.2: the radio's own stick positions. The fr0g ELRS TX build sends the handset's channels to its
+// backpack about 66 times a second (a CRSF RC channels frame, wrapped like telemetry); the TX backpack forwards
+// it over ESP-NOW, the goggle backpack hands it here. Nothing extra crosses the radio link to the quad.
+// Channels arrive in the radio's order: AETR (Betaflight's default) unless the sticks the quad reports fit
+// TAER better (checked continuously, see fr0g_rs_map_check).
+static float rs_raw[4];          // channels 1..4, -1..1
+static volatile uint32_t rs_ms;  // when the last frame arrived
+static int rs_taer;              // 0 AETR, 1 TAER
+static uint32_t wall_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint32_t)(tv.tv_sec * 1000u + tv.tv_usec / 1000u);
+}
+static void radio_sticks(const uint8_t *p, int pl) {
+    if (pl < 22)
+        return;
+    uint32_t acc = 0;
+    int bits = 0, ch = 0;
+    for (int i = 0; i < 22 && ch < 4; i++) {
+        acc |= (uint32_t)p[i] << bits;
+        bits += 8;
+        while (bits >= 11 && ch < 4) {
+            const int v = (int)(acc & 0x7FF);
+            float f = (v - 992) / 819.5f;
+            rs_raw[ch++] = f < -1 ? -1 : f > 1 ? 1 : f;
+            acc >>= 11;
+            bits -= 11;
+        }
+    }
+    rs_ms = wall_ms();
+}
+bool fr0g_rs_fresh(void) { return rs_ms && wall_ms() - rs_ms < 300; }
+uint32_t fr0g_rs_stamp(void) { return rs_ms; }
+// k: 0 yaw, 1 throttle, 2 roll, 3 pitch
+float fr0g_rs(int k) {
+    static const int AETR[4] = {3, 2, 0, 1}, TAER[4] = {3, 0, 1, 2};
+    return rs_raw[(rs_taer ? TAER : AETR)[k & 3]];
+}
+// the quad's own view of the sticks (when it sends any) decides the channel order
+void fr0g_rs_map_check(void) {
+    static float err[2];
+    static int last[4] = {-1, -1, -1, -1};
+    if (!fr0g_rs_fresh())
+        return;
+    bool fresh = false;
+    for (int k = 0; k < 4; k++)
+        fresh |= D.stk[k] != last[k], last[k] = D.stk[k];
+    if (!fresh)
+        return;
+    const float fthr = D.stk[1] / 99.5f - 1, froll = D.stk[2] / 99.5f - 1;
+    const float ea = (rs_raw[2] - fthr) * (rs_raw[2] - fthr) + (rs_raw[0] - froll) * (rs_raw[0] - froll);
+    const float et = (rs_raw[0] - fthr) * (rs_raw[0] - fthr) + (rs_raw[1] - froll) * (rs_raw[1] - froll);
+    err[0] += (ea - err[0]) * 0.05f, err[1] += (et - err[1]) * 0.05f;
+    if (!rs_taer && err[1] < err[0] * 0.3f && err[0] > 0.05f)
+        rs_taer = 1;
+    else if (rs_taer && err[0] < err[1] * 0.3f && err[1] > 0.05f)
+        rs_taer = 0;
+}
 void fr0g_tlm_crsf(const uint8_t *f, int len) {
     fr0g_tlm_frames++;   // counted for the "waiting for telemetry" screen, whatever the source
     if (len >= 3)
         fr0g_tlm_last_type = f[2];
     if (len >= 4 && f[2] == 0x0C && f[3] >= 0xF0 && f[3] <= 0xF2)
         fr0g_tlm_fr0g++;
+    if (len >= 26 && f[2] == 0x16 && f[1] >= 24) {   // the radio's sticks: any video source, and not a sign of a quad
+        radio_sticks(f + 3, f[1] - 2);
+        return;
+    }
     if (len < 4 || g_source_info.source != SOURCE_AV_MODULE)
         return;
     const int flen = f[1];   // type + payload + crc

@@ -17,30 +17,49 @@ static float tx[2][TRAIL], ty[2][TRAIL];    // trail, newest last
 static float g_vel[2];                      // smoothed stick speed, full-scale units per second
 static uint32_t g_last, g_trail;
 
-// Each new stick sample: estimate how fast it is moving and lead it by up to one sample period, so a 20-30 Hz
-// stream (HDZero OSD link) or slower (ELRS telemetry) still draws as a fluid, low-latency gimbal.
-static float raw[4], vel[4];
-static uint32_t raw_t[4], per[4] = {50, 50, 50, 50};
-static float st_pred(int i, uint32_t ms) {
-    const float v = D.stk[i] / 99.5f - 1.0f;
-    if (v != raw[i]) {
-        const uint32_t dt = ms - raw_t[i];
-        if (raw_t[i] && dt > 5 && dt < 250) {
-            vel[i] = (v - raw[i]) / dt;
-            per[i] = (per[i] * 3 + dt) / 4;
-        } else
-            vel[i] = 0;
-        raw[i] = v, raw_t[i] = ms;
+// 4.2: two sources. The radio's own sticks (fr0g ELRS TX build, ~66 Hz, straight from the handset) win
+// whenever they are fresh; otherwise the quad's (HDZero OSD stream or ELRS telemetry, 15-60 Hz). The easing
+// time follows how often samples really arrive (about half a sample period), so a fast source is snappy and
+// a slow one still glides instead of stepping.
+int fr0g_stick(int k) {
+    if (fr0g_rs_fresh()) {
+        const int v = (int)lrintf((fr0g_rs(k) + 1) * 99.5f);
+        return v < 0 ? 0 : v > 199 ? 199 : v;
     }
-    (void)vel, (void)per;
-    return v;   // 3.5: no lead. Prediction overshot then snapped back to the sample: that was the jitter
+    return D.stk[k & 3];
 }
+static float src_val(int i) { return fr0g_rs_fresh() ? fr0g_rs(i) : D.stk[i] / 99.5f - 1.0f; }
+static float period_ms = 33;   // measured time between samples of the source in use
 
 void fr0g_gimbal_tick(uint32_t ms) {
     const float dt = g_last ? (float)(ms - g_last) : 16.0f;
     g_last = ms;
-    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 28.0f);
-    const float X[2] = {st_pred(0, ms), st_pred(2, ms)}, Y[2] = {st_pred(1, ms), st_pred(3, ms)};   // left: yaw / throttle, right: roll / pitch
+    {   // sample period: a new radio frame, or a change in the quad's stick values
+        static uint32_t last_stamp, last_ms;
+        static int last_stk[4];
+        bool fresh_sample = false;
+        if (fr0g_rs_fresh()) {
+            const uint32_t st = fr0g_rs_stamp();
+            if (st != last_stamp) {
+                if (last_stamp && st - last_stamp < 200)
+                    period_ms += ((float)(st - last_stamp) - period_ms) * 0.2f;
+                last_stamp = st;
+            }
+        } else {
+            for (int k = 0; k < 4; k++)
+                fresh_sample |= D.stk[k] != last_stk[k], last_stk[k] = D.stk[k];
+            if (fresh_sample) {
+                if (last_ms && ms - last_ms < 200)
+                    period_ms += ((float)(ms - last_ms) - period_ms) * 0.2f;
+                last_ms = ms;
+            }
+        }
+        fr0g_rs_map_check();
+    }
+    float tau = period_ms * 0.5f;
+    tau = tau < 6 ? 6 : tau > 28 ? 28 : tau;
+    const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / tau);
+    const float X[2] = {src_val(0), src_val(2)}, Y[2] = {src_val(1), src_val(3)};   // left: yaw / throttle, right: roll / pitch
     const float kv = 1.0f - expf(-(dt > 100 ? 100 : dt) / 90.0f);
     for (int i = 0; i < 2; i++) {
         const float ox = gx[i], oy = gy[i];

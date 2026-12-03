@@ -5,6 +5,9 @@
  * out the letters float up and away like bubbles, the heart drifts up after them, the frog winks goodbye and
  * shrinks away. Text stays white over the video (coloured text fringes there); the colour is the frog and
  * the heart, which carry dark outlines of their own.
+ * 4.2: "LIKE & SUB" plus the GitHub under the YouTube link. The frog and heart have hard-edged alpha and are
+ * scaled without smoothing (the goggle's OSD blend turned soft edges into a dirty halo over the video), and
+ * they come and go by scale only, never by fading.
  */
 #include <math.h>
 #include <stdio.h>
@@ -18,9 +21,9 @@ LV_IMG_DECLARE(fr0g_card_frog_idle_s); LV_IMG_DECLARE(fr0g_card_frog_wink_s);
 LV_IMG_DECLARE(fr0g_card_frog_idle_l); LV_IMG_DECLARE(fr0g_card_frog_wink_l);
 LV_IMG_DECLARE(fr0g_card_heart_s); LV_IMG_DECLARE(fr0g_card_heart_l);
 
-static const char TITLE[] = "LIKE & SUBSCRIBE", URL[] = "youtube.com/@fr0gzerofpv";
+static const char TITLE[] = "LIKE & SUB", URL[] = "youtube.com/@fr0gzerofpv", GIT[] = "github.com/fr0gzero";
 #define T_OUT 6800   // the goodbye starts
-#define T_END 7700
+#define T_END 8000
 
 static float clampf(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 // damped spring from `from` to 0: a hop that overshoots a little and settles
@@ -55,12 +58,13 @@ void subcard_make(subcard_t *c, lv_obj_t *p, uint8_t fhd, int x, int sh) {
     lv_img_set_src(c->frog, c->idle);
     lv_obj_set_pos(c->frog, c->fx, c->fy);
     lv_img_set_pivot(c->frog, fw / 2, fh * 3 / 4);
-    lv_img_set_antialias(c->frog, true);
+    lv_img_set_antialias(c->frog, false);
     lv_obj_add_flag(c->frog, LV_OBJ_FLAG_HIDDEN);
-    // words: baselines a little above and below the frog's middle
-    const int tx = x + fw + S(12);
-    const int tb = c->fy + fh / 2 + S(4), ub = tb + S(20);
+    // words: three lines beside the frog
+    const int tx = x + fw + S(10);
+    const int tb = c->fy + S(19), ub = tb + S(17), gb = ub + S(15);
     c->ty = tb - (ft->line_height - ft->base_line), c->uy = ub - (fu->line_height - fu->base_line);
+    c->gy = gb - (fu->line_height - fu->base_line);
     int xx = tx;
     for (int i = 0; TITLE[i] && i < 24; i++) {
         c->tx[i] = (int16_t)xx;
@@ -73,14 +77,19 @@ void subcard_make(subcard_t *c, lv_obj_t *p, uint8_t fhd, int x, int sh) {
     lv_img_set_src(c->heart, hrt);
     lv_obj_set_pos(c->heart, c->hx, c->hy);
     lv_img_set_pivot(c->heart, hrt->header.w / 2, hrt->header.h / 2);
-    lv_img_set_antialias(c->heart, true);
+    lv_img_set_antialias(c->heart, false);
     lv_obj_add_flag(c->heart, LV_OBJ_FLAG_HIDDEN);
     xx = tx + S(1);
-    for (int i = 0; URL[i] && i < 32; i++) {
-        c->ux[i] = (int16_t)xx;
-        c->u[i] = letter(p, fu, URL[i], xx, c->uy);
+    for (int i = 0; URL[i] && c->nu < 48; i++) {
+        c->ux[c->nu] = (int16_t)xx, c->uyy[c->nu] = (int16_t)c->uy;
+        c->u[c->nu++] = letter(p, fu, URL[i], xx, c->uy);
         xx += lv_font_get_glyph_width(fu, (uint8_t)URL[i], (uint8_t)URL[i + 1]);
-        c->nu++;
+    }
+    xx = tx + S(1);
+    for (int i = 0; GIT[i] && c->nu < 48; i++) {
+        c->ux[c->nu] = (int16_t)xx, c->uyy[c->nu] = (int16_t)c->gy;
+        c->u[c->nu++] = letter(p, fu, GIT[i], xx, c->gy);
+        xx += lv_font_get_glyph_width(fu, (uint8_t)GIT[i], (uint8_t)GIT[i + 1]);
     }
 #undef S
 }
@@ -130,18 +139,17 @@ void subcard_tick(subcard_t *c, int64_t t64) {
     const float t = (float)t64, s = c->s;
     // ---- frog: springs up from small with a little wobble, bobs gently, winks, winks goodbye and shrinks away
     {
-        float z, deg = 0, a = 1;
-        if (t < 900) {
-            z = 1 - spring(t, 0.85f, 520, 170);
-            deg = spring(t, -14, 600, 220);
-            a = clampf(t / 120);
-        } else if (t < T_OUT + 380)
+        float z;
+        const float a = 1;
+        if (t < 900)
+            z = 1 - spring(t, 1, 520, 170);
+        else if (t < T_OUT + 380)
             z = 1;
         else {
             const float p = clampf((t - T_OUT - 380) / 420), back = 1.7f;   // ease-in-back: a tiny lean in, then gone
             z = 1 - (p * p * ((back + 1) * p - back));
-            deg = 10 * p;
         }
+        const float deg = 0;
         const float bob = t > 900 && t < T_OUT ? 1.4f * s * sinf(6.2831853f * (t - 900) / 2200) : 0;
         const bool wink = (t > 1500 && t < 1760) || (t > 4300 && t < 4560) || (t > T_OUT + 60 && t < T_OUT + 360);
         const lv_img_dsc_t *src = wink ? c->wink : c->idle;
@@ -177,9 +185,10 @@ void subcard_tick(subcard_t *c, int64_t t64) {
             }
         }
         const float to = t - (T_OUT + 200);
-        if (to > 0) {
+        if (to > 0) {   // floats up after the words and shrinks away (no fading: hard edges stay hard)
             const float p = clampf(to / 800);
-            dy = -34 * s * p * (2 - p) * 0.8f, a = 1 - p * p, z = 1 + 0.15f * p;
+            dy = -30 * s * p * (2 - p), z = 1 - p * p;
+            a = z > 0.05f ? 1 : 0;
         }
         zoom(c->heart, z, 0);
         put(c->heart, c->hx, c->hy + (int)lrintf(dy), th <= 0 ? 0 : a, true);
@@ -188,11 +197,11 @@ void subcard_tick(subcard_t *c, int64_t t64) {
     for (int i = 0; i < c->nu; i++) {
         const float ti = t - (700 + i * 18);
         float dy = ti < 0 ? 0 : 6 * s * (1 - clampf(ti / 260)) * (1 - clampf(ti / 260)), a = clampf(ti / 200);
-        const float to = t - (T_OUT + 140 + i * 16);
+        const float to = t - (T_OUT + 140 + i * 9);
         if (to > 0) {
             const float p = clampf(to / 620);
             dy = -20 * s * p * (2 - p), a = 1 - p * p;
         }
-        put(c->u[i], c->ux[i], c->uy + (int)lrintf(dy), ti < 0 ? 0 : a, false);
+        put(c->u[i], c->ux[i], c->uyy[i] + (int)lrintf(dy), ti < 0 ? 0 : a, false);
     }
 }
