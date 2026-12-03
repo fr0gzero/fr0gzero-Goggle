@@ -109,6 +109,11 @@ static hud_t U[2];
 static bool created[2];
 static lv_timer_t *timer;
 static void tick(lv_timer_t *tm);
+static float render_ms = 20;   // smoothed full-screen redraw time, from LVGL
+static void hud_monitor(lv_disp_drv_t *drv, uint32_t time, uint32_t px) {
+    (void)drv, (void)px;
+    render_ms += ((float)time - render_ms) * 0.1f;
+}
 static lv_obj_t *diag[2];
 static lv_color_t gbuf_hd[136 * 82], gbuf_fhd[204 * 123];
 static lv_color_t ball_hd[132 * 132], ball_fhd[198 * 198], tpl_hd[132 * 132], tpl_fhd[198 * 198];
@@ -586,8 +591,15 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
         lv_label_set_text(diag[fhd], "");
         lv_obj_add_flag(diag[fhd], LV_OBJ_FLAG_HIDDEN);
     }
-    if (!timer)
-        timer = lv_timer_create(tick, 33, NULL);   // 3.5.1: 30 Hz. The goggle redraws the whole screen for any change (full_refresh), so 60 Hz HUD updates starved it: flicker
+    if (!timer) {
+        // 4.1: the HUD runs as fast as this goggle can redraw it. LVGL reports how long each full-screen
+        // refresh takes; the tick period follows it (16..33 ms, i.e. 60 down to 30 Hz), always leaving the
+        // goggle more than half its time for video and DVR (the 3.5 flicker was a timing race, fixed in 3.52)
+        timer = lv_timer_create(tick, 33, NULL);
+        lv_disp_t *dp = lv_disp_get_default();
+        if (dp && dp->driver && !dp->driver->monitor_cb)
+            dp->driver->monitor_cb = hud_monitor;
+    }
 #undef S
 }
 
@@ -1052,7 +1064,7 @@ fr0g_boot_t BOOT;
 static uint32_t boot_ms;
 static void boot_update(uint32_t ms, bool armed) {
     const uint32_t t = ms - boot_ms;
-    BOOT.show = !armed && t < 5000;
+    BOOT.show = !armed && t < 8000;   // 4.1: the boot console runs ~7.6 s
     BOOT.visible = (int)(t / 280) - 1;   // lines type in one after another
     BOOT.ms0 = boot_ms;
     const char *nm = D.name;
@@ -1080,8 +1092,17 @@ static void boot_update(uint32_t ms, bool armed) {
     BOOT.n = n;
 }
 static void tick(lv_timer_t *tm) {
-    (void)tm;
     const uint32_t ms = now_ms();
+    {   // adapt the HUD rate to the measured redraw cost
+        static uint32_t adapt_ms = 0;
+        if (tm && ms - adapt_ms > 500) {
+            adapt_ms = ms;
+            int want = (int)(render_ms * 2.2f + 2);
+            want = want < 16 ? 16 : want > 33 ? 33 : want;
+            if (want < (int)tm->period - 2 || want > (int)tm->period)
+                lv_timer_set_period(tm, (uint32_t)want);
+        }
+    }
     fr0g_tlm_tick(ms);
     fr0g_gimbal_tick(ms);
     fr0g_otxt_tick(ms);
@@ -1155,7 +1176,7 @@ static void tick(lv_timer_t *tm) {
     if (armed && first_arm_ms < 0)
         first_arm_ms = ms;
     boot_update(ms, armed);
-    const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 5000;
+    const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 10000;   // 4.1: ten seconds after the first arm
     log_events(ms);
     fr0g_batt_update(ms);
     fr0g_gouache_tick(ms, card_t, gouache);
@@ -1473,7 +1494,8 @@ lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms) {
     case 2:
         return lv_color_hex(0xFF8A1F);
     case 3:
-        return (ms / 200) % 5 < 3 ? lv_color_hex(0xFF2A2A) : lv_color_hex(0x5A1010);
+        (void)ms;
+        return lv_color_hex(0xFF2A2A);   // 4.1: steady, no flashing
     default:
         return base;
     }

@@ -268,6 +268,7 @@ void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *
     ot_mode(&a->big, OT_DECODE, lv_color_hex(0)), ot_mode(&a->sub, OT_TYPE, lv_color_hex(0));
     ot_hide(&a->big, true), ot_hide(&a->sub, true);
 }
+bool fr0g_alert_no_batt;
 void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color_t yel, lv_color_t ink) {
     const int lb = fr0g_low_batt();
     char big[24], sub[40];
@@ -276,7 +277,7 @@ void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color
         snprintf(big, sizeof(big), "CRASH MODE");
         snprintf(sub, sizeof(sub), "FLIP IT, THEN SWITCH OFF TO FLY");
         sev = 1;
-    } else if (lb) {
+    } else if (lb && !fr0g_alert_no_batt) {
         snprintf(big, sizeof(big), "%s", lb == 2 ? "LAND NOW" : "LOW BATT");
         if (F3.pace_s >= 0 && lb == 1)
             snprintf(sub, sizeof(sub), "%d.%02dV   ~%d:%02d TO 3.30", D.cv / 100, D.cv % 100, F3.pace_s / 60, F3.pace_s % 60);

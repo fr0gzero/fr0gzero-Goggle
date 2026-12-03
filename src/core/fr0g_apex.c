@@ -45,6 +45,8 @@ LV_FONT_DECLARE(fr0g_tb_16); LV_FONT_DECLARE(fr0g_tb_18); LV_FONT_DECLARE(fr0g_t
 #define AX_YEL lv_color_hex(0xFFD23F)
 #define AX_PUR lv_color_hex(0xB05CFF)
 #define AX_CYA lv_color_hex(0x35C6FF)
+#define AX_ORG lv_color_hex(0xFF8A1F)
+#define AX_CALM lv_color_hex(0x34C89A)   // disarmed: a calm sea green
 #define ZERO_HEX "23262D"
 #define DIM_HEX "7C8391"
 #define UNIT_HEX "4A505C"   // units beside secondary values
@@ -86,7 +88,7 @@ typedef struct {
     lv_obj_t *root, *name, *model, *tally, *thr, *thr_p, *gbig, *gbig_u;
     lv_obj_t *gval, *gpk, *gch, *grec, *gdot, *gbat, *gclk;
     lv_obj_t *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
-    lv_obj_t *logt[4], *loge[4], *log_tab, *spec_l[4], *spec_v[4], *edge, *scan[2];
+    lv_obj_t *logt[4], *loge[4], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
     odo_t tim, cell, mah, lq, core;
     chip_t chip[2];
@@ -100,19 +102,30 @@ typedef struct {
     float g_sig, rot_sig;
     lv_obj_t *rc_bar;
     uint8_t pop_seen;
-    otxt_t pop, pop_s, card[2], rc_h, rc_t, rc_l[6], rc_v[6], rc_c, b_t, b_c, b_l[4], b_v[4], b_m;
+    otxt_t pop, pop_s, rc_h, rc_t, rc_l[6], rc_v[6], rc_c;
     lv_obj_t *pop_bar;
-    // crash mode (turtle): hazard bands top and bottom of both bars, amber inner edges; recovery splash
-    lv_obj_t *hz[4], *cedge[2], *rec_bar;
-    f3cv_t hzc[4];
+    // state skins: crash mode = amber hazard stripes crawling round both bars (bands, inner and outer edges,
+    // amber labels); disarmed = calm green bands and inner edges, drifting slowly. Recovery splash.
+    lv_obj_t *hz[4], *col[4], *rec_bar;
+    f3cv_t hzc[4], colc[4];
+    int skin, skin_ph;
+    lv_obj_t *labs[64];
+    int nlab;
     otxt_t rec, rec_s;
+    // 4.1: boot console, like & subscribe card, quiet low battery
+    dos_t dos;
+    subcard_t card;
+    otxt_t bat_big, bat_sub;
+    lv_obj_t *bat_bar, *cell_tab, *cell2;
+    int bat_h;
+    uint32_t bat_seen;
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 G, 3 scale tick, |0x80 segment gap), coverage, position 0..255
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][96 * 96], b_gs_bg[2][2][96 * 96], b_tr2[2][204 * 204];
-static lv_color_t b_hz[2][4][240 * 12];
+static lv_color_t b_hz[2][4][240 * 18], b_col[2][4][8 * 1080];
 static lv_color_t b_hg[2][204 * 96], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 static lv_color_t b_rot[2][204 * 120], b_rot_bg[2][204 * 120];
 
@@ -157,8 +170,12 @@ static lv_obj_t *fill(lv_obj_t *p, int x, int y, int w, int h, lv_color_t c) {
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     return o;
 }
+static ax_t *mk;                // the bar being built: its grey section labels are collected for the skins
+static const lv_font_t *mk_lb;
 static lv_obj_t *txt(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, const char *s) {
     lv_obj_t *l = lv_label_create(p);
+    if (mk && f == mk_lb && c.full == AX_DIM.full && mk->nlab < 64)
+        mk->labs[mk->nlab++] = l;
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, c, 0);
     lv_label_set_text(l, s ? s : "");
@@ -626,6 +643,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
                     *i26 = F(fr0g_tbi_26, fr0g_tbi_39), *i34 = F(fr0g_tbi_34, fr0g_tbi_51), *i46 = F(fr0g_tbi_46, fr0g_tbi_69);
     const int x0 = S(12), iw = u->BAR - 2 * x0, xR = u->SW - u->BAR;
     u->IW = iw;
+    mk = u, mk_lb = lb;
     u->root = box(parent);
     lv_obj_set_size(u->root, u->SW, u->SH);
     lv_obj_set_pos(u->root, -lv_obj_get_style_pad_left(parent, LV_PART_MAIN), -lv_obj_get_style_pad_top(parent, LV_PART_MAIN));
@@ -717,6 +735,9 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->cell_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(112)), S(20));
     lv_label_set_text(u->cell_u, "V");
     u->ccell = canvas(Rc, &u->hcell, b_cell[fhd], 0, S(120), iw, S(26));
+    u->cell2 = txt(Rc, t11, AX_ORG, tw(lb, "CELL") + S(6), by(t11, S(112)), "");
+    u->cell_tab = fill(Rb, x0 - S(7), S(112) - S(10), S(2), S(10), AX_ORG);
+    lv_obj_add_flag(u->cell_tab, LV_OBJ_FLAG_HIDDEN);
     // draw: amps right, mAh used as the secondary value after the label
     txt(Rc, lb, AX_DIM, 0, by(lb, S(166)), "DRAW");
     odo_make(&u->mah, Rc, t11, AX_DIM, tw(lb, "DRAW") + S(6), S(166), S(84), false, false);
@@ -769,15 +790,16 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->spec_l[i] = txt(Rc, t11, AX_DIM, 0, S(646 + i * 16), "");
         u->spec_v[i] = rlab(Rc, t11, AX_INK, iw, S(646 + i * 16), S(100));
     }
-    u->edge = fill(R, xR, 0, S(3), u->SH, AX_RED);
-    for (int i = 0; i < 4; i++) {   // 0/1 left top/bottom, 2/3 right top/bottom
-        u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR, (i & 1) ? u->SH - S(8) : 0, u->BAR, S(8));
+    for (int i = 0; i < 4; i++) {   // bands: 0/1 left top/bottom, 2/3 right top/bottom
+        u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR, (i & 1) ? u->SH - S(12) : 0, u->BAR, S(12));
         lv_obj_add_flag(u->hz[i], LV_OBJ_FLAG_HIDDEN);
     }
-    u->cedge[0] = fill(R, u->BAR - S(3), 0, S(3), u->SH, AX_YEL);
-    u->cedge[1] = fill(R, xR, 0, S(3), u->SH, AX_YEL);
-    lv_obj_add_flag(u->cedge[0], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->cedge[1], LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(u->edge, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) {   // edge columns: 0 left inner, 1 right inner, 2 left outer, 3 right outer
+        const int x = i == 0 ? u->BAR - S(5) : i == 1 ? xR : i == 2 ? 0 : u->SW - S(5);
+        u->col[i] = canvas(R, &u->colc[i], b_col[fhd][i], x, 0, S(5), u->SH);
+        lv_obj_add_flag(u->col[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    u->skin = -1;
     for (int i = 0; i < 2; i++) {   // arming: a light runs down both inner edges
         u->scan[i] = fill(R, i ? xR : u->BAR - S(2), -S(90), S(2), S(90), AX_BG);
         lv_obj_set_style_bg_grad_color(u->scan[i], AX_RED, 0);
@@ -799,10 +821,19 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     u->pop_bar = flashbar(R, vx, S(26) + lv_font_get_line_height(i46) + S(10), S(28), S(5), AX_RED);
     ot_make(&u->pop_s, R, i20, AX_INK, vx + S(40), S(26) + lv_font_get_line_height(i46) + S(2), S(1));
-    ot_make(&u->card[0], R, i20, AX_INK, vx, u->SH - S(84), S(2));
-    ot_make(&u->card[1], R, t13, AX_INK, vx, u->SH - S(58), S(1));
-    ot_set(&u->card[0], "LIKE & SUBSCRIBE"), ot_set(&u->card[1], "youtube.com/@fr0gzerofpv");
+    subcard_make(&u->card, R, fhd, vx, u->SH);
     alert_make(&u->al, R, i34, t13, vx, u->SH, s);
+    fr0g_alert_no_batt = true;
+    {   // low battery: announced once per step, where the alert block lives; stripe, decoded words, typed detail
+        const int y = u->SH - S(176), bw = S(4), gap = S(10);
+        u->bat_h = lv_font_get_line_height(i26) * 3 / 4 + lv_font_get_line_height(t13);
+        u->bat_bar = fill(R, vx, y + lv_font_get_line_height(i26) / 8, bw, u->bat_h, AX_ORG);
+        lv_obj_add_flag(u->bat_bar, LV_OBJ_FLAG_HIDDEN);
+        ot_make(&u->bat_big, R, i26, AX_INK, vx + bw + gap, y, 0);
+        ot_make(&u->bat_sub, R, t13, AX_INK, vx + bw + gap, y + lv_font_get_line_height(i26) + S(1), 0);
+        ot_mode(&u->bat_big, OT_DECODE, AX_ORG), ot_mode(&u->bat_sub, OT_TYPE, AX_ORG);
+        ot_hide(&u->bat_big, true), ot_hide(&u->bat_sub, true);
+    }
     const int rx = u->BAR + S(40);
     u->rc_bar = flashbar(R, rx, S(104), S(22), S(6), AX_RED);
     lv_obj_add_flag(u->rc_bar, LV_OBJ_FLAG_HIDDEN);
@@ -815,24 +846,13 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         ot_make(&u->rc_v[i], R, F(fr0g_tbi_39, fr0g_tbi_51), AX_INK, cx, cy + S(16), S(2));
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
-    ot_make(&u->b_t, R, i34, AX_INK, rx, S(150), S(2));
-    ot_make(&u->b_c, R, i20, AX_INK, rx, S(200), S(1));
-    for (int i = 0; i < 4; i++) {
-        ot_make(&u->b_l[i], R, i20, AX_INK, rx, S(246 + i * 32), S(1));
-        ot_make(&u->b_v[i], R, i20, AX_INK, rx + S(260), S(246 + i * 32), S(1));
-    }
-    ot_make(&u->b_m, R, t13, AX_INK, rx, S(390), S(1));
-    ot_set(&u->b_m, "Fly it. Break it. Fix it. Send it again.");
+    dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
-    ot_mode(&u->card[0], OT_TYPE, AX_RED), ot_mode(&u->card[1], OT_TYPE, AX_YEL);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
     ot_mode(&u->rc_h, OT_TYPE, AX_INK), ot_mode(&u->rc_t, OT_DECODE, AX_RED), ot_mode(&u->rc_c, OT_TYPE, AX_RED);
     for (int i = 0; i < 6; i++)
         ot_mode(&u->rc_l[i], OT_TYPE, AX_RED), ot_mode(&u->rc_v[i], OT_DECODE, AX_CYA);
-    ot_mode(&u->b_t, OT_DECODE, AX_RED), ot_mode(&u->b_c, OT_TYPE, AX_CYA), ot_mode(&u->b_m, OT_TYPE, AX_RED);
-    for (int i = 0; i < 4; i++)
-        ot_mode(&u->b_l[i], OT_TYPE, AX_CYA), ot_mode(&u->b_v[i], OT_DECODE, AX_GRN);
-    otxt_t *hide[] = {&u->card[0], &u->card[1], &u->rc_h, &u->rc_t, &u->rc_c, &u->pop, &u->pop_s};
+    otxt_t *hide[] = {&u->rc_h, &u->rc_t, &u->rc_c, &u->pop, &u->pop_s};
     for (size_t i = 0; i < sizeof(hide) / sizeof(hide[0]); i++)
         ot_hide(hide[i], true);
     for (int i = 0; i < 6; i++)
@@ -840,6 +860,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     lv_obj_add_flag(u->pop_bar, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_add_flag(u->root, LV_OBJ_FLAG_HIDDEN);
+    mk = NULL;
     a_made[fhd] = true;
 #undef S
 #undef F
@@ -881,8 +902,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             rfull = strstr(D.name, "4-") || strstr(D.name, "5-") ? 45000 : strstr(D.name, "6-") ? 34000 : 26000;
         }
     }
-    thr_s += (D.thr - thr_s) * 0.35f;
-    g_s += (D.g10 / 10.0f - g_s) * 0.35f;
+    const float k77 = 1 - expf(-dt / 0.077f);   // same feel as 0.35 per 30 Hz frame, at any frame rate
+    thr_s += (D.thr - thr_s) * k77;
+    g_s += (D.g10 / 10.0f - g_s) * k77;
     da_s += (D.da - da_s) * (1 - expf(-dt / 0.25f));   // amps settle over a quarter second: readable, still live
     int mavg = 0;
     for (int k = 0; k < 4; k++) {
@@ -908,7 +930,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
 
     // boot: gauge sweep and the motor chirp in Betaflight order
     const int32_t bt = BOOT.show ? (int32_t)(ms - BOOT.ms0) : 99999;
-    const float sw_t = sweep(bt), sw_g = sweep(bt - 90);
+    const float sw_t = sweep(bt - DOS_T_LOAD), sw_g = sweep(bt - DOS_T_LOAD - 90);   // with the console's LOADING bar
 
     // ---- LEDs: instant on, ~110 ms afterglow off; throttle peak-hold falls after a second
     {
@@ -935,7 +957,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             pk = fmaxf(rthr, pk - 0.6f * dt);
         const int top = (int)(dthr * NT - 0.5f);   // highest segment that is on
         const int ps = (int)(pk * NT - 0.5f);
-        pk_seg_t = ps > top && ps < NT && bt > 1150 ? ps : -1;
+        pk_seg_t = ps > top && ps < NT && (bt < DOS_T_LOAD || bt > DOS_T_LOAD + 1150) ? ps : -1;
         const int gp = (int)(clampf(F3.peak_g10 / 50.0f) * NG - 0.5f);
         pk_seg_g = F3.peak_g10 > 12 && gp >= 0 ? gp : -1;
     }
@@ -956,7 +978,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // the chirp: Betaflight motor m (0..3) twitches a third of a turn and its ring flicks full
             static float blip_e[4];
             const int m = MORD[k];
-            const float p = (bt - (300 + m * 170)) / 420.0f;
+            const float p = (bt - (DOS_T_MOT + DOS_CHIRP0 + m * DOS_CHIRP_STEP)) / 420.0f;   // with the console's MOTORS line
             if (p >= 0 && p <= 1.2f && !armed) {
                 const float e = ease_io(p);
                 ang += RG[k].dir * 2.0943951f * (e - blip_e[k]);
@@ -1005,17 +1027,42 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     // crash mode (Betaflight turtle) and the recovery: flipped over in crash mode, upright again, crash mode off,
     // then throttle up while armed = back in the air
     const bool crash = D.flags & 64;
-    static int rst = 0;
-    static uint32_t rst_ms = 0, rec_ms = 0;
-    const bool inv = D.roll > 1100 || D.roll < -1100;
-    if (rst == 0 && crash && inv)
-        rst = 1, rst_ms = ms;
-    else if (rst == 1 && !inv)
-        rst = 2, rst_ms = ms;
-    else if (rst == 2 && !crash && armed && D.thr > 25)
-        rst = 0, rec_ms = ms;
+    // 4.1: "back in the air" has to be proven: crash mode off, armed, upright, throttle on for three seconds in
+    // total, and the quad has to have moved (attitude swung 15 degrees or the G left 0.6..1.4)
+    static int rst = 0, r0 = 0, p0 = 0;
+    static uint32_t rst_ms = 0, rec_ms = 0, fly_acc = 0, low_ms = 0;
+    static bool moved = false;
+    const bool inv = D.roll > 1100 || D.roll < -1100 || D.pitch > 1100 || D.pitch < -1100;
+    const bool upright = D.roll < 600 && D.roll > -600 && D.pitch < 600 && D.pitch > -600;
+    if (crash && inv) {
+        if (rst != 1)
+            rst = 1, rst_ms = ms ? ms : 1;
+    } else if (rst == 1 && !inv)
+        rst = 2, rst_ms = ms ? ms : 1;
+    if (rst == 2 && !crash && armed)
+        rst = 3, rst_ms = ms ? ms : 1, fly_acc = 0, moved = false, low_ms = 0;
+    if (rst == 3) {
+        if (crash || inv || !armed)
+            fly_acc = 0, moved = false, rst = crash ? 2 : 3;   // flipped again: the crash branch above takes it
+        else if (upright && D.thr >= 20) {
+            if (!fly_acc)
+                r0 = D.roll, p0 = D.pitch;
+            fly_acc += (uint32_t)(dt * 1000);
+            low_ms = 0;
+            moved |= D.roll - r0 > 150 || r0 - D.roll > 150 || D.pitch - p0 > 150 || p0 - D.pitch > 150 || D.g10 >= 14 || D.g10 <= 6;
+            if (fly_acc >= 3000 && moved)
+                rst = 0, rec_ms = ms ? ms : 1;
+        } else if (D.thr < 10) {   // throttle chopped for a moment: start counting again
+            if (!low_ms)
+                low_ms = ms ? ms : 1;
+            if (ms - low_ms > 400)
+                fly_acc = 0, moved = false;
+        }
+    }
     if (rst && ms - rst_ms > 60000)
-        rst = 0;
+        rst = 0, rst_ms = 0;
+    if (!rst)
+        rst_ms = 0;
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
@@ -1092,9 +1139,36 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         snprintf(core, sizeof(core), "--");
     snprintf(gch, sizeof(gch), "%s  %s", FG.ch, an ? "ANALOG" : "HDZ");   // the small face's space is narrow
 
-    const int lbat = fr0g_low_batt();
-    const lv_color_t ccol = lbat ? AX_RED : fr0g_batt_col(AX_INK, ms);
-    const lv_opa_t eopa = (lv_opa_t)(lbat == 2 ? (fr0g_low_blink(ms) ? 255 : 60) : 60 + 195 * (0.5f + 0.5f * sinf(ms * 0.0126f)));
+    // ---- battery, quietly: the CELL value changes colour (steady, never flashing); each step down is announced
+    // once where the alert block lives (LAND NOW again every 20 s while flying), then it lives in the CELL
+    // row: a stripe tab beside it and the time left as its secondary value
+    const int lbat = fr0g_low_batt(), blvl = fr0g_batt_level();
+    const lv_color_t ccol = lbat == 2 || blvl >= 3 ? AX_RED : lbat || blvl == 2 ? AX_ORG : blvl == 1 ? AX_YEL : AX_INK;
+    static int ann_lvl = 0, ann_kind = 0;
+    static uint32_t ann_ms = 0, ann_next = 0;
+    if (!lbat)
+        ann_lvl = 0;
+    else if (lbat > ann_lvl)
+        ann_lvl = lbat, ann_kind = lbat, ann_ms = ms ? ms : 1, ann_next = ms + 20000;
+    else if (lbat == 2 && armed && (int32_t)(ms - ann_next) >= 0)
+        ann_kind = 2, ann_ms = ms ? ms : 1, ann_next = ms + 20000;
+    const uint32_t ann_a = ms - ann_ms, ann_hold = ann_kind == 2 ? 5000 : 3500;
+    const bool ann_on = ann_ms && ann_a < ann_hold + 600;
+    char bat_big[16], bat_sub[40], cell2[12];
+    {
+        const float cvs = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f;
+        const int cvi = (int)lrintf(cvs * 100);
+        snprintf(bat_big, sizeof(bat_big), "%s", ann_kind == 2 ? "LAND NOW" : "BATTERY LOW");
+        if (F3.pace_s > 0)   // the time-to-3.30 V estimate, only when there is one worth showing
+            snprintf(bat_sub, sizeof(bat_sub), "%d.%02dV   ~%d:%02d LEFT", cvi / 100, cvi % 100, F3.pace_s / 60, F3.pace_s % 60);
+        else
+            snprintf(bat_sub, sizeof(bat_sub), "%d.%02dV PER CELL", cvi / 100, cvi % 100);
+        if (lbat && F3.pace_s > 0)
+            snprintf(cell2, sizeof(cell2), "~%d:%02d", F3.pace_s / 60, F3.pace_s % 60);
+        else
+            snprintf(cell2, sizeof(cell2), "%s", lbat == 2 ? "LAND" : lbat ? "LOW" : "");
+    }
+    const lv_color_t bcol = lbat == 2 || ann_kind == 2 ? AX_RED : AX_ORG;
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 4);
     const char *mode = (D.flags & 8) ? "ANGLE" : (D.flags & 16) ? "HORZ" : "ACRO";
@@ -1106,8 +1180,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     char pop[40];
     snprintf(pop, sizeof(pop), "%s%s%s", F3.pop1, F3.pop2[0] ? " " : "", F3.pop2);
     const lv_color_t pc = F3.pop_kind == F3_POP_PB ? AX_PUR : F3.pop_kind == F3_POP_ON ? AX_GRN : F3.pop_kind == F3_POP_OFF ? AX_INK : AX_RED;
-    const bool cshow = card_t >= 0 && card_t < 8000 && !F3.recap;
-    const bool rc = F3.recap, bt_on = BOOT.show && !rc;
+    const bool rc = F3.recap;
     char rct[32];
     snprintf(rct, sizeof(rct), "%s", F3.rc_n > 0 ? F3.rc_v[0] : "--");
     char *spb = strstr(rct, " PB");
@@ -1127,6 +1200,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         if (lv_obj_has_flag(lv_obj_get_parent(u->root), LV_OBJ_FLAG_HIDDEN) && a_made[!f])
             continue;   // only the resolution on screen does the work (halves the drawing)
         const float s = u->s;
+        const bool bt_on = dos_tick(&u->dos, ms, BOOT.show, BOOT.ms0, core_c) && !rc;
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));
         // the tally: dim when safe, red when live, a double flash as it goes live
@@ -1172,30 +1246,45 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->tim_t, timt);
         if (lv_obj_get_x(u->tim_t) != u->tim.tw + (int)(1 * s))
             lv_obj_set_x(u->tim_t, u->tim.tw + (int)(1 * s));
-        chip_set(&u->chip[0], crash ? "CRASH" : armed ? mode : "SAFE", crash ? AX_YEL : armed ? AX_INK : AX_TRK, armed || crash ? AX_BG : AX_DIM, ms);
+        chip_set(&u->chip[0], crash ? "CRASH" : armed ? mode : "SAFE", crash ? AX_YEL : armed ? AX_INK : AX_CALM, AX_BG, ms);
         chip_set(&u->chip[1], "AIR", air ? AX_GRN : AX_TRK, air ? AX_BG : AX_DIM, ms);
-        // crash mode: hazard bands crawl, inner edges glow amber
-        for (int i = 0; i < 4; i++) {
-            set_hidden(u->hz[i], !crash);
-            if (crash && redraw) {
-                f3cv_t *c = &u->hzc[i];
-                const int ph = (int)(ms / 40) % (int)(16 * s), w = (int)(8 * s);
-                for (int y = 0; y < c->h; y++)
-                    for (int x = 0; x < c->w; x++)
-                        c->b[y * c->w + x] = (((x + y + ph) / w) & 1) ? AX_YEL : AX_BG;
-                lv_obj_invalidate(u->hz[i]);
+        // state skins. Crash mode: amber hazard stripes crawl round both bars (bands, inner and outer edges)
+        // and the section labels go amber. Disarmed: the same frame in a calm green, drifting slowly.
+        {
+            const int sk = crash ? 2 : !armed ? 1 : 0;
+            const int ph = sk == 2 ? (int)(ms / 40) : sk == 1 ? (int)(ms / 125) : 0;
+            if (sk != u->skin) {
+                for (int i = 0; i < 4; i++)
+                    set_hidden(u->hz[i], sk == 0), set_hidden(u->col[i], sk == 0 || (i >= 2 && sk != 2));
+                const lv_color_t lc = sk == 2 ? lv_color_mix(AX_YEL, AX_DIM, 215) : AX_DIM;
+                for (int i = 0; i < u->nlab; i++)
+                    set_tc(u->labs[i], lc);
+                u->skin_ph = -1;
             }
-        }
-        for (int i = 0; i < 2; i++) {
-            set_hidden(u->cedge[i], !crash);
-            if (crash)
-                set_bgo(u->cedge[i], (lv_opa_t)(90 + 165 * (0.5f + 0.5f * sinf(ms * 0.006f))));
+            if (sk && ph != u->skin_ph) {
+                const lv_color_t a = sk == 2 ? AX_YEL : AX_CALM, b = sk == 2 ? AX_BG : lv_color_mix(AX_CALM, AX_BG, 70);
+                const int w = (int)((sk == 2 ? 8 : 10) * s), per = 2 * w, p = ph % per;
+                for (int i = 0; i < 8; i++) {
+                    if (i >= 6 && sk != 2)
+                        continue;
+                    f3cv_t *c = i < 4 ? &u->hzc[i] : &u->colc[i - 4];
+                    // edge columns run vertically; outer ones the other way round, so the frame circulates
+                    const int dir = i >= 4 && (i - 4) % 2 ? -1 : 1;
+                    for (int y = 0; y < c->h; y++)
+                        for (int x = 0; x < c->w; x++)
+                            c->b[y * c->w + x] = ((((x + y + dir * p) % per + per) % per) < w) ? a : b;
+                    lv_obj_invalidate(i < 4 ? u->hz[i] : u->col[i - 4]);
+                }
+                u->skin_ph = ph;
+            }
+            u->skin = sk;
         }
         odo_set(&u->cell, cell, ms);
         odo_col(&u->cell, ccol);
-        set_hidden(u->edge, !lbat);
-        if (lbat)
-            set_bgo(u->edge, eopa);
+        set_txt(u->cell2, cell2);
+        set_tc(u->cell2, bcol);
+        set_hidden(u->cell_tab, !lbat);
+        set_bg(u->cell_tab, bcol);
         set_txt(u->draw, draw);
         odo_set(&u->mah, mah, ms);
         set_txt(u->mah_u, D.mah >= 1000 ? "Ah" : "mAh");
@@ -1353,8 +1442,25 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        ot_hide(&u->card[0], !cshow || bt_on), ot_hide(&u->card[1], !cshow || bt_on);
-        alert_tick(&u->al, ms, rc || bt_on, AX_RED, AX_YEL, AX_INK);
+        subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
+        {   // the battery announcement: the stripe grows, the words decode, the detail types, then it all fades
+            const bool on = ann_on && !rc && !bt_on;
+            ot_hide(&u->bat_big, !on), ot_hide(&u->bat_sub, !on);
+            set_hidden(u->bat_bar, !on);
+            if (on) {
+                if (u->bat_seen != ann_ms) {
+                    u->bat_seen = ann_ms;
+                    ot_delay(&u->bat_big, 90), ot_delay(&u->bat_sub, 300);
+                }
+                ot_set(&u->bat_big, bat_big), ot_set(&u->bat_sub, bat_sub);
+                const lv_opa_t o = ann_a < ann_hold ? 255 : (lv_opa_t)(255 * (ann_hold + 600 - ann_a) / 600);
+                ot_opa(&u->bat_big, o), ot_opa(&u->bat_sub, o);
+                set_bg(u->bat_bar, bcol);
+                const float g = ann_a < 180 ? ease_out(ann_a / 180.0f) : ann_a < ann_hold + 200 ? 1 : 1 - ease_io((ann_a - ann_hold - 200) / 350.0f);
+                lv_obj_set_height(u->bat_bar, 1 + (int)lrintf((u->bat_h - 1) * (g < 0 ? 0 : g)));
+            }
+        }
+        alert_tick(&u->al, ms, rc || bt_on || (ann_on && !rc), AX_RED, AX_YEL, AX_INK);
         ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
         set_hidden(u->rc_bar, !rc);
         if (rc) {
@@ -1378,20 +1484,6 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             for (int i = 0; i < 6; i++)
                 ot_delay(&u->rc_l[i], 700 + i * 160), ot_delay(&u->rc_v[i], 760 + i * 160);
             ot_delay(&u->rc_c, 1800);
-        }
-        ot_hide(&u->b_t, !bt_on), ot_hide(&u->b_c, !bt_on), ot_hide(&u->b_m, !bt_on || BOOT.visible <= BOOT.n);
-        for (int i = 0; i < 4; i++) {
-            const bool on = bt_on && i < BOOT.n && BOOT.visible > i;
-            ot_hide(&u->b_l[i], !on), ot_hide(&u->b_v[i], !on);
-            if (on) {
-                ot_set(&u->b_l[i], BOOT.line[i]);
-                ot_set(&u->b_v[i], BOOT.val[i]);
-                ot_col(&u->b_v[i], AX_INK);
-            }
-        }
-        if (bt_on) {
-            ot_set(&u->b_t, BOOT.title);
-            ot_set(&u->b_c, BOOT.visible >= 0 ? BOOT.craft : "");
         }
     }
 }

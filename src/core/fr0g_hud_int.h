@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "4.0"
+#define FR0G_VERSION "4.1"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -156,6 +156,35 @@ int fr0g_low_batt(void);          // 0 fine, 1 low, 2 critical
 bool fr0g_low_blink(uint32_t ms); // false = the "off" half of the low-battery blink
 void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);
+// ---- fr0gOS 4.1 boot console (fr0g_dos.c)
+#define DOS_COLS 60
+#define DOS_ROWS 20
+#define DOS_T_MOT 2700      // the motors line: the motors chirp while it runs
+#define DOS_CHIRP0 150
+#define DOS_CHIRP_STEP 170
+#define DOS_T_LOAD 5600     // loading the HUD: the gauges sweep
+#define DOS_T_OFF 7600      // the CRT switches off
+typedef struct {
+    lv_obj_t *p, *row[DOS_ROWS];
+    int W, H, cx, cy, cw, lh, pad;
+    uint32_t ms0, off_ms;
+    bool was;
+} dos_t;
+void dos_make(dos_t *d, lv_obj_t *parent, uint8_t fhd, int sw, int sh);
+bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c);   // true while on screen
+void f3_records(int *g10, int *spin, int *tenths);
+// ---- fr0gOS 4.1 like & subscribe card (fr0g_card.c)
+typedef struct {
+    lv_obj_t *frog, *heart, *t[24], *u[32];
+    const lv_img_dsc_t *idle, *wink;
+    int16_t tx[24], ux[32];
+    int nt, nu, fx, fy, ty, uy, hx, hy;
+    float s;
+    bool shown;
+} subcard_t;
+void subcard_make(subcard_t *c, lv_obj_t *p, uint8_t fhd, int x, int sh);
+void subcard_tick(subcard_t *c, int64_t t);
+extern bool fr0g_alert_no_batt;   // the theme announces the battery itself
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show);
 

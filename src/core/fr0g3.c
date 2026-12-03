@@ -133,6 +133,9 @@ static void rec_save(void) {
     ini_putl(rec_name, "flight_tenths", rec_tenths, REC_FILE);
 }
 
+// the current craft's records (for the boot console)
+void f3_records(int *g10, int *spin, int *tenths) { *g10 = rec_g10, *spin = rec_spin, *tenths = rec_tenths; }
+
 // ---------------- the flight ----------------
 static int fl_tricks, fl_g10, fl_min_cv, fl_spin, fl_count[NTR];
 static bool pb_g, pb_spin;
