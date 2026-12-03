@@ -18,7 +18,9 @@
 static otxt_t *REG[OT_MAX];
 static int n_reg;
 static uint32_t ot_now;
-static const char GL[] = "0123456789ABCDEFX<>/=+*%$&@|";
+// 4.0: letters scramble through letters and symbols through symbols, but digits count up into place like a
+// mechanical counter settling (target-4, -3, -2, -1, target), so a number reads as a number while it arrives
+static const char GA[] = "ABCDEFGHJKLMNPRSTVXZ", GS[] = "<>/=+*%$&@|";
 
 void ot_make(otxt_t *t, lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, int o) {
     (void)o;
@@ -144,7 +146,13 @@ static void ot_frame(otxt_t *t) {
                 if (!open)
                     n += snprintf(out + n, sizeof(out) - n, "#%s ", hex), open = true;
                 const uint32_t r = (ot_now / 45 + (uint32_t)i * 7919u) * 2654435761u;
-                out[n++] = GL[(r >> 16) % (sizeof(GL) - 1)];
+                if (c >= '0' && c <= '9') {
+                    const int left = (int)((lock - a + 34) / 35);
+                    out[n++] = (char)('0' + ((c - '0') - left % 10 + 20) % 10);
+                } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
+                    out[n++] = GA[(r >> 16) % (sizeof(GA) - 1)];
+                else
+                    out[n++] = GS[(r >> 16) % (sizeof(GS) - 1)];
             }
         }
         if (open)

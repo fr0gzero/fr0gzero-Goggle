@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "3.60"
+#define FR0G_VERSION "4.0"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -47,7 +47,7 @@ float fr0g_batt_cv(void);                        // smoothed cell voltage, V (<0
 
 // ---- fr0gOS 3.0 engine (fr0g3.c)
 #define F3_HIST 150   // stick history: 5 s at 30 Hz
-enum { F3_POP_TRICK, F3_POP_PB };
+enum { F3_POP_TRICK, F3_POP_PB, F3_POP_ON, F3_POP_OFF };   // stripe: red, purple, green, white
 typedef struct {
     uint8_t sh[4][F3_HIST];   // stick history (yaw, throttle, roll, pitch; 0..199)
     int sh_n, sh_i;
@@ -76,6 +76,13 @@ void f3_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_colo
 float f3_stk(int ch, int back);
 void f3_trace(f3cv_t *c, int ch, int x0, int y0, int w, int h, lv_color_t col, float thick);
 void f3_xy(f3cv_t *c, int k, lv_color_t col, lv_color_t bg, float r, int trail);
+// fr0gOS 4.0 anti-aliased canvas helpers (fr0g_aa.c)
+void aa_px(f3cv_t *c, int x, int y, lv_color_t col, float a);
+void aa_disc(f3cv_t *c, float x, float y, float r, lv_color_t col, float a);
+void aa_ring(f3cv_t *c, float cx, float cy, float r, float w, lv_color_t col, float a);
+void aa_glow(f3cv_t *c, float x, float y, float r, lv_color_t col, float a);
+void aa_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col, float a);
+void aa_poly(f3cv_t *c, const float *xs, const float *ys, int n, float w, lv_color_t col, float a);
 void fr0g_pinball_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_pinball_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent);
@@ -89,6 +96,7 @@ typedef struct {
     int n;
     char title[24], craft[32], line[4][16], val[4][16];
     uint8_t ok[4];   // 0 = waiting / bad, 2 = good
+    uint32_t ms0;    // when this boot sequence started (first contact with the quad)
 } fr0g_boot_t;
 extern fr0g_boot_t BOOT;
 

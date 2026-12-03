@@ -1,6 +1,6 @@
 /*
  * fr0gOS 3.0 engine: everything the 3.0 themes show that isn't a raw number.
- *   - trick detector (flip, backflip, roll, power loop, front loop, twist, dive, yaw spin, punch out)
+ *   - trick detector, real and obvious only (4.0): ROLL, FLIP, SPIN; air mode on / off pops like a trick
  *   - each trick pops with how fast it spun (peak deg/s); peak G and fastest spin kept as records
  *   - flight recap on disarm, per-quad records on the goggle SD card, battery pace
  *   - stick history for ribbons/traces, rotation rate for "attitude that wakes up"
@@ -102,12 +102,13 @@ static void pop(uint32_t ms, int kind, const char *a, const char *b, const char 
 static const struct {
     const char *name, *l1, *l2;
     int pts;
-} TR[] = {
-    {"FLIP", "FLIP", "", 100},           {"BACKFLIP", "BACK", "FLIP", 120}, {"ROLL", "ROLL", "", 100},
-    {"POWER LOOP", "POWER", "LOOP", 250}, {"FRONT LOOP", "FRONT", "LOOP", 200}, {"TWIST", "TWIST", "", 300},
-    {"DIVE", "DIVE", "", 80},             {"YAW SPIN", "YAW", "SPIN", 150},   {"PUNCH OUT", "PUNCH", "OUT", 50},
+} TR[] = {   // 4.0: only what's real and obvious (Tom: roll, flip, spin; more cues as they come up)
+    {"FLIP", "FLIP", "", 100},
+    {"ROLL", "ROLL", "", 100},
+    {"SPIN", "SPIN", "", 150},
 };
-enum { T_FLIP, T_BACK, T_ROLL, T_PLOOP, T_FLOOP, T_TWIST, T_DIVE, T_YAW, T_PUNCH };
+#define NTR ((int)(sizeof(TR) / sizeof(TR[0])))
+enum { T_FLIP, T_ROLL, T_YAW };
 
 // ---------------- records (per craft, goggle SD card) ----------------
 #define REC_FILE "/mnt/extsd/fr0g/records.ini"
@@ -133,7 +134,7 @@ static void rec_save(void) {
 }
 
 // ---------------- the flight ----------------
-static int fl_tricks, fl_g10, fl_min_cv, fl_punches, fl_spin, fl_count[9];
+static int fl_tricks, fl_g10, fl_min_cv, fl_spin, fl_count[NTR];
 static bool pb_g, pb_spin;
 static float seq_peak;   // fastest rotation in the trick being detected, deg/s
 
@@ -157,15 +158,12 @@ static void trick(uint32_t ms, int id, int spin) {
         }
         if (spin > rec_spin)
             rec_spin = spin;
-    } else if (id == T_PUNCH)
-        snprintf(sub, sizeof(sub), "%d%% THR", D.thr);
-    else
+    } else
         sub[0] = '\0';
     pop(ms, F3_POP_TRICK, TR[id].l1, TR[id].l2, sub);
     if (spin > 0)
         snprintf(sub, sizeof(sub), "%d/S", spin);
-    if (id != T_PUNCH)   // the HUD log already records punch-outs
-        fr0g_log(ms, TR[id].name, sub);
+    fr0g_log(ms, TR[id].name, sub);
 }
 
 void f3_reset_pack(void) {
@@ -215,7 +213,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
     if (armed && !was_armed) {
         arm_ms = ms;
         arm_tenths0 = D.tenths;
-        fl_tricks = fl_g10 = fl_punches = fl_spin = 0;
+        fl_tricks = fl_g10 = fl_spin = 0;
         memset(fl_count, 0, sizeof(fl_count));
         fl_min_cv = 9999;
         pb_g = pb_spin = false;
@@ -239,13 +237,12 @@ void fr0g3_tick(uint32_t ms, bool live) {
             snprintf(F3.rc_l[n], 16, "PEAK G"), snprintf(F3.rc_v[n++], 24, "%d.%d%s", fl_g10 / 10, fl_g10 % 10, pb_g ? " PB" : "");
             if (fl_min_cv < 9999)
                 snprintf(F3.rc_l[n], 16, "LOW CELL"), snprintf(F3.rc_v[n++], 24, "%d.%02dV", fl_min_cv / 100, fl_min_cv % 100);
-            snprintf(F3.rc_l[n], 16, "PUNCHES"), snprintf(F3.rc_v[n++], 24, "%d", fl_punches);
             F3.rc_n = n;
             // which tricks, most first
             F3.rc_combo[0] = '\0';
             for (int k = 0; k < 3; k++) {
                 int best = -1;
-                for (int i = 0; i < 9; i++)
+                for (int i = 0; i < NTR; i++)
                     if (fl_count[i] > 0 && (best < 0 || fl_count[i] > fl_count[best]))
                         best = i;
                 if (best < 0)
@@ -255,7 +252,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
                 strncat(F3.rc_combo, t, sizeof(F3.rc_combo) - strlen(F3.rc_combo) - 1);
                 fl_count[best] = -fl_count[best];   // taken
             }
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < NTR; i++)
                 if (fl_count[i] < 0)
                     fl_count[i] = -fl_count[i];
             F3.recap_until = ms + 8000;
@@ -288,6 +285,21 @@ void fr0g3_tick(uint32_t ms, bool live) {
             fl_min_cv = D.cv;
     }
 
+    // ---- air mode switch: pops like a trick (only on a real change, with fresh data)
+    {
+        static int air_prev = -1;
+        static uint32_t air_seen = 0;
+        const int air = (D.flags & 32) ? 1 : 0;
+        if (ms - air_seen > 2000)
+            air_prev = -1;   // data gap / new quad: don't pop the first reading
+        air_seen = ms;
+        if (air_prev >= 0 && air != air_prev) {
+            pop(ms, air ? F3_POP_ON : F3_POP_OFF, "AIR MODE", air ? "ON" : "OFF", "");
+            fr0g_log(ms, "AIR MODE", air ? "ON" : "OFF");
+        }
+        air_prev = air;
+    }
+
     // ---- trick detector: travel of the gravity direction in the body frame
     static float gx, gy, gz, acc, Sx, Sy, thr_sum;
     static int thr_n;
@@ -317,13 +329,9 @@ void fr0g3_tick(uint32_t ms, bool live) {
                 last_rot = ms;
                 if (acc >= 330) {
                     const float ax = fabsf(Sx), ay = fabsf(Sy), dur = (ms - seq_t0) / 1000.0f, thr = thr_n ? thr_sum / thr_n : 0;
-                    int id;
-                    if (ax >= 2 * ay)
-                        id = T_ROLL;
-                    else if (ay >= 2 * ax)
-                        id = Sy > 0 ? (dur >= 0.9f && thr >= 40 ? T_PLOOP : T_BACK) : (dur >= 0.9f && thr >= 40 ? T_FLOOP : T_FLIP);
-                    else
-                        id = T_TWIST;
+                    // around the roll axis = ROLL, around pitch = FLIP (front or back, it's a flip)
+                    (void)dur, (void)thr;
+                    const int id = ax >= ay ? T_ROLL : T_FLIP;
                     trick(ms, id, (int)(seq_peak / 10) * 10);
                     acc -= 360;
                     seq_peak = 0;
@@ -341,16 +349,6 @@ void fr0g3_tick(uint32_t ms, bool live) {
         F3.rot *= 0.9f;
 
     if (armed) {
-        // dive: nose down past 55 deg, throttle low, held 0.7 s
-        static uint32_t dive_t = 0;
-        static bool dive_done = false;
-        if (D.pitch < -550 && D.pitch > -1200 && D.thr < 25) {
-            if (!dive_t)
-                dive_t = ms;
-            if (!dive_done && ms - dive_t > 700)
-                trick(ms, T_DIVE, 0), dive_done = true;
-        } else if (D.pitch > -300)
-            dive_t = 0, dive_done = false;
         // yaw spin: yaw stick held hard over 0.6 s
         static uint32_t yaw_t = 0;
         static bool yaw_done = false;
@@ -361,16 +359,6 @@ void fr0g3_tick(uint32_t ms, bool live) {
                 trick(ms, T_YAW, 0), yaw_done = true;
         } else
             yaw_t = 0, yaw_done = false;
-        // punch out: low to high throttle in a third of a second
-        static uint32_t low_t = 0, punch_cool = 0;
-        if (D.thr <= 30)
-            low_t = ms;
-        if (D.thr >= 85 && low_t && ms - low_t < 330 && ms >= punch_cool) {
-            fl_punches++;
-            trick(ms, T_PUNCH, 0);
-            punch_cool = ms + 4000;
-            low_t = 0;
-        }
     }
 
     // battery pace: slope of the smoothed cell voltage over the last minute while armed

@@ -780,15 +780,8 @@ static void log_events(uint32_t ms) {
             batt_pct_mark = 25;
         }
     }
-    // punch: low to high throttle in under a third of a second
-    if (D.thr <= 30)
-        punch_t = ms;
-    if (D.thr >= 85 && punch_t && ms - punch_t < 330 && ms >= punch_cool && low_thr_prev < 85) {
-        log_push(ms, "PUNCH OUT", "", C_VAL);
-        punch_cool = ms + 4000;
-        punch_t = 0;
-    }
-    low_thr_prev = D.thr;
+    // 4.0: no punch-outs (only real, tangible events: roll, flip, spin, air mode, impact)
+    (void)punch_t, (void)punch_cool, (void)low_thr_prev;
     // freefall / dive: throttle near zero for a while (logged when the throttle comes back)
     if (D.thr <= 5) {
         if (!low_t)
@@ -1061,6 +1054,7 @@ static void boot_update(uint32_t ms, bool armed) {
     const uint32_t t = ms - boot_ms;
     BOOT.show = !armed && t < 5000;
     BOOT.visible = (int)(t / 280) - 1;   // lines type in one after another
+    BOOT.ms0 = boot_ms;
     const char *nm = D.name;
     if (nm[0] == 'M' && nm[1] == 'K')
         nm += nm[2] == '.' ? 3 : 2;

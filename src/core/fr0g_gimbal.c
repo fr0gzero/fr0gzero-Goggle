@@ -3,6 +3,8 @@
  * Smooth: the stick position eases toward the newest value every goggle frame (about 35 ms time constant),
  * so slow telemetry still moves like a real gimbal; a fading trail shows where the stick has just been.
  * Anti-aliased: dot, glow, trail and crosshair are drawn with coverage blending, the plate is drawn once.
+ * 4.0: the glow carries the stick's energy (it swells and brightens with stick speed, settles when still),
+ * and full deflection lights the plate's edge where the stick meets the gate, like hitting the stop.
  */
 #include <math.h>
 #include <string.h>
@@ -12,6 +14,7 @@
 #define TRAIL 18
 static float gx[2], gy[2];                  // smoothed position, -1..1 (y up = +1)
 static float tx[2][TRAIL], ty[2][TRAIL];    // trail, newest last
+static float g_vel[2];                      // smoothed stick speed, full-scale units per second
 static uint32_t g_last, g_trail;
 
 // Each new stick sample: estimate how fast it is moving and lead it by up to one sample period, so a 20-30 Hz
@@ -38,9 +41,13 @@ void fr0g_gimbal_tick(uint32_t ms) {
     g_last = ms;
     const float k = 1.0f - expf(-(dt > 100 ? 100 : dt) / 28.0f);
     const float X[2] = {st_pred(0, ms), st_pred(2, ms)}, Y[2] = {st_pred(1, ms), st_pred(3, ms)};   // left: yaw / throttle, right: roll / pitch
+    const float kv = 1.0f - expf(-(dt > 100 ? 100 : dt) / 90.0f);
     for (int i = 0; i < 2; i++) {
+        const float ox = gx[i], oy = gy[i];
         gx[i] += (X[i] - gx[i]) * k;
         gy[i] += (Y[i] - gy[i]) * k;
+        const float v = dt > 0.5f ? hypotf(gx[i] - ox, gy[i] - oy) * 1000.0f / dt : 0;
+        g_vel[i] += (v - g_vel[i]) * kv;
     }
     if (ms - g_trail >= 16) {
         g_trail = ms;
@@ -153,7 +160,9 @@ static void plate(gimbal_t *g) {
 
 void gimbal_draw(gimbal_t *g) {
     const int k0 = g->stick & 1;
-    const float tsum = tx[k0][0] + ty[k0][0] + tx[k0][TRAIL / 2] + ty[k0][TRAIL / 2];
+    float en = g_vel[k0] / 6.0f;   // energy 0..1: a full-range flick in about a third of a second is 1
+    en = en < 0.02f ? 0 : en > 1 ? 1 : en;
+    const float tsum = tx[k0][0] + ty[k0][0] + tx[k0][TRAIL / 2] + ty[k0][TRAIL / 2] + en * 0.5f;
     if (g->bg_ok && fabsf(gx[k0] - g->lx) < 0.002f && fabsf(gy[k0] - g->ly) < 0.002f && fabsf(tsum - g->lt) < 0.002f)
         return;   // nothing moved: no redraw, no invalidate (keeps the goggle's frame time down)
     g->lx = gx[k0], g->ly = gy[k0], g->lt = tsum;
@@ -186,7 +195,24 @@ void gimbal_draw(gimbal_t *g) {
             seg(c, px0, py0, x, y, (1.0f + 2.0f * i / TRAIL) * s, S->trail, (float)i / TRAIL);
         px0 = x, py0 = y;
     }
-    glow(c, X, Y, dr * 3.2f, S->glow, 0.55f);
+    // the stop: full deflection lights the edge of the plate where the stick meets the gate (throttle: only
+    // the top, zero throttle is where it lives)
+    {
+        const float ex = fabsf(gx[k]), ey = fabsf(gy[k]), L = W * 0.2f, e0 = 0.9f;
+        if (ex > e0) {
+            const float a = (ex - e0) / (1 - e0), x = gx[k] > 0 ? W - 2.2f * s : 1.2f * s;
+            for (int i = 0; i < 2; i++)
+                vline(c, x + (gx[k] > 0 ? -i : i) * s, Y - L * (1 - 0.3f * i), Y + L * (1 - 0.3f * i), S->dot, a * (i ? 0.35f : 0.95f));
+            glow(c, gx[k] > 0 ? W : 0, Y, L * 0.9f, S->glow, 0.35f * a);
+        }
+        if (ey > e0 && (k == 1 || gy[k] > 0)) {
+            const float a = (ey - e0) / (1 - e0), y = gy[k] > 0 ? 1.2f * s : W - 2.2f * s;
+            for (int i = 0; i < 2; i++)
+                hline(c, y + (gy[k] > 0 ? i : -i) * s, X - L * (1 - 0.3f * i), X + L * (1 - 0.3f * i), S->dot, a * (i ? 0.35f : 0.95f));
+            glow(c, X, gy[k] > 0 ? 0 : W, L * 0.9f, S->glow, 0.35f * a);
+        }
+    }
+    glow(c, X, Y, dr * (2.8f + 1.4f * en), S->glow, 0.42f + 0.4f * en);
     disc(c, X, Y, dr, S->dot, 1);
     disc(c, X - dr * 0.3f, Y - dr * 0.3f, dr * 0.35f, lv_color_hex(0xFFFFFF), 0.7f);
     lv_obj_invalidate(g->cv);
