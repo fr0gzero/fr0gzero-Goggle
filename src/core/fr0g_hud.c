@@ -715,6 +715,7 @@ static void log_events(uint32_t ms) {
         return;
     }
     if (armed && !p_armed) {
+        n_ev = 0;   // 4.5: each flight starts a clean log (old entries carried the last flight's clock)
         log_push(ms, "ARMED", "", C_FRAME);
         lifted = false;
         pk_g = pk_da = pk_rpm = 0;

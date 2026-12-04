@@ -124,6 +124,8 @@ typedef struct {
     lv_obj_t *bat_bar, *cell_tab, *cell2;
     int bat_h;
     uint32_t bat_seen;
+    lv_obj_t *gapf, *gapl;   // 4.5: right bar's reach over the video edge
+    int gap_now;
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
@@ -656,9 +658,11 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     lv_obj_t *L = fill(R, 0, 0, u->BAR, u->SH, AX_BG), *Rb = fill(R, xR, 0, u->BAR, u->SH, AX_BG);
     // 4.5: the decoded picture stops a few pixels short of the right bar (a black sliver between video and
     // column): the right bar reaches over it, its edge line moving with it
+    // (HDZero: ~2 px; analog: the overlay sits ~4 px right of the picture, so ~6 px). Sized per source in the tick.
     const int gapR = S(3);
-    fill(R, xR - gapR, 0, gapR, u->SH, AX_BG);
-    fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
+    u->gapf = fill(R, xR - gapR, 0, gapR, u->SH, AX_BG);
+    fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), u->gapl = fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
+    u->gap_now = gapR;
     gauge_map(fhd, s);   // the gauge sits under the left bar's text
     u->cg = canvas(L, &u->g, b_g[fhd], S(GX), S(GY), S(GW), S(GH));
     lv_obj_t *Lc = box(L), *Rc = box(Rb);
@@ -927,6 +931,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const float dt = last_ms && ms - last_ms < 300 ? (ms - last_ms) / 1000.0f : 0.033f;
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
+    for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
+        ax_t *g = &A[f];
+        const int want = (int)lrintf((D.analog ? 6 : 3) * g->s);
+        if (!a_made[f] || g->gap_now == want)
+            continue;
+        const int xR = g->SW - g->BAR;
+        lv_obj_set_pos(g->gapf, xR - want, 0), lv_obj_set_width(g->gapf, want);
+        lv_obj_set_pos(g->gapl, xR - want, 0);
+        g->gap_now = want;
+    }
     static float thr_s = 0, g_s = 1, da_s = 0, rfull = 45000;
     {
         static char rf_name[8] = "";
@@ -1206,6 +1220,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         bat_on_ms = ms ? ms : 1;
     else if (!lbat && bat_on_ms && ms - bat_low_ms >= 5000 && ms - bat_on_ms >= 5000)
         bat_on_ms = 0, bat_lvl = 0, left_s = F3.pace_s >= 0 ? left_s : -1;
+    else if (!lbat && bat_on_ms && !armed && D.cv >= 395)   // 4.5: a fresh pack clears it at once
+        bat_on_ms = 0, bat_lvl = 0, left_s = -1;
     const uint32_t bat_a = bat_on_ms ? ms - bat_on_ms : 0;
     char cell2[4] = "", bat_tm[12] = "";
     if (left_s >= 0) {
@@ -1279,7 +1295,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->grec, FG.nosd ? "NO SD" : FG.rec ? "REC" : "");
         set_tc(u->grec, FG.nosd ? AX_YEL : AX_RED);
         set_hidden(u->gdot, !FG.rec || FG.nosd || (ms % 1000) >= 650);   // the camera's REC light
-        set_txt(u->gbat, FG.gbat);
+        {   // 4.5: say whose battery this is (it read like the quad's)
+            char gb[24];
+            snprintf(gb, sizeof(gb), "GOG %s", FG.gbat);
+            set_txt(u->gbat, gb);
+        }
         set_tc(u->gbat, FG.gbat_low && (ms / 250) % 2 ? AX_RED : AX_DIM);
         set_txt(u->gclk, FG.clock);
 

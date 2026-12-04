@@ -139,7 +139,7 @@ static void rec_save(void) {
 void f3_records(int *g10, int *spin, int *tenths) { *g10 = rec_g10, *spin = rec_spin, *tenths = rec_tenths; }
 
 // ---------------- the flight ----------------
-static int fl_tricks, fl_g10, fl_min_cv, fl_spin, fl_count[NTR];
+static int fl_tricks, fl_g10, fl_min_cv, fl_spin, fl_count[NTR], fl_rpm;
 static bool pb_g, pb_spin;
 static float seq_peak;   // fastest rotation in the trick being detected, deg/s
 
@@ -220,7 +220,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
     if (armed && !was_armed) {
         arm_ms = ms;
         arm_tenths0 = D.tenths;
-        fl_tricks = fl_g10 = fl_spin = 0;
+        fl_tricks = fl_g10 = fl_spin = fl_rpm = 0;
         memset(fl_count, 0, sizeof(fl_count));
         fl_min_cv = 9999;
         pb_g = pb_spin = false;
@@ -249,7 +249,10 @@ void fr0g3_tick(uint32_t ms, bool live) {
                 snprintf(F3.rc_l[n], 16, "TOTAL AIRTIME"), snprintf(F3.rc_v[n++], 24, "%s", v);
             }
             snprintf(F3.rc_l[n], 16, "TRICKS"), snprintf(F3.rc_v[n++], 24, "%d%s", fl_tricks, rec_tricks > 0 && fl_tricks > rec_tricks ? " PB" : "");
-            snprintf(F3.rc_l[n], 16, "FASTEST SPIN"), snprintf(F3.rc_v[n++], 24, fl_spin ? "%d/S%s" : "-", fl_spin, pb_spin ? " PB" : "");
+            if (fl_spin)
+                snprintf(F3.rc_l[n], 16, "FASTEST SPIN"), snprintf(F3.rc_v[n++], 24, "%d/S%s", fl_spin, pb_spin ? " PB" : "");
+            else if (fl_rpm > 0)   // 4.5: no spins this flight: the hardest the motors worked instead of a dash
+                snprintf(F3.rc_l[n], 16, "TOP RPM"), snprintf(F3.rc_v[n++], 24, "%d.%dK", fl_rpm / 1000, (fl_rpm / 100) % 10);
             snprintf(F3.rc_l[n], 16, "PEAK G"), snprintf(F3.rc_v[n++], 24, "%d.%d%s", fl_g10 / 10, fl_g10 % 10, pb_g ? " PB" : "");
             if (fl_min_cv < 9999)
                 snprintf(F3.rc_l[n], 16, "LOW CELL"), snprintf(F3.rc_v[n++], 24, "%d.%02dV", fl_min_cv / 100, fl_min_cv % 100);
@@ -299,6 +302,11 @@ void fr0g3_tick(uint32_t ms, bool live) {
         }
         if (ms - arm_ms > 3000 && D.cv > 250 && D.cv < fl_min_cv)
             fl_min_cv = D.cv;
+        {
+            const int avg = (D.mot[0] + D.mot[1] + D.mot[2] + D.mot[3]) / 4;
+            if (avg > fl_rpm && avg < 90000)
+                fl_rpm = avg;
+        }
     }
 
     // ---- mode switches (angle, horizon, air mode): pop like a trick on a real change, with fresh data.
