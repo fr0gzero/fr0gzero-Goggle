@@ -301,19 +301,32 @@ void fr0g3_tick(uint32_t ms, bool live) {
             fl_min_cv = D.cv;
     }
 
-    // ---- air mode switch: pops like a trick (only on a real change, with fresh data)
+    // ---- mode switches (angle, horizon, air mode): pop like a trick on a real change, with fresh data.
+    // 4.5: angle and horizon join air mode. If two flip at once (angle -> horizon) the one switching on wins.
     {
-        static int air_prev = -1;
-        static uint32_t air_seen = 0;
-        const int air = (D.flags & 32) ? 1 : 0;
-        if (ms - air_seen > 2000)
-            air_prev = -1;   // data gap / new quad: don't pop the first reading
-        air_seen = ms;
-        if (air_prev >= 0 && air != air_prev) {
-            pop(ms, air ? F3_POP_ON : F3_POP_OFF, "AIR MODE", air ? "ON" : "OFF", "");
-            fr0g_log(ms, "AIR MODE", air ? "ON" : "OFF");
+        static const struct {
+            int bit;
+            const char *name;
+        } SW[] = {{32, "AIR MODE"}, {8, "ANGLE MODE"}, {16, "HORIZON"}};
+        static int sw_prev = -1;
+        static uint32_t sw_seen = 0;
+        const int cur = D.flags & (8 | 16 | 32);
+        if (ms - sw_seen > 2000)
+            sw_prev = -1;   // data gap / new quad: don't pop the first reading
+        sw_seen = ms;
+        if (sw_prev >= 0 && cur != sw_prev) {
+            int pick = -1;
+            for (int i = 0; i < 3; i++)
+                if ((cur ^ sw_prev) & SW[i].bit)
+                    if (pick < 0 || ((cur & SW[i].bit) && !(cur & SW[pick].bit)))
+                        pick = i;
+            for (int i = 0; i < 3; i++)
+                if ((cur ^ sw_prev) & SW[i].bit)
+                    fr0g_log(ms, SW[i].name, (cur & SW[i].bit) ? "ON" : "OFF");
+            const bool on = cur & SW[pick].bit;
+            pop(ms, on ? F3_POP_ON : F3_POP_OFF, SW[pick].name, on ? "ON" : "OFF", "");
         }
-        air_prev = air;
+        sw_prev = cur;
     }
 
     // ---- trick detector: travel of the gravity direction in the body frame
