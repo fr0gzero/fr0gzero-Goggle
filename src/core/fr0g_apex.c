@@ -99,7 +99,8 @@ typedef struct {
     int hdv_x[2];
     f3cv_t tr2;
     bool rc_was;
-    lv_obj_t *cfg, *fg_l[4];   // 4.7: the flight graph in the session report
+    lv_obj_t *cfg, *fg_l[16];
+    int fg_n, fg_x[16], fg_vw, fg_shift;   // 4.7: the flight graph in the session report
     f3cv_t fg;
     uint32_t rc_ms0;
     float fg_p;
@@ -134,8 +135,10 @@ typedef struct {
 static ax_t A[2];
 static bool a_made[2];
 #define FG_W 720
-#define FG_H 64
-static lv_color_t b_fg[2][1080 * 96];
+#define FG_LH 48    // one lane
+#define FG_LS 78    // lane pitch (lane + its legend row)
+#define FG_H (2 * FG_LS + FG_LH)
+static lv_color_t b_fg[2][1080 * 312];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 G, 3 scale tick, |0x80 segment gap), coverage, position 0..255
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
@@ -946,19 +949,42 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         ot_make(&u->rc_v[i], R, F(fr0g_tbi_39, fr0g_tbi_51), AX_INK, cx, cy + S(16), S(2));
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
-    {   // 4.7 flight graph, legend as solid swatches + white words
-        const int gy = S(456);
+    {   // 4.9 flight graph: three lanes, each with a legend row under it (solid swatches + white words)
+        const int gy = S(436);
         u->cfg = lv_canvas_create(R);
         u->fg.b = b_fg[fhd], u->fg.w = S(FG_W), u->fg.h = S(FG_H);
         lv_canvas_set_buffer(u->cfg, b_fg[fhd], u->fg.w, u->fg.h, LV_IMG_CF_TRUE_COLOR_ALPHA);
         lv_obj_set_pos(u->cfg, rx, gy);
         lv_obj_add_flag(u->cfg, LV_OBJ_FLAG_HIDDEN);
-        u->fg_l[0] = fill(R, rx, gy + S(FG_H) + S(9), S(10), S(4), AX_CYA);
-        u->fg_l[1] = txt(R, t13, AX_INK, rx + S(15), gy + S(FG_H) + S(3), "THROTTLE");
-        u->fg_l[2] = fill(R, rx + S(110), gy + S(FG_H) + S(9), S(10), S(4), AX_INK);
-        u->fg_l[3] = txt(R, t13, AX_INK, rx + S(125), gy + S(FG_H) + S(3), "CELL 3.3 - 4.3V");
-        for (int i = 0; i < 4; i++)
+        static const char *LW[3][2] = {{"THROTTLE", "CELL 3.3-4.3V"}, {"VIDEO", "RADIO LQ"}, {"G-FORCE", ""}};
+        const lv_color_t LC[3][2] = {{AX_CYA, AX_INK}, {AX_GRN, AX_INK}, {AX_PUR, AX_INK}};
+        int n = 0;
+        for (int k = 0; k < 3; k++) {
+            const int ly = gy + k * S(FG_LS) + S(FG_LH) + S(5);
+            int x = rx;
+            for (int j = 0; j < 2; j++) {
+                if (!LW[k][j][0])
+                    continue;
+                u->fg_l[n++] = fill(R, x, ly + S(6), S(10), S(4), LC[k][j]);
+                u->fg_l[n++] = txt(R, t13, AX_INK, x + S(15), ly, LW[k][j]);
+                x += S(15) + tw(t13, LW[k][j]) + S(18);
+            }
+            if (k == 1) {
+                u->fg_l[n++] = fill(R, x, ly + S(6), S(10), S(4), AX_RED);
+                u->fg_l[n++] = txt(R, t13, AX_INK, x + S(15), ly, "DROPOUT");
+            }
+            if (k == 2) {
+                u->fg_l[n++] = txt(R, t13, AX_INK, x, ly, "");   // 12: the peak
+                u->fg_l[n++] = rlab(R, t13, AX_INK, rx + S(FG_W), ly, S(120));   // 13: flight time
+            }
+        }
+        u->fg_n = n;
+        for (int i = 0; i < n; i++) {
+            lv_obj_update_layout(u->fg_l[i]);   // (x reads 0 before a layout pass)
+            u->fg_x[i] = lv_obj_get_x(u->fg_l[i]);
             lv_obj_add_flag(u->fg_l[i], LV_OBJ_FLAG_HIDDEN);
+        }
+        u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -1001,21 +1027,31 @@ static float sweep(int32_t el) {
 // FG_N samples (the recorder halves its resolution whenever it fills). Hard-edged pixels only (fully opaque
 // or fully clear) so nothing soft gets blended over the video.
 #define FG_N 120
-static float fg_thr[FG_N], fg_cell[FG_N];
-static int fg_n, fg_step = 250;
+static float fg_thr[FG_N], fg_cell[FG_N], fg_lq[FG_N], fg_vq[FG_N], fg_g[FG_N];
+static int fg_n, fg_step = 250, fg_t10;
 static uint32_t fg_last;
-static void fg_record(uint32_t ms, bool armed, bool arm_edge, float thr, float cell) {
+static float fg_pk;
+static void fg_record(uint32_t ms, bool armed, bool arm_edge) {
     if (arm_edge)
-        fg_n = 0, fg_step = 250, fg_last = ms - 1000;
+        fg_n = 0, fg_step = 250, fg_last = ms - 1000, fg_pk = 1;
+    if (armed)
+        fg_t10 = D.tenths;
     if (!armed || ms - fg_last < (uint32_t)fg_step)
         return;
     fg_last = ms;
-    if (fg_n == FG_N) {   // full: halve the resolution, double the step
-        for (int i = 0; i < FG_N / 2; i++)
-            fg_thr[i] = fmaxf(fg_thr[2 * i], fg_thr[2 * i + 1]), fg_cell[i] = fminf(fg_cell[2 * i], fg_cell[2 * i + 1]);
+    if (fg_n == FG_N) {   // full: halve the resolution (keeping the extremes), double the step
+        for (int i = 0; i < FG_N / 2; i++) {
+            const int a = 2 * i, b = a + 1;
+            fg_thr[i] = fmaxf(fg_thr[a], fg_thr[b]), fg_cell[i] = fminf(fg_cell[a], fg_cell[b]);
+            fg_lq[i] = fminf(fg_lq[a], fg_lq[b]), fg_vq[i] = fminf(fg_vq[a], fg_vq[b]);
+            fg_g[i] = fabsf(fg_g[a] - 1) > fabsf(fg_g[b] - 1) ? fg_g[a] : fg_g[b];
+        }
         fg_n = FG_N / 2, fg_step *= 2;
     }
-    fg_thr[fg_n] = thr, fg_cell[fg_n] = cell, fg_n++;
+    const float g = D.g10 / 10.0f;
+    fg_thr[fg_n] = (float)D.thr, fg_cell[fg_n] = D.cv / 100.0f, fg_lq[fg_n] = (float)D.lq;
+    fg_vq[fg_n] = (float)FG.vlq, fg_g[fg_n] = g, fg_n++;
+    fg_pk = fmaxf(fg_pk, g);
 }
 static inline void fg_px(f3cv_t *c, int x, int y, lv_color_t col) {
     if (x < 0 || y < 0 || x >= c->w || y >= c->h)
@@ -1023,52 +1059,94 @@ static inline void fg_px(f3cv_t *c, int x, int y, lv_color_t col) {
     col.ch.alpha = 0xFF;
     c->b[y * c->w + x] = col;
 }
-static void fg_draw(ax_t *u, float p) {
+static void fg_rect(f3cv_t *c, int x0, int y0, int x1, int y1, lv_color_t col) {
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            fg_px(c, x, y, col);
+}
+// a 2-px line with a dark keyline through py[0..m), hard edged
+static void fg_line(f3cv_t *c, const int *py, int m, float cw, float s, lv_color_t col) {
+    for (int pass = 0; pass < 2; pass++) {
+        const int th = pass ? (int)fmaxf(2, 2 * s) : (int)fmaxf(4, 4 * s);
+        const lv_color_t cc = pass ? col : AX_BG;
+        for (int i = 0; i + 1 < m; i++) {
+            const int xa = (int)((i + 0.5f) * cw), xb = (int)((i + 1.5f) * cw);
+            for (int x = xa; x <= xb; x++) {
+                const float t = xb > xa ? (float)(x - xa) / (xb - xa) : 0;
+                const int yc = (int)lrintf(py[i] + (py[i + 1] - py[i]) * t), ylo = yc - th / 2;
+                fg_rect(c, x - (pass ? 0 : 1), ylo, x + 1, ylo + th, cc);
+            }
+        }
+        if (m >= 1) {   // the pen
+            const int x = (int)((m - 0.5f) * cw), r = pass ? (int)(2 * s) : (int)(3 * s);
+            fg_rect(c, x - r, py[m - 1] - r, x + r + 1, py[m - 1] + r + 1, cc);
+        }
+    }
+}
+// three lanes, each revealed left to right a moment after the one above (p[k] 0..1):
+//   POWER  throttle columns (cyan), cell voltage line (white, 3.3..4.3 V)
+//   LINK   video signal columns (green, 0..8; HDZero only), radio LQ line (white), red ticks under dropouts
+//   G      columns up/down from a 1 G line (violet), the peak marked
+static void fg_draw(ax_t *u, const float *p) {
     f3cv_t *c = &u->fg;
     const float s = u->s;
     lv_color_t clr = AX_BG;
     clr.ch.alpha = 0;
     for (int i = 0; i < c->w * c->h; i++)
         c->b[i] = clr;
-    const int n = fg_n, W = c->w, H = c->h, top = (int)(4 * s), bot = H - (int)(3 * s);
-    for (int x = 0; x < W; x += (int)(4 * s))   // floor
-        fg_px(c, x, H - 1, AX_DIM);
-    if (n >= 2) {
-        const int m = (int)(p * n + 0.5f);
-        const float cw = (float)W / n;
-        const int bw = cw >= 3 * s ? (int)(cw - 1 * s) : (int)fmaxf(1, cw);
-        // throttle columns
+    const int n = fg_n, W = c->w, LH = (int)(FG_LH * s), LS = (int)(FG_LS * s), pad = (int)(3 * s);
+    if (n < 2)
+        return;
+    const float cw = (float)W / n;
+    const int bw = cw >= 3 * s ? (int)(cw - 1 * s) : (int)fmaxf(1, cw);
+    int py[FG_N];
+    for (int k = 0; k < 3; k++) {
+        const int y0 = k * LS, top = y0 + pad, bot = y0 + LH - pad;
+        for (int x = 0; x < W; x += (int)(4 * s))   // floor
+            fg_px(c, x, y0 + LH - 1, AX_DIM);
+        const int m = (int)(clampf(p[k]) * n + 0.5f);
         for (int i = 0; i < m; i++) {
-            const int x0 = (int)(i * cw), hgt = (int)lrintf(clampf(fg_thr[i] / 100.0f) * (bot - top));
-            const lv_color_t col = lv_color_mix(AX_CYA, lv_color_mix(AX_CYA, AX_BG, 120), (uint8_t)(255 * clampf(fg_thr[i] / 70.0f)));
-            for (int y = bot - hgt; y < bot; y++)
-                for (int x = x0; x < x0 + bw; x++)
-                    fg_px(c, x, y, y == bot - hgt ? AX_INK : col);
-        }
-        // cell voltage: a 2-px white line with a dark keyline, 3.3 V at the floor, 4.3 V at the top
-        int py[FG_N];
-        for (int i = 0; i < m; i++)
-            py[i] = bot - (int)lrintf(clampf((fg_cell[i] - 3.3f) / 1.0f) * (bot - top));
-        for (int pass = 0; pass < 2; pass++) {
-            const int th = pass ? (int)fmaxf(2, 2 * s) : (int)fmaxf(4, 4 * s);
-            const lv_color_t col = pass ? AX_INK : AX_BG;
-            for (int i = 0; i + 1 < m; i++) {
-                const int xa = (int)((i + 0.5f) * cw), xb = (int)((i + 1.5f) * cw);
-                for (int x = xa; x <= xb; x++) {
-                    const float t = xb > xa ? (float)(x - xa) / (xb - xa) : 0;
-                    const int yc = (int)lrintf(py[i] + (py[i + 1] - py[i]) * t);
-                    const int ylo = yc - th / 2, yhi = ylo + th;
-                    for (int y = ylo; y < yhi; y++)
-                        for (int dx = -(th / 2 - (pass ? 0 : 1)); dx <= 0; dx++)
-                            fg_px(c, x + dx, y, col);
+            const int x0 = (int)(i * cw);
+            if (k == 0) {
+                const int h = (int)lrintf(clampf(fg_thr[i] / 100.0f) * (bot - top));
+                const lv_color_t col = lv_color_mix(AX_CYA, lv_color_mix(AX_CYA, AX_BG, 120), (uint8_t)(255 * clampf(fg_thr[i] / 70.0f)));
+                fg_rect(c, x0, bot - h, x0 + bw, bot, col);
+                fg_rect(c, x0, bot - h, x0 + bw, bot - h + (int)fmaxf(1, s), AX_INK);
+                py[i] = bot - (int)lrintf(clampf((fg_cell[i] - 3.3f) / 1.0f) * (bot - top));
+            } else if (k == 1) {
+                if (fg_vq[i] >= 0) {
+                    const float v = fg_vq[i] / 8.0f;
+                    const int h = (int)lrintf(clampf(v) * (bot - top));
+                    const lv_color_t col = v >= 0.85f ? AX_GRN : v >= 0.6f ? AX_YEL : AX_RED;
+                    fg_rect(c, x0, bot - h, x0 + bw, bot, lv_color_mix(col, AX_BG, 200));
+                    fg_rect(c, x0, bot - h, x0 + bw, bot - h + (int)fmaxf(1, s), col);
+                }
+                py[i] = bot - (int)lrintf(clampf(fg_lq[i] / 100.0f) * (bot - top));
+                if (fg_lq[i] < 70 || (fg_vq[i] >= 0 && fg_vq[i] < 4))   // a dropout: red tick under the floor
+                    fg_rect(c, x0, y0 + LH + (int)(1 * s), x0 + (int)fmaxf(bw, 2 * s), y0 + LH + (int)(4 * s), AX_RED);
+            } else {
+                float span = 0.6f;
+                for (int j = 0; j < n; j++)
+                    span = fmaxf(span, fabsf(fg_g[j] - 1) * 1.1f);
+                const int yb = (top + bot) / 2;
+                const int yv = yb - (int)lrintf(clampf((fg_g[i] - 1) / span * 0.5f + 0.5f) * (bot - top)) + (bot - top) / 2;
+                const lv_color_t col = lv_color_mix(AX_PUR, lv_color_mix(AX_PUR, AX_BG, 110), (uint8_t)(255 * clampf(fabsf(fg_g[i] - 1) / span)));
+                fg_rect(c, x0, yv < yb ? yv : yb, x0 + bw, (yv < yb ? yb : yv) + 1, col);
+                fg_rect(c, x0, yv, x0 + bw, yv + (int)fmaxf(1, s), AX_INK);
+                if (fg_g[i] >= fg_pk - 0.001f && fg_pk > 1.2f) {   // the peak
+                    const int r = (int)(3 * s), xc = x0 + bw / 2;
+                    fg_rect(c, xc - r, yv - 2 * r - (int)(2 * s), xc + r + 1, yv - (int)(2 * s), AX_INK);
                 }
             }
-            if (m >= 1) {   // the pen
-                const int x = (int)((m - 0.5f) * cw), r = pass ? (int)(2 * s) : (int)(3 * s);
-                for (int y = py[m - 1] - r; y <= py[m - 1] + r; y++)
-                    for (int xx = x - r; xx <= x + r; xx++)
-                        fg_px(c, xx, y, col);
-            }
+        }
+        if (k == 1) {   // the 1 G line lives in lane 2; here the LQ line
+            fg_line(c, py, m, cw, s, AX_INK);
+        } else if (k == 0)
+            fg_line(c, py, m, cw, s, AX_INK);
+        else {
+            const int yb = (top + bot) / 2;
+            for (int x = 0; x < W; x += (int)(3 * s))
+                fg_px(c, x, yb, AX_INK);
         }
     }
     lv_obj_invalidate(u->cfg);
@@ -1126,7 +1204,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     static uint32_t arm_ms = 0;
     if (armed && !was_armed)
         arm_ms = ms ? ms : 1;
-    fg_record(ms, armed, armed && !was_armed, (float)D.thr, D.cv / 100.0f);
+    fg_record(ms, armed, armed && !was_armed);
     was_armed = armed;
     const uint32_t since_arm = arm_ms ? ms - arm_ms : 99999;
     // a new peak G this flight: its readout lights up white for a moment
@@ -1741,14 +1819,38 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             }
         }
         set_hidden(u->cfg, !rc || fg_n < 2);
-        for (int i = 0; i < 4; i++)
-            set_hidden(u->fg_l[i], !rc || fg_n < 2 || ms - u->rc_ms0 < 1900);
+        {
+            const bool an_v = fg_n >= 1 && fg_vq[0] < 0;   // analog: no video signal lane data
+            for (int i = 0; i < u->fg_n; i++) {
+                const int lane = i < 4 ? 0 : i < 10 ? 1 : 2;
+                const bool vid = i == 4 || i == 5;
+                set_hidden(u->fg_l[i], !rc || fg_n < 2 || ms - u->rc_ms0 < 1900u + lane * 250u || (vid && an_v));
+            }
+            const int sh = an_v ? u->fg_vw : 0;
+            if (sh != u->fg_shift) {
+                for (int i = 6; i < 10; i++)
+                    lv_obj_set_x(u->fg_l[i], u->fg_x[i] - sh);
+                u->fg_shift = sh;
+            }
+            if (rc) {
+                char t[24];
+                snprintf(t, sizeof(t), fg_pk > 1.2f ? "PEAK %.1fG" : "", fg_pk);
+                set_txt(u->fg_l[12], t);
+                snprintf(t, sizeof(t), "0:00 - %d:%02d", fg_t10 / 600, (fg_t10 / 10) % 60);
+                set_txt(u->fg_l[13], t);
+            }
+        }
         if (rc_start)
             u->rc_ms0 = ms, u->fg_p = -1;
-        if (rc && fg_n >= 2) {   // drawn in left to right after the numbers have typed out
-            const float p = clampf((ms - u->rc_ms0 - 1900) / 1400.0f), pe = 1 - (1 - p) * (1 - p);
-            if (pe != u->fg_p)
-                u->fg_p = pe, fg_draw(u, pe);
+        if (rc && fg_n >= 2) {   // each lane draws in left to right, a beat after the one above
+            float pp[3];
+            for (int k = 0; k < 3; k++) {
+                const float q = clampf((ms - u->rc_ms0 - 1900 - k * 250.0f) / 1400.0f);
+                pp[k] = 1 - (1 - q) * (1 - q);
+            }
+            const float sig = pp[0] + pp[1] * 2 + pp[2] * 4;
+            if (sig != u->fg_p)
+                u->fg_p = sig, fg_draw(u, pp);
         }
         if (rc_start) {   // the report builds up line by line
             ot_delay(&u->rc_h, 0), ot_delay(&u->rc_t, 250);
