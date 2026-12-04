@@ -37,7 +37,7 @@ static const craft_t CRAFTS[] = {
     {"4-1", "STM32G473", "BETAFPVG473_V2", 170, 128, 1},
     {"4-2", "STM32F411", "CRAZYBEEF4SX1280", 100, 128, 1},
     {"5-1", "STM32G473", "CRAZYBEE473", 170, 128, 2},
-    {"6-1", "STM32H743", "TBS_LUCID_FC", 480, 1024, 0},
+    {"6-1", "AT32F435", "TBS_LUCID_FC", 288, 384, 0},
     {"7", "STM32F722", "IFLIGHT_BLITZ_F722", 216, 256, 6},
 };
 static const craft_t *craft_of(const char *cn) {
