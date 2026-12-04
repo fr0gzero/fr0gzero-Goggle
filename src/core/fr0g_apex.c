@@ -654,7 +654,11 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     lv_obj_set_pos(u->root, -lv_obj_get_style_pad_left(parent, LV_PART_MAIN), -lv_obj_get_style_pad_top(parent, LV_PART_MAIN));
     lv_obj_t *R = u->root;
     lv_obj_t *L = fill(R, 0, 0, u->BAR, u->SH, AX_BG), *Rb = fill(R, xR, 0, u->BAR, u->SH, AX_BG);
-    fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), fill(R, xR, 0, 1, u->SH, AX_LINE);
+    // 4.5: the decoded picture stops a few pixels short of the right bar (a black sliver between video and
+    // column): the right bar reaches over it, its edge line moving with it
+    const int gapR = S(3);
+    fill(R, xR - gapR, 0, gapR, u->SH, AX_BG);
+    fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
     gauge_map(fhd, s);   // the gauge sits under the left bar's text
     u->cg = canvas(L, &u->g, b_g[fhd], S(GX), S(GY), S(GW), S(GH));
     lv_obj_t *Lc = box(L), *Rc = box(Rb);
