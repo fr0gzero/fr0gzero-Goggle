@@ -95,10 +95,14 @@ typedef struct {
     f3cv_t g, hg, hcell, hdraw, hhd, hrc, rot;
     alert_t al;
     gimbal_t gm[2], gs[2];
-    lv_obj_t *gr_v[2][2], *slotL[2], *slotR[2], *ctr2;   // slot[0] HDZero, slot[1] analog
+    lv_obj_t *gr_v[2][2], *gs_v[2][2], *slotL[2], *slotR[2], *ctr2;   // slot[0] HDZero, slot[1] analog
     int hdv_x[2];
     f3cv_t tr2;
     bool rc_was;
+    lv_obj_t *cfg, *fg_l[4];   // 4.7: the flight graph in the session report
+    f3cv_t fg;
+    uint32_t rc_ms0;
+    float fg_p;
     float g_sig, rot_sig;
     lv_obj_t *rc_bar;
     uint8_t pop_seen;
@@ -129,9 +133,12 @@ typedef struct {
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
+#define FG_W 720
+#define FG_H 64
+static lv_color_t b_fg[2][1080 * 96];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 G, 3 scale tick, |0x80 segment gap), coverage, position 0..255
-static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][96 * 96], b_gs_bg[2][2][96 * 96], b_tr2[2][204 * 204];
+static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
 static lv_color_t b_hz[2][4][240 * 18], b_col[2][4][8 * 1080];
 static lv_color_t b_hg[2][204 * 96], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 static lv_color_t b_rot[2][204 * 120], b_rot_bg[2][204 * 120];
@@ -149,7 +156,7 @@ typedef struct {
     float x, y;
     int dir;   // +1 clockwise on screen
 } rgeo_t;
-static const rgeo_t RG[4] = {{15, 15, -1}, {121, 15, 1}, {15, 62, 1}, {121, 62, -1}};
+static const rgeo_t RG[4] = {{44, 20, -1}, {92, 20, 1}, {44, 58, 1}, {92, 58, -1}};   // 4.7 Bloom: discs inboard, numbers outboard
 static const int MORD[4] = {3, 1, 2, 0};
 static float rot_ang[4], rot_om[4], rot_f[4], rot_blip[4];
 static bool rot_lag[4];
@@ -498,7 +505,7 @@ static void draw_gauge(ax_t *u, int fi) {
 
 // ---- motors
 // an arc of a ring from fraction f0 to f1 of a turn, starting at 12 o'clock and running the rotor's way
-static void arc(f3cv_t *c, float cx, float cy, float r, float w, float f0, float f1, int dir, lv_color_t col, lv_color_t hot, float hot_from, float a) {
+__attribute__((unused)) static void arc(f3cv_t *c, float cx, float cy, float r, float w, float f0, float f1, int dir, lv_color_t col, lv_color_t hot, float hot_from, float a) {
     if (f1 <= f0)
         return;
     const int x0 = (int)floorf(cx - r - w), x1 = (int)ceilf(cx + r + w), y0 = (int)floorf(cy - r - w), y1 = (int)ceilf(cy + r + w);
@@ -545,50 +552,73 @@ static void prop(f3cv_t *c, float cx, float cy, float R, float hub, float ang, f
                 aa_px(c, xx, yy, col, a * (cov > 1 ? 1 : cov));
         }
 }
-static void rotor_bg(ax_t *u, int fi) {   // frame, arms, body, prop discs, ring tracks with the redline: drawn once
+// 4.7 BLOOM: each prop a disc that blurs as it spins up and blooms with load (cyan easy, violet hard, yellow
+// lagging, amber in crash mode); a dot between them drifts toward whichever side is pushing hardest
+#define BL_R 17.0f
+static void rotor_bg(ax_t *u, int fi) {   // frame and the dark disc wells: drawn once
     f3cv_t b = {b_rot_bg[fi], u->rot.w, u->rot.h};
-    const float s = u->s, bx = 68 * s, by_ = 38.5f * s;
+    const float s = u->s, bx = 68 * s, by_ = 39 * s;
     f3_clear(&b, AX_BG);
-    for (int k = 0; k < 4; k++)
-        aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 2.2f * s, AX_LINE, 1);
-    // body (the stack) with the nose chevron
-    for (int yy = (int)(by_ - 7 * s); yy <= (int)(by_ + 7 * s); yy++)
-        for (int xx = (int)(bx - 12 * s); xx <= (int)(bx + 12 * s); xx++) {
-            const float qx = fmaxf(fabsf(xx + 0.5f - bx) - 8 * s, 0), qy = fmaxf(fabsf(yy + 0.5f - by_) - 3 * s, 0);
-            const float cov = 3 * s + 0.5f - hypotf(qx, qy);
+    for (int k = 0; k < 4; k++) {
+        aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 5.5f * s, AX_PLATE, 1);
+        aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 0.8f * s, AX_LINE, 1);
+    }
+    for (int yy = (int)(by_ - 8 * s); yy <= (int)(by_ + 8 * s); yy++)   // the stack
+        for (int xx = (int)(bx - 9 * s); xx <= (int)(bx + 9 * s); xx++) {
+            const float qx = fmaxf(fabsf(xx + 0.5f - bx) - 5 * s, 0), qy = fmaxf(fabsf(yy + 0.5f - by_) - 4 * s, 0);
+            const float cov = 3.5f * s + 0.5f - hypotf(qx, qy);
             if (cov > 0)
-                aa_px(&b, xx, yy, AX_TRK, cov > 1 ? 1 : cov);
+                aa_px(&b, xx, yy, AX_PLATE, cov > 1 ? 1 : cov);
         }
-    aa_line(&b, bx - 3.2f * s, by_ - 1.2f * s, bx, by_ - 3.6f * s, 1.3f * s, AX_DIM, 1);
-    aa_line(&b, bx, by_ - 3.6f * s, bx + 3.2f * s, by_ - 1.2f * s, 1.3f * s, AX_DIM, 1);
     for (int k = 0; k < 4; k++) {
         const float x = RG[k].x * s, y = RG[k].y * s;
-        aa_disc(&b, x, y, 13.2f * s, AX_BG, 1);
-        aa_disc(&b, x, y, 12.2f * s, AX_PLATE, 1);
-        aa_ring(&b, x, y, 13.6f * s, 2.4f * s, AX_TRK, 1);
-        arc(&b, x, y, 13.6f * s, 2.4f * s, 0.9f, 1.0f, RG[k].dir, lv_color_mix(AX_RED, AX_TRK, 80), lv_color_mix(AX_RED, AX_TRK, 80), 2, 1);
+        aa_disc(&b, x, y, (BL_R + 1.5f) * s, AX_BG, 1);
+        aa_disc(&b, x, y, (BL_R - 0.5f) * s, lv_color_mix(AX_PLATE, AX_BG, 140), 1);
+        aa_ring(&b, x, y, BL_R * s, 0.9f * s, AX_LINE, 1);
     }
 }
+static float bl_cx, bl_cy, bl_tx[8], bl_ty[8];
 static void draw_rotors(ax_t *u, bool armed, bool crash) {
     f3cv_t *c = &u->rot;
-    const float s = u->s;
+    const float s = u->s, bx = 68 * s, by_ = 39 * s;
     memcpy(c->b, b_rot_bg[u->SW > 1500], sizeof(lv_color_t) * c->w * c->h);
     for (int k = 0; k < 4; k++) {
         const float x = RG[k].x * s, y = RG[k].y * s, om = rot_om[k];
         const float f = fmaxf(rot_f[k], rot_blip[k]);
-        const lv_color_t rc = rot_lag[k] ? AX_YEL : lv_color_mix(AX_GRN, AX_TRK, 225);
-        if (f > 0.004f)
-            arc(c, x, y, 13.6f * s, 2.4f * s, 0, f, RG[k].dir, rc, rot_lag[k] ? AX_YEL : AX_RED, 0.9f, 1);
-        // spin share 0..1 for colour and blur: idle is about 0.15, flat out 1
+        const float lit = clampf(om / 3.0f);
+        const lv_color_t col = crash ? AX_ORG : rot_lag[k] ? AX_YEL : lv_color_mix(AX_PUR, AX_CYA, (uint8_t)(255 * clampf(f)));
+        if (om > 0.05f || rot_blip[k] > 0) {
+            aa_disc(c, x, y, (BL_R - 0.5f) * s, col, 0.10f + 0.30f * f);           // the bloom inside the disc
+            aa_ring(c, x, y, (BL_R + 1.2f) * s, (1.6f + 2.4f * f) * s, col, 0.18f + 0.30f * f);   // halo
+            aa_ring(c, x, y, BL_R * s, 1.0f * s, lv_color_mix(AX_INK, col, (uint8_t)(70 + 90 * f)), 0.55f + 0.45f * f);
+        }
         const float fo = clampf((om / 6.2831853f - 0.55f) / 2.6f);
         const float blur = om * 0.033f * (1 + 3 * fo * fo);
-        const float lit = clampf(om / 3.0f);
-        prop(c, x, y, 11.0f * s, 2.4f * s, rot_ang[k], blur, RG[k].dir, crash ? -RG[k].dir : RG[k].dir, lv_color_mix(AX_INK, lv_color_mix(AX_DIM, AX_TRK, 190), (uint8_t)(255 * lit)), 0.92f);
-        aa_disc(c, x, y, 2.3f * s, AX_BG, 1);
-        aa_ring(c, x, y, 2.3f * s, 1.0f * s, armed ? AX_DIM : AX_LINE, 1);
-        if (om > 0.01f)
-            aa_disc(c, x, y, 0.9f * s, AX_INK, lit);
+        prop(c, x, y, (BL_R - 2.5f) * s, 2.4f * s, rot_ang[k], blur, RG[k].dir, crash ? -RG[k].dir : RG[k].dir,
+             lv_color_mix(AX_INK, lv_color_mix(AX_DIM, AX_TRK, 200), (uint8_t)(255 * (0.35f + 0.65f * lit))), 0.92f);
+        aa_disc(c, x, y, 2.4f * s, AX_BG, 1);
+        aa_ring(c, x, y, 2.4f * s, 0.9f * s, armed ? lv_color_mix(col, AX_DIM, 120) : AX_LINE, 1);
     }
+    // thrust centroid: where the push is, relative to the middle, with a short fading trail
+    float tot = 0, cx = 0, cy = 0;
+    for (int k = 0; k < 4; k++)
+        tot += rot_f[k], cx += (RG[k].x * s - bx) * rot_f[k], cy += (RG[k].y * s - by_) * rot_f[k];
+    const bool live = armed && tot > 0.08f;
+    if (live) {
+        cx = bx + 1.6f * cx / tot, cy = by_ + 1.6f * cy / tot;
+        bl_cx += (cx - bl_cx) * 0.45f, bl_cy += (cy - bl_cy) * 0.45f;
+    } else
+        bl_cx = bx, bl_cy = by_;
+    memmove(bl_tx, bl_tx + 1, sizeof(float) * 7), memmove(bl_ty, bl_ty + 1, sizeof(float) * 7);
+    bl_tx[7] = bl_cx, bl_ty[7] = bl_cy;
+    const lv_color_t dc = crash ? AX_ORG : AX_INK;
+    if (live) {
+        for (int i = 0; i < 7; i++)
+            aa_disc(c, bl_tx[i], bl_ty[i], (0.5f + 0.12f * i) * s, dc, 0.08f + 0.06f * i);
+        aa_ring(c, bl_cx, bl_cy, 3.2f * s, 1.0f * s, dc, 1);
+        aa_disc(c, bl_cx, bl_cy, 1.2f * s, dc, 1);
+    } else
+        aa_ring(c, bx, by_, 3.2f * s, 0.9f * s, AX_DIM, 1);
     lv_obj_invalidate(u->crot);
 }
 
@@ -614,6 +644,33 @@ static void spark(f3cv_t *c, const float *v, int n, float lo, float hi, lv_color
     }
     aa_poly(c, xs, ys, n, 1.3f * s, col, 1);
     aa_glow(c, xs[n - 1], ys[n - 1], 4.2f * s, col, 0.55f);   // now
+    aa_disc(c, xs[n - 1], ys[n - 1], 1.5f * s, AX_INK, 1);
+}
+// 4.7: a trace centred on a baseline (1 G), filled toward it from both sides, fading away from the line
+static void spark_mid(f3cv_t *c, const float *v, int n, float base, float lo, float hi, lv_color_t col, float s) {
+    float xs[64], ys[64];
+    const float m = 2.6f * s, H = (float)c->h;
+    const float yb = (H - 1.5f) - clampf((base - lo) / (hi - lo)) * (H - 3.5f);
+    for (int i = 0; i < n && i < 64; i++) {
+        xs[i] = 0.5f + i * (c->w - 1 - m) / (float)(n - 1);
+        ys[i] = (H - 1.5f) - clampf((v[i] - lo) / (hi - lo)) * (H - 3.5f);
+    }
+    int i = 0;
+    for (int x = 0; x < c->w && x <= (int)xs[n - 1]; x++) {
+        while (i < n - 2 && xs[i + 1] < x + 0.5f)
+            i++;
+        const float t = clampf((x + 0.5f - xs[i]) / (xs[i + 1] - xs[i])), y = ys[i] + (ys[i + 1] - ys[i]) * t;
+        const int y0 = (int)fminf(y, yb), y1 = (int)fmaxf(y, yb);
+        const float span = fmaxf(fabsf(yb - y), 0.01f);
+        for (int yy = y0; yy <= y1; yy++) {
+            const float d = fabsf(yy - yb) / span;   // 0 at the baseline, 1 at the line
+            aa_px(c, x, yy, col, 0.04f + 0.30f * d * d);
+        }
+    }
+    for (int x = 0; x < c->w; x += 4)   // the 1 G line
+        aa_px(c, x, (int)yb, AX_DIM, 0.5f);
+    aa_poly(c, xs, ys, n, 1.3f * s, col, 1);
+    aa_glow(c, xs[n - 1], ys[n - 1], 4.2f * s, col, 0.55f);
     aa_disc(c, xs[n - 1], ys[n - 1], 1.5f * s, AX_INK, 1);
 }
 static void dashed(f3cv_t *c, int y, lv_color_t col) {
@@ -701,15 +758,20 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         txt(sl, lb, AX_DIM, S(74), by(lb, yb), GRL[k][1]);
         u->gr_v[k][1] = rlab(sl, t11, AX_INK, iw, by(t11, yb), S(36));
     }
-    // analog: both sticks small in one column, the 4-channel stick trace in the other
+    // analog: both sticks in one column, the 4-channel stick trace in the other. 4.7: stacked, bigger
+    // (76 instead of 64), each with its two axes read out beside it
     {
-        const int sk = S(64), y0 = S(34);   // the pair sits in the middle of the slot
-        txt(u->slotL[1], lb, AX_DIM, 0, y0 - S(16), "STICKS");
-        gimbal_make(&u->gs[0], u->slotL[1], b_gs[fhd][0], b_gs_bg[fhd][0], 0, y0, sk, 0, &GS, s);
-        gimbal_make(&u->gs[1], u->slotL[1], b_gs[fhd][1], b_gs_bg[fhd][1], iw - sk, y0, sk, 1, &GS, s);
-        txt(u->slotL[1], lb, AX_DIM, 0, y0 + sk + S(3), "THR/YAW");
-        lv_obj_t *r = txt(u->slotL[1], lb, AX_DIM, 0, 0, "ROLL/PIT");
-        lv_obj_align(r, LV_ALIGN_TOP_RIGHT, 0, y0 + sk + S(3));
+        const int sk = S(74), yA = S(16), yB = yA + sk + S(6), xl = sk + S(9);
+        txt(u->slotL[1], lb, AX_DIM, 0, 0, "STICKS");
+        for (int k = 0; k < 2; k++) {
+            const int y0 = k ? yB : yA;
+            gimbal_make(&u->gs[k], u->slotL[1], b_gs[fhd][k], b_gs_bg[fhd][k], 0, y0, sk, k, &GS, s);
+            for (int j = 0; j < 2; j++) {
+                const int yb = y0 + S(22) + j * S(30);
+                txt(u->slotL[1], lb, AX_DIM, xl, by(lb, yb - S(12)), GRL[k][j]);
+                u->gs_v[k][j] = rlab(u->slotL[1], t13, AX_INK, iw, by(t13, yb), iw - xl);
+            }
+        }
     }
     // motors: the quad from above
     txt(Lc, lb, AX_DIM, 0, S(488), "MOTORS");
@@ -719,8 +781,8 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     memcpy(u->rot.b, b_rot_bg[fhd], sizeof(lv_color_t) * u->rot.w * u->rot.h);
     for (int k = 0; k < 4; k++) {
         const bool right = k & 1, rear = k >= 2;
-        const int y = rear ? by(t11, S(PV_Y + 74)) : by(t11, S(PV_Y + 11));
-        u->rotv[k] = right ? rlab(Lc, t11, AX_DIM, S(101), y, S(34)) : txt(Lc, t11, AX_DIM, S(35), y, "");
+        const int y = by(t12, S(PV_Y + (rear ? 62 : 24)));   // 4.7: outboard of the discs, level with their hubs
+        u->rotv[k] = right ? txt(Lc, t12, AX_DIM, S(112), y, "") : rlab(Lc, t12, AX_DIM, S(24), y, S(26));
     }
     u->rot_sig = -1;
     txt(Lc, lb, AX_DIM, 0, S(588), "G TRACE");
@@ -884,6 +946,20 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         ot_make(&u->rc_v[i], R, F(fr0g_tbi_39, fr0g_tbi_51), AX_INK, cx, cy + S(16), S(2));
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
+    {   // 4.7 flight graph, legend as solid swatches + white words
+        const int gy = S(456);
+        u->cfg = lv_canvas_create(R);
+        u->fg.b = b_fg[fhd], u->fg.w = S(FG_W), u->fg.h = S(FG_H);
+        lv_canvas_set_buffer(u->cfg, b_fg[fhd], u->fg.w, u->fg.h, LV_IMG_CF_TRUE_COLOR_ALPHA);
+        lv_obj_set_pos(u->cfg, rx, gy);
+        lv_obj_add_flag(u->cfg, LV_OBJ_FLAG_HIDDEN);
+        u->fg_l[0] = fill(R, rx, gy + S(FG_H) + S(9), S(10), S(4), AX_CYA);
+        u->fg_l[1] = txt(R, t13, AX_INK, rx + S(15), gy + S(FG_H) + S(3), "THROTTLE");
+        u->fg_l[2] = fill(R, rx + S(110), gy + S(FG_H) + S(9), S(10), S(4), AX_INK);
+        u->fg_l[3] = txt(R, t13, AX_INK, rx + S(125), gy + S(FG_H) + S(3), "CELL 3.3 - 4.3V");
+        for (int i = 0; i < 4; i++)
+            lv_obj_add_flag(u->fg_l[i], LV_OBJ_FLAG_HIDDEN);
+    }
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
@@ -919,6 +995,83 @@ static float sweep(int32_t el) {
     if (el < 1150)
         return 1 - ease_io((el - 600) / 550.0f);
     return 0;
+}
+
+// ---- 4.7 flight graph: throttle as solid columns, cell voltage as a line, the whole flight squeezed to
+// FG_N samples (the recorder halves its resolution whenever it fills). Hard-edged pixels only (fully opaque
+// or fully clear) so nothing soft gets blended over the video.
+#define FG_N 120
+static float fg_thr[FG_N], fg_cell[FG_N];
+static int fg_n, fg_step = 250;
+static uint32_t fg_last;
+static void fg_record(uint32_t ms, bool armed, bool arm_edge, float thr, float cell) {
+    if (arm_edge)
+        fg_n = 0, fg_step = 250, fg_last = ms - 1000;
+    if (!armed || ms - fg_last < (uint32_t)fg_step)
+        return;
+    fg_last = ms;
+    if (fg_n == FG_N) {   // full: halve the resolution, double the step
+        for (int i = 0; i < FG_N / 2; i++)
+            fg_thr[i] = fmaxf(fg_thr[2 * i], fg_thr[2 * i + 1]), fg_cell[i] = fminf(fg_cell[2 * i], fg_cell[2 * i + 1]);
+        fg_n = FG_N / 2, fg_step *= 2;
+    }
+    fg_thr[fg_n] = thr, fg_cell[fg_n] = cell, fg_n++;
+}
+static inline void fg_px(f3cv_t *c, int x, int y, lv_color_t col) {
+    if (x < 0 || y < 0 || x >= c->w || y >= c->h)
+        return;
+    col.ch.alpha = 0xFF;
+    c->b[y * c->w + x] = col;
+}
+static void fg_draw(ax_t *u, float p) {
+    f3cv_t *c = &u->fg;
+    const float s = u->s;
+    lv_color_t clr = AX_BG;
+    clr.ch.alpha = 0;
+    for (int i = 0; i < c->w * c->h; i++)
+        c->b[i] = clr;
+    const int n = fg_n, W = c->w, H = c->h, top = (int)(4 * s), bot = H - (int)(3 * s);
+    for (int x = 0; x < W; x += (int)(4 * s))   // floor
+        fg_px(c, x, H - 1, AX_DIM);
+    if (n >= 2) {
+        const int m = (int)(p * n + 0.5f);
+        const float cw = (float)W / n;
+        const int bw = cw >= 3 * s ? (int)(cw - 1 * s) : (int)fmaxf(1, cw);
+        // throttle columns
+        for (int i = 0; i < m; i++) {
+            const int x0 = (int)(i * cw), hgt = (int)lrintf(clampf(fg_thr[i] / 100.0f) * (bot - top));
+            const lv_color_t col = lv_color_mix(AX_CYA, lv_color_mix(AX_CYA, AX_BG, 120), (uint8_t)(255 * clampf(fg_thr[i] / 70.0f)));
+            for (int y = bot - hgt; y < bot; y++)
+                for (int x = x0; x < x0 + bw; x++)
+                    fg_px(c, x, y, y == bot - hgt ? AX_INK : col);
+        }
+        // cell voltage: a 2-px white line with a dark keyline, 3.3 V at the floor, 4.3 V at the top
+        int py[FG_N];
+        for (int i = 0; i < m; i++)
+            py[i] = bot - (int)lrintf(clampf((fg_cell[i] - 3.3f) / 1.0f) * (bot - top));
+        for (int pass = 0; pass < 2; pass++) {
+            const int th = pass ? (int)fmaxf(2, 2 * s) : (int)fmaxf(4, 4 * s);
+            const lv_color_t col = pass ? AX_INK : AX_BG;
+            for (int i = 0; i + 1 < m; i++) {
+                const int xa = (int)((i + 0.5f) * cw), xb = (int)((i + 1.5f) * cw);
+                for (int x = xa; x <= xb; x++) {
+                    const float t = xb > xa ? (float)(x - xa) / (xb - xa) : 0;
+                    const int yc = (int)lrintf(py[i] + (py[i + 1] - py[i]) * t);
+                    const int ylo = yc - th / 2, yhi = ylo + th;
+                    for (int y = ylo; y < yhi; y++)
+                        for (int dx = -(th / 2 - (pass ? 0 : 1)); dx <= 0; dx++)
+                            fg_px(c, x + dx, y, col);
+                }
+            }
+            if (m >= 1) {   // the pen
+                const int x = (int)((m - 0.5f) * cw), r = pass ? (int)(2 * s) : (int)(3 * s);
+                for (int y = py[m - 1] - r; y <= py[m - 1] + r; y++)
+                    for (int xx = x - r; xx <= x + r; xx++)
+                        fg_px(c, xx, y, col);
+            }
+        }
+    }
+    lv_obj_invalidate(u->cfg);
 }
 
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
@@ -969,6 +1122,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     static uint32_t arm_ms = 0;
     if (armed && !was_armed)
         arm_ms = ms ? ms : 1;
+    fg_record(ms, armed, armed && !was_armed, (float)D.thr, D.cv / 100.0f);
     was_armed = armed;
     const uint32_t since_arm = arm_ms ? ms - arm_ms : 99999;
     // a new peak G this flight: its readout lights up white for a moment
@@ -1422,16 +1576,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         {
             char t[12];
             snprintf(t, sizeof(t), "%d", (int)lrintf((fr0g_gimbal_y(0) + 1) * 50));
-            set_txt(u->gr_v[0][0], t);
+            set_txt(u->gr_v[0][0], t), set_txt(u->gs_v[0][0], t);
             const float sv[3] = {fr0g_gimbal_x(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)};
-            lv_obj_t *const so[3] = {u->gr_v[0][1], u->gr_v[1][0], u->gr_v[1][1]};
+            lv_obj_t *const so[3] = {u->gr_v[0][1], u->gr_v[1][0], u->gr_v[1][1]}, *const so2[3] = {u->gs_v[0][1], u->gs_v[1][0], u->gs_v[1][1]};
             for (int i = 0; i < 3; i++) {
                 const int v = (int)lrintf(sv[i] * 100);
                 if (v >= -1 && v <= 1)
                     snprintf(t, sizeof(t), "0");
                 else
                     snprintf(t, sizeof(t), "%+d", v);
-                set_txt(so[i], t);
+                set_txt(so[i], t), set_txt(so2[i], t);
             }
         }
         {
@@ -1447,8 +1601,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         if (redraw && hist_due) {
             f3_clear(&u->hg, AX_BG);
-            dashed(&u->hg, (int)((u->hg.h - 1.5f) - (u->hg.h - 3.5f) * 1.0f / 4), AX_LINE);
-            spark(&u->hg, h_g, HN, 0, 4, AX_PUR, true, s);
+            // 4.7: centred on 1 G and scaled to what the flight is doing (hovering wiggles, punches fill it)
+            static float g_span = 0.6f;
+            float dev = 0.25f;
+            for (int i = 0; i < HN; i++)
+                dev = fmaxf(dev, fabsf(h_g[i] - 1));
+            dev *= 1.15f;
+            g_span += (dev - g_span) * (dev > g_span ? 0.5f : 0.08f);   // grows at once, relaxes slowly
+            spark_mid(&u->hg, h_g, HN, 1, 1 - g_span, 1 + g_span, AX_PUR, s);
             for (int i = 0; i < HN; i++)   // what happened when: each trick / toggle is a pin on the trace
                 if (h_ev[i]) {
                     const float x = 0.5f + i * (u->hg.w - 1 - 2.6f * s) / (float)(HN - 1);
@@ -1577,6 +1737,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 ot_set(&u->rc_v[i], F3.rc_v[j]);
                 ot_col(&u->rc_v[i], AX_INK);
             }
+        }
+        set_hidden(u->cfg, !rc || fg_n < 2);
+        for (int i = 0; i < 4; i++)
+            set_hidden(u->fg_l[i], !rc || fg_n < 2 || ms - u->rc_ms0 < 1900);
+        if (rc_start)
+            u->rc_ms0 = ms, u->fg_p = -1;
+        if (rc && fg_n >= 2) {   // drawn in left to right after the numbers have typed out
+            const float p = clampf((ms - u->rc_ms0 - 1900) / 1400.0f), pe = 1 - (1 - p) * (1 - p);
+            if (pe != u->fg_p)
+                u->fg_p = pe, fg_draw(u, pe);
         }
         if (rc_start) {   // the report builds up line by line
             ot_delay(&u->rc_h, 0), ot_delay(&u->rc_t, 250);
