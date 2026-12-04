@@ -112,6 +112,9 @@ typedef struct {
     lv_obj_t *labs[64];
     int nlab;
     otxt_t rec, rec_s;
+    lv_obj_t *rise[16];   // STILL I RISE, one letter each
+    int16_t rise_x[16];
+    int rise_n, rise_y;
     // 4.1: boot console, like & subscribe card, quiet low battery
     dos_t dos;
     subcard_t card;
@@ -812,13 +815,27 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     const int vx = u->BAR + S(36);
     ot_make(&u->pop, R, i46, AX_INK, vx, S(26), S(2));
     {   // recovery splash: white text, green stripe, at the pop's spot
-        u->rec_bar = flashbar(R, vx, S(26) + lv_font_get_line_height(i34) + S(10), S(28), S(5), AX_GRN);
+        u->rec_bar = flashbar(R, vx, S(26) + lv_font_get_line_height(i34) + S(10), S(56), S(5), AX_GRN);
         lv_obj_add_flag(u->rec_bar, LV_OBJ_FLAG_HIDDEN);
         ot_make(&u->rec, R, i34, AX_INK, vx, S(26), 0);
         ot_make(&u->rec_s, R, t13, AX_INK, vx + S(40), S(26) + lv_font_get_line_height(i34) + S(5), 0);
         ot_mode(&u->rec, OT_DECODE, AX_GRN), ot_mode(&u->rec_s, OT_TYPE, AX_GRN);
         ot_set(&u->rec, "RECOVERED"), ot_set(&u->rec_s, "BACK IN THE AIR");
         ot_hide(&u->rec, true), ot_hide(&u->rec_s, true);
+        // 4.3: after a crash, four seconds of real flight: STILL I RISE. Big, white, each letter rising up out of
+        // the stripe one after another, then drifting on upward as it fades
+        static const char RISE[] = "STILL I RISE";
+        lv_obj_set_y(u->rec_bar, S(26) + lv_font_get_line_height(i46) + S(10));
+        int xx = vx;
+        u->rise_y = S(26);
+        for (int i = 0; RISE[i] && u->rise_n < 16; i++) {
+            const char c[2] = {RISE[i], 0};
+            lv_obj_t *l = txt(R, i46, AX_INK, xx, u->rise_y, c);
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            u->rise_x[u->rise_n] = (int16_t)xx;
+            u->rise[u->rise_n++] = l;
+            xx += lv_font_get_glyph_width(i46, (uint8_t)RISE[i], (uint8_t)RISE[i + 1]);
+        }
     }
     u->pop_bar = flashbar(R, vx, S(26) + lv_font_get_line_height(i46) + S(10), S(28), S(5), AX_RED);
     ot_make(&u->pop_s, R, i20, AX_INK, vx + S(40), S(26) + lv_font_get_line_height(i46) + S(2), S(1));
@@ -1034,7 +1051,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     // crash mode (Betaflight turtle) and the recovery: flipped over in crash mode, upright again, crash mode off,
     // then throttle up while armed = back in the air
     const bool crash = D.flags & 64;
-    // 4.1: "back in the air" has to be proven: crash mode off, armed, upright, throttle on for three seconds in
+    // 4.1: "back in the air" has to be proven: crash mode off, armed, upright, throttle on for four seconds in
     // total, and the quad has to have moved (attitude swung 15 degrees or the G left 0.6..1.4)
     static int rst = 0, r0 = 0, p0 = 0;
     static uint32_t rst_ms = 0, rec_ms = 0, fly_acc = 0, low_ms = 0;
@@ -1057,7 +1074,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             fly_acc += (uint32_t)(dt * 1000);
             low_ms = 0;
             moved |= D.roll - r0 > 150 || r0 - D.roll > 150 || D.pitch - p0 > 150 || p0 - D.pitch > 150 || D.g10 >= 14 || D.g10 <= 6;
-            if (fly_acc >= 3000 && moved)
+            if (fly_acc >= 4000 && moved)   // 4.3: four seconds airborne
                 rst = 0, rec_ms = ms ? ms : 1;
         } else if (D.thr < 10) {   // throttle chopped for a moment: start counting again
             if (!low_ms)
@@ -1434,19 +1451,38 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
         const bool ph = rc || bt_on || (popa == 0 && pop_w <= 0);
-        const bool rs_on = rec_ms && ms - rec_ms < 3200 && !rc && !bt_on;
+        const bool rs_on = rec_ms && ms - rec_ms < 4200 && !rc && !bt_on;
         ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
             ot_delay(&u->pop, 60), ot_delay(&u->pop_s, 220);
         }
-        ot_hide(&u->rec, !rs_on), ot_hide(&u->rec_s, !rs_on);
+        ot_hide(&u->rec, true), ot_hide(&u->rec_s, true);
         set_hidden(u->rec_bar, !rs_on);
-        if (rs_on) {   // subtle: arrives, holds, fades
-            const uint32_t a = ms - rec_ms;
-            const lv_opa_t o = a < 2600 ? 255 : (lv_opa_t)(255 * (3200 - a) / 600);
-            ot_opa(&u->rec, o), ot_opa(&u->rec_s, o);
-            set_w(u->rec_bar, 1 + (int)lrintf((31 * s) * (a < 170 ? ease_out(a / 170.0f) : a < 2700 ? 1 : 1 - ease_io((a - 2700) / 350.0f))));
+        {   // STILL I RISE: the stripe sweeps in, letters rise up out of it with a soft spring, hold, then float
+            // on upward and fade, left to right, as the stripe pulls away
+            const float a = rs_on ? (float)(ms - rec_ms) : -1;
+            for (int i = 0; i < u->rise_n; i++) {
+                const float ti = a - (120 + i * 55), to = a - (3100 + i * 40);
+                float dy = 0, al = 0;
+                if (rs_on && ti > 0) {
+                    dy = 26 * s * expf(-ti / 130) * cosf(6.2831853f * ti / 520);
+                    al = clampf(ti / 140);
+                }
+                if (rs_on && to > 0) {
+                    const float p = clampf(to / 650);
+                    dy = -26 * s * p * (2 - p), al = 1 - p * p;
+                }
+                const lv_opa_t o = (lv_opa_t)(255 * al);
+                set_hidden(u->rise[i], o == 0);
+                if (o) {
+                    if (lv_obj_get_style_text_opa(u->rise[i], 0) != o)
+                        lv_obj_set_style_text_opa(u->rise[i], o, 0);
+                    set_y(u->rise[i], u->rise_y + (int)lrintf(dy));
+                }
+            }
+            if (rs_on)
+                set_w(u->rec_bar, 1 + (int)lrintf((60 * s) * (a < 200 ? ease_out(a / 200.0f) : a < 3300 ? 1 : 1 - ease_io((a - 3300) / 400.0f))));
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
