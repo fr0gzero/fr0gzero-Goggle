@@ -120,6 +120,7 @@ typedef struct {
     subcard_t card;
     otxt_t bat_big;
     odo_t bat_t;
+    lv_obj_t *bat_pill, *bat_shine;   // the time left sits on a solid pill (dark digits), a light sweeps across it
     lv_obj_t *bat_bar, *cell_tab, *cell2;
     int bat_h;
     uint32_t bat_seen;
@@ -851,9 +852,17 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         ot_make(&u->bat_big, R, i26, AX_INK, vx + bw + gap, y, 0);
         ot_mode(&u->bat_big, OT_DECODE, AX_ORG);
         ot_hide(&u->bat_big, true);
-        const int tx = vx + bw + gap + tw(i26, "BAT LOW") + S(14);
-        odo_make(&u->bat_t, R, i26, AX_INK, tx, y + lh - i26->base_line, tx + S(80), false, true);
+        const int tx = vx + bw + gap + tw(i26, "BAT LOW") + S(20);
+        u->bat_pill = fill(R, tx - S(7), 0, S(10), S(10), AX_ORG);   // sized once the odometer exists
+        lv_obj_set_style_radius(u->bat_pill, S(3), 0);
+        u->bat_shine = fill(u->bat_pill, -S(20), 0, S(7), S(60), lv_color_hex(0xFFE2B8));
+        lv_obj_add_flag(u->bat_shine, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(u->bat_pill, LV_OBJ_FLAG_HIDDEN);
+        odo_make(&u->bat_t, R, i26, AX_BG, tx, y + lh - i26->base_line, tx + S(80), false, true);
         lv_obj_add_flag(u->bat_t.box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(u->bat_t.box);
+        lv_obj_set_y(u->bat_pill, lv_obj_get_y(u->bat_t.box) - S(4));
+        lv_obj_set_height(u->bat_pill, u->bat_t.ch + S(8));
     }
     const int rx = u->BAR + S(40);
     u->rc_bar = flashbar(R, rx, S(104), S(22), S(6), AX_RED);
@@ -1183,17 +1192,23 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         left_s -= dt;
     if (left_s < 0 && left_s > -1)
         left_s = 0;
-    if (!lbat)
-        bat_on_ms = 0, left_s = F3.pace_s >= 0 ? left_s : -1;
-    else if (!bat_on_ms)
+    // 4.4: once up it stays at least 5 s, and until the battery has read healthy for 5 s straight, so sag and
+    // recovery on the throttle don't make it flicker in and out
+    static uint32_t bat_low_ms = 0;
+    static int bat_lvl = 0;
+    if (lbat)
+        bat_low_ms = ms ? ms : 1, bat_lvl = lbat > bat_lvl || !bat_on_ms ? lbat : bat_lvl;
+    if (lbat && !bat_on_ms)
         bat_on_ms = ms ? ms : 1;
+    else if (!lbat && bat_on_ms && ms - bat_low_ms >= 5000 && ms - bat_on_ms >= 5000)
+        bat_on_ms = 0, bat_lvl = 0, left_s = F3.pace_s >= 0 ? left_s : -1;
     const uint32_t bat_a = bat_on_ms ? ms - bat_on_ms : 0;
     char cell2[4] = "", bat_tm[12] = "";
     if (left_s >= 0) {
         const int sec = (int)ceilf(left_s);
         snprintf(bat_tm, sizeof(bat_tm), "%d:%02d", sec / 60, sec % 60);
     }
-    const lv_color_t bcol = lbat == 2 ? AX_RED : AX_ORG;
+    const lv_color_t bcol = (lbat == 2 || bat_lvl == 2) ? AX_RED : AX_ORG;
     const char *sl[8], *sv[8];
     const int sn = fr0g_specs(cn, sl, sv, 4);
     const char *mode = (D.flags & 8) ? "ANGLE" : (D.flags & 16) ? "HORZ" : "ACRO";
@@ -1492,7 +1507,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             const bool on = bat_on_ms && !rc && !bt_on;
             ot_hide(&u->bat_big, !on);
             set_hidden(u->bat_bar, !on);
-            set_hidden(u->bat_t.box, !on || !bat_tm[0] || bat_a < 500);
+            const bool tm_on = on && bat_tm[0] && bat_a >= 450;
+            set_hidden(u->bat_t.box, !tm_on || bat_a < 560);
+            set_hidden(u->bat_pill, !tm_on);
             if (on) {
                 if (u->bat_seen != bat_on_ms) {
                     u->bat_seen = bat_on_ms;
@@ -1502,10 +1519,20 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 ot_set(&u->bat_big, "BAT LOW");
                 set_bg(u->bat_bar, bcol);
                 lv_obj_set_height(u->bat_bar, 1 + (int)lrintf((u->bat_h - 1) * (bat_a < 220 ? ease_out(bat_a / 220.0f) : 1)));
-                if (bat_tm[0] && bat_a >= 500)
+                if (bat_tm[0] && bat_a >= 560)
                     odo_set(&u->bat_t, bat_tm, ms);
                 else
                     odo_tick(&u->bat_t, ms);
+                if (tm_on) {   // the pill wipes open, the digits roll in on it, a light glints across once
+                    const int full = u->bat_t.tw + u->bat_t.ovh + (int)(14 * s);
+                    const float pw = ease_out((bat_a - 450) / 200.0f);
+                    set_w(u->bat_pill, 1 + (int)lrintf((full - 1) * pw));
+                    set_bg(u->bat_pill, bcol);
+                    const int32_t gl = (int32_t)bat_a - 900;
+                    set_hidden(u->bat_shine, gl < 0 || gl > 450);
+                    if (gl >= 0 && gl <= 450)
+                        lv_obj_set_x(u->bat_shine, -(int)(20 * s) + (int)lrintf((full + 40 * s) * ease_io(gl / 450.0f)));
+                }
             }
         }
         alert_tick(&u->al, ms, rc || bt_on || (bat_on_ms && !rc), AX_RED, AX_YEL, AX_INK);

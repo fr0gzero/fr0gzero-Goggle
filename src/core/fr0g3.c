@@ -113,7 +113,7 @@ enum { T_FLIP, T_ROLL, T_YAW };
 // ---------------- records (per craft, goggle SD card) ----------------
 #define REC_FILE "/mnt/extsd/fr0g/records.ini"
 static char rec_name[8] = "";
-static int rec_g10, rec_spin, rec_tricks, rec_tenths;
+static int rec_g10, rec_spin, rec_tricks, rec_tenths, rec_air;   // rec_air: this craft's total airtime, tenths
 static void rec_load(const char *cn) {
     if (!cn[0] || strcmp(cn, rec_name) == 0)
         return;
@@ -122,6 +122,7 @@ static void rec_load(const char *cn) {
     rec_spin = ini_getl(cn, "fastest_spin", 0, REC_FILE);
     rec_tricks = ini_getl(cn, "tricks", 0, REC_FILE);
     rec_tenths = ini_getl(cn, "flight_tenths", 0, REC_FILE);
+    rec_air = ini_getl(cn, "airtime_tenths", 0, REC_FILE);
 }
 static void rec_save(void) {
     if (!rec_name[0])
@@ -131,6 +132,7 @@ static void rec_save(void) {
     ini_putl(rec_name, "fastest_spin", rec_spin, REC_FILE);
     ini_putl(rec_name, "tricks", rec_tricks, REC_FILE);
     ini_putl(rec_name, "flight_tenths", rec_tenths, REC_FILE);
+    ini_putl(rec_name, "airtime_tenths", rec_air, REC_FILE);
 }
 
 // the current craft's records (for the boot console)
@@ -237,6 +239,15 @@ void fr0g3_tick(uint32_t ms, bool live) {
             char v[24];
             snprintf(v, sizeof(v), "%d:%02d", tenths / 600, (tenths / 10) % 60);
             snprintf(F3.rc_l[n], 16, "TIME"), snprintf(F3.rc_v[n++], 24, "%s%s", v, rec_tenths > 0 && tenths > rec_tenths ? " PB" : "");
+            rec_air += tenths;   // every flight adds to the craft's total airtime
+            {
+                const int t = rec_air / 10;
+                if (t >= 3600)
+                    snprintf(v, sizeof(v), "%d:%02d:%02d", t / 3600, (t / 60) % 60, t % 60);
+                else
+                    snprintf(v, sizeof(v), "%d:%02d", t / 60, t % 60);
+                snprintf(F3.rc_l[n], 16, "TOTAL AIRTIME"), snprintf(F3.rc_v[n++], 24, "%s", v);
+            }
             snprintf(F3.rc_l[n], 16, "TRICKS"), snprintf(F3.rc_v[n++], 24, "%d%s", fl_tricks, rec_tricks > 0 && fl_tricks > rec_tricks ? " PB" : "");
             snprintf(F3.rc_l[n], 16, "FASTEST SPIN"), snprintf(F3.rc_v[n++], 24, fl_spin ? "%d/S%s" : "-", fl_spin, pb_spin ? " PB" : "");
             snprintf(F3.rc_l[n], 16, "PEAK G"), snprintf(F3.rc_v[n++], 24, "%d.%d%s", fl_g10 / 10, fl_g10 % 10, pb_g ? " PB" : "");
