@@ -139,7 +139,7 @@ static lv_color_t b_fg[2][1080 * 96];
 static lv_color_t b_g[2][168 * 570];
 static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 G, 3 scale tick, |0x80 segment gap), coverage, position 0..255
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
-static lv_color_t b_hz[2][4][240 * 18], b_col[2][4][8 * 1080];
+static lv_color_t b_hz[2][4][256 * 18], b_col[2][4][8 * 1080];
 static lv_color_t b_hg[2][204 * 96], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 static lv_color_t b_rot[2][204 * 120], b_rot_bg[2][204 * 120];
 
@@ -719,7 +719,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     const int gapR = S(3);
     u->gapf = fill(R, xR - gapR, 0, gapR, u->SH, AX_BG);
     fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), u->gapl = fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
-    u->gap_now = gapR;
+    u->gap_now = -1;   // the first tick places it for the source
     gauge_map(fhd, s);   // the gauge sits under the left bar's text
     u->cg = canvas(L, &u->g, b_g[fhd], S(GX), S(GY), S(GW), S(GH));
     lv_obj_t *Lc = box(L), *Rc = box(Rb);
@@ -866,17 +866,17 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->spec_v[i] = rlab(Rc, t11, AX_INK, iw, S(646 + i * 16), S(100));
     }
     for (int i = 0; i < 4; i++) {   // bands: 0/1 left top/bottom, 2/3 right top/bottom
-        u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR, (i & 1) ? u->SH - S(12) : 0, u->BAR, S(12));
+        u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR - S(3), (i & 1) ? u->SH - S(12) : 0, u->BAR + (i < 2 ? 0 : S(10)), S(12));
         lv_obj_add_flag(u->hz[i], LV_OBJ_FLAG_HIDDEN);
     }
     for (int i = 0; i < 4; i++) {   // edge columns: 0 left inner, 1 right inner, 2 left outer, 3 right outer
-        const int x = i == 0 ? u->BAR - S(5) : i == 1 ? xR : i == 2 ? 0 : u->SW - S(5);
+        const int x = i == 0 ? u->BAR - S(5) : i == 1 ? xR - S(3) : i == 2 ? 0 : u->SW - S(5);
         u->col[i] = canvas(R, &u->colc[i], b_col[fhd][i], x, 0, S(5), u->SH);
         lv_obj_add_flag(u->col[i], LV_OBJ_FLAG_HIDDEN);
     }
     u->skin = -1;
     for (int i = 0; i < 2; i++) {   // arming: a light runs down both inner edges
-        u->scan[i] = fill(R, i ? xR : u->BAR - S(2), -S(90), S(2), S(90), AX_BG);
+        u->scan[i] = fill(R, i ? xR - S(3) : u->BAR - S(2), -S(90), S(2), S(90), AX_BG);
         lv_obj_set_style_bg_grad_color(u->scan[i], AX_RED, 0);
         lv_obj_set_style_bg_grad_dir(u->scan[i], LV_GRAD_DIR_VER, 0);
         lv_obj_add_flag(u->scan[i], LV_OBJ_FLAG_HIDDEN);
@@ -1086,12 +1086,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const bool armed = D.flags & 1, air = D.flags & 32;
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
-        const int want = (int)lrintf((D.analog ? 6 : 3) * g->s);
+        // 4.8: 5 px on HDZero, 10 on analog (the analog overlay sits ~4 px right of the picture and its edge
+        // fades), and everything on the right bar's inner edge (skin stripes, bands, arming light) moves with it
+        const int want = (int)lrintf((D.analog ? 10 : 5) * g->s);
         if (!a_made[f] || g->gap_now == want)
             continue;
         const int xR = g->SW - g->BAR;
         lv_obj_set_pos(g->gapf, xR - want, 0), lv_obj_set_width(g->gapf, want);
         lv_obj_set_pos(g->gapl, xR - want, 0);
+        lv_obj_set_x(g->col[1], xR - want), lv_obj_set_x(g->scan[1], xR - want);
+        lv_obj_set_x(g->hz[2], xR - want), lv_obj_set_x(g->hz[3], xR - want);
         g->gap_now = want;
     }
     static float thr_s = 0, g_s = 1, da_s = 0, rfull = 45000;
@@ -1425,8 +1429,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (on)
                 set_y(u->scan[i], -(int)(90 * s) + (int)lrintf((u->SH + 90 * s) * ease_io(since_arm / 520.0f)));
         }
-        set_hidden(u->slotL[0], an), set_hidden(u->slotR[0], an);
-        set_hidden(u->slotL[1], !an), set_hidden(u->slotR[1], !an);
+        // 4.8: analog gets the same big stick per column as HDZero (the small pair + trace are parked)
+        set_hidden(u->slotL[0], false), set_hidden(u->slotR[0], false);
+        set_hidden(u->slotL[1], true), set_hidden(u->slotR[1], true);
         set_hidden(u->chd, an);
         set_txt(u->thr, thr);
         if (set_txt(u->gbig, gb)) {
@@ -1557,11 +1562,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
-        if (an) {
-            gimbal_draw(&u->gs[0]), gimbal_draw(&u->gs[1]);
-        } else
-            gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
-        if (an && redraw) {
+        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        if (false && an && redraw) {
             f3cv_t *c = &u->tr2;
             f3_clear(c, AX_BG);
             const int lane = c->h / 4, ch[4] = {1, 2, 3, 0};
