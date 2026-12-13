@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "5.0"
+#define FR0G_VERSION "5.1"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -195,7 +195,10 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_fortu_create(uint8_t fhd, lv_obj_t *parent);   // 5.0: 4-2 "Fortu" (dragon + royal banner)
 void fr0g_fortu_tick(uint32_t ms, int64_t card_t, bool show);
-extern int fr0g_dos_theme;   // boot console wording/colours: 0 fr0gOS, 1 Fortu
+extern int fr0g_dos_theme;
+// 5.1 shared effects over the bars (fr0g_fx.c): surge edges, horizon bridge, flight barcode. theme 0 Apex, 1 Fortu
+void fr0g_fx_create(uint8_t fhd, lv_obj_t *parent);
+void fr0g_fx_tick(uint32_t ms, bool show, int theme, bool analog);   // boot console wording/colours: 0 fr0gOS, 1 Fortu
 
 // ---- fr0gOS 3.3 stick gimbals (fr0g_gimbal.c)
 typedef struct {

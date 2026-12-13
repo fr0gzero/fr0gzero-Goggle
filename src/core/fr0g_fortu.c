@@ -151,7 +151,7 @@ void fr0g_fortu_create(uint8_t fhd, lv_obj_t *parent) {
     const lv_font_t *cap = F(fr0g_gcaps_15, fr0g_gcaps_22), *capL = F(fr0g_gcaps_22, fr0g_gcaps_33), *ser = F(fr0g_gser_13, fr0g_gser_20),
                     *b16 = F(fr0g_gserb_16, fr0g_gserb_24), *b22 = F(fr0g_gserb_22, fr0g_gserb_33), *b30 = F(fr0g_gserb_30, fr0g_gserb_45),
                     *b34 = F(fr0g_gserb_34, fr0g_gserb_51);
-    const int x0 = S(10), gapR = S(5);   // 4.5/4.8: the right bar reaches 5 px over the sliver beside the picture
+    const int x0 = S(13), gapR = S(5);   // 5.1: x0 clears the flight barcode on the outer edge   // 4.5/4.8: the right bar reaches 5 px over the sliver beside the picture
     const int xR = u->SW - u->BAR;
     u->root = box(parent);
     lv_obj_set_size(u->root, u->SW, u->SH);
@@ -166,7 +166,7 @@ void fr0g_fortu_create(uint8_t fhd, lv_obj_t *parent) {
     u->model = txt(L, ser, FT_LAB, x0, S(36), "MK 4-2  MOBULA 6");
     fill(L, x0, S(60), iw, 1, FT_RULE);
     u->dragon = lv_img_create(L);
-    lv_obj_set_pos(u->dragon, 0, S(72));
+    lv_obj_set_pos(u->dragon, S(9), S(72));
     lv_obj_add_flag(u->dragon, LV_OBJ_FLAG_HIDDEN);
     u->dr_cur = -1;
     const int yt = S(72) + DR_H[fhd] + S(10);

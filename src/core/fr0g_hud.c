@@ -579,6 +579,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_navy_create(fhd, parent);
     fr0g_apex_create(fhd, parent);
     fr0g_fortu_create(fhd, parent);
+    fr0g_fx_create(fhd, parent);   // after the themes: drawn on top of their bars
     fr0g_scope_create(fhd, parent);
     {   // analog with no ELRS telemetry yet: say so, with counters, instead of blank bars
         LV_FONT_DECLARE(fr0g_dvb_13);
@@ -1172,6 +1173,7 @@ static void tick(lv_timer_t *tm) {
         fr0g_navy_tick(ms, -1, false);
         fr0g_apex_tick(ms, -1, false);
         fr0g_fortu_tick(ms, -1, false);
+        fr0g_fx_tick(ms, false, 0, false);
         fr0g_scope_tick(ms, -1, false);
         fr0g3_tick(ms, false);
         return;
@@ -1195,6 +1197,7 @@ static void tick(lv_timer_t *tm) {
     fr0g_navy_tick(ms, card_t, navy);
     fr0g_apex_tick(ms, card_t, apex);
     fr0g_fortu_tick(ms, card_t, fortu);
+    fr0g_fx_tick(ms, apex || fortu, fortu ? 1 : 0, D.analog);
     fr0g_scope_tick(ms, card_t, scope);
     if (gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex || fortu)
         return;
