@@ -11,10 +11,11 @@
  *   and the HDZero video link; all four lit and armed, it waves; link gone, it hangs torn.
  *   Under it: LQ + RSSI, video quality + channel, mode pops, the goggle's battery, DVR and clock.
  * Boot: the fr0gOS POST console in the court's colours, every line still a real check (fr0g_dos.c, theme 1).
- * Sprites: misc/fr0g/fortu (made in ChatGPT / Grok from Tom and Bree's prompts) -> misc/fr0g/fortugen.py.
+ * Sprites: misc/fr0g/fortu (made in ChatGPT / Grok from Tom and Bree's prompts) -> misc/fr0g/fortugen.py -> SD card fr0g/fortu/.
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fr0g_hud_int.h"
@@ -26,22 +27,52 @@ LV_FONT_DECLARE(fr0g_gserb_34); LV_FONT_DECLARE(fr0g_gserb_51);
 LV_FONT_DECLARE(fr0g_gcaps_15); LV_FONT_DECLARE(fr0g_gcaps_22); LV_FONT_DECLARE(fr0g_gcaps_33);
 LV_FONT_DECLARE(fr0g_gser_13); LV_FONT_DECLARE(fr0g_gser_20);
 
-#define FD(n) LV_IMG_DECLARE(fr0g_fortu_dragon_##n##_s); LV_IMG_DECLARE(fr0g_fortu_dragon_##n##_l);
-FD(full1) FD(full2) FD(full3) FD(full_sparks) FD(med1) FD(med2) FD(med3) FD(med_small)
-FD(low) FD(sputter) FD(smoke) FD(wisp) FD(yawn) FD(sleep) FD(crash) FD(arm)
-#define FB(n) LV_IMG_DECLARE(fr0g_fortu_banner_##n##_s); LV_IMG_DECLARE(fr0g_fortu_banner_##n##_l);
-FB(sig0) FB(sig1) FB(sig2) FB(sig3) FB(sig4) FB(wave1) FB(wave2) FB(wave3) FB(wave4) FB(lost)
-
+// sprites: loaded from the SD card on first use (the 8 MB app partition can't hold them).
+// fr0g/fortu/<kind>_<name>_<s|l>.bin = "FR0G" + uint16 w + uint16 h + w*h BGRA; made by misc/fr0g/fortugen.py.
+// Missing files: the bars still run, text only.
+#define FT_DIR "/mnt/extsd/fr0g/fortu/"
 enum { DR_FULL1, DR_FULL2, DR_FULL3, DR_SPARKS, DR_MED1, DR_MED2, DR_MED3, DR_MEDS, DR_LOW, DR_SPUTTER, DR_SMOKE, DR_WISP,
        DR_YAWN, DR_SLEEP, DR_CRASH, DR_ARM, DR_N };
-#define DI(n) {&fr0g_fortu_dragon_##n##_s, &fr0g_fortu_dragon_##n##_l}
-static const lv_img_dsc_t *DRG[DR_N][2] = {DI(full1), DI(full2), DI(full3), DI(full_sparks), DI(med1), DI(med2), DI(med3),
-                                           DI(med_small), DI(low), DI(sputter), DI(smoke), DI(wisp), DI(yawn), DI(sleep),
-                                           DI(crash), DI(arm)};
+static const char *DR_NAME[DR_N] = {"full1", "full2", "full3", "full_sparks", "med1", "med2", "med3", "med_small",
+                                    "low", "sputter", "smoke", "wisp", "yawn", "sleep", "crash", "arm"};
 enum { BN_0, BN_1, BN_2, BN_3, BN_4, BN_W1, BN_W2, BN_W3, BN_W4, BN_LOST, BN_N };
-#define BI(n) {&fr0g_fortu_banner_##n##_s, &fr0g_fortu_banner_##n##_l}
-static const lv_img_dsc_t *BAN[BN_N][2] = {BI(sig0), BI(sig1), BI(sig2), BI(sig3), BI(sig4), BI(wave1), BI(wave2), BI(wave3),
-                                           BI(wave4), BI(lost)};
+static const char *BN_NAME[BN_N] = {"sig0", "sig1", "sig2", "sig3", "sig4", "wave1", "wave2", "wave3", "wave4", "lost"};
+static const int DR_W[2] = {160, 240}, DR_H[2] = {119, 179}, BN_W[2] = {124, 186}, BN_H[2] = {130, 195};
+static lv_img_dsc_t DRG[DR_N][2], BAN[BN_N][2];
+static bool sprites_tried[2], sprites_ok[2];
+static bool load_one(lv_img_dsc_t *d, const char *kind, const char *name, int f) {
+    char path[96];
+    snprintf(path, sizeof(path), FT_DIR "%s_%s_%c.bin", kind, name, f ? 'l' : 's');
+    FILE *fp = fopen(path, "rb");
+    if (!fp)
+        return false;
+    uint8_t h[8];
+    bool ok = fread(h, 1, 8, fp) == 8 && !memcmp(h, "FR0G", 4);
+    const uint32_t w = h[4] | h[5] << 8, ht = h[6] | h[7] << 8, n = w * ht * 4;
+    uint8_t *px = ok && w && ht && w <= 512 && ht <= 512 ? malloc(n) : NULL;
+    ok = px && fread(px, 1, n, fp) == n;
+    fclose(fp);
+    if (!ok) {
+        free(px);
+        return false;
+    }
+    memset(d, 0, sizeof(*d));
+    d->header.w = w, d->header.h = ht, d->header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+    d->data_size = n, d->data = px;
+    return true;
+}
+static bool load_sprites(int f) {
+    if (sprites_tried[f])
+        return sprites_ok[f];
+    sprites_tried[f] = true;
+    bool ok = true;
+    for (int i = 0; i < DR_N && ok; i++)
+        ok = load_one(&DRG[i][f], "dragon", DR_NAME[i], f);
+    for (int i = 0; i < BN_N && ok; i++)
+        ok = load_one(&BAN[i][f], "banner", BN_NAME[i], f);
+    sprites_ok[f] = ok;
+    return ok;
+}
 
 // the court: royal purple-black bars, gold for what matters, lavender for labels
 #define FT_BG lv_color_hex(0x120A1C)
@@ -135,10 +166,10 @@ void fr0g_fortu_create(uint8_t fhd, lv_obj_t *parent) {
     u->model = txt(L, ser, FT_LAB, x0, S(36), "MK 4-2  MOBULA 6");
     fill(L, x0, S(60), iw, 1, FT_RULE);
     u->dragon = lv_img_create(L);
-    lv_img_set_src(u->dragon, DRG[DR_FULL1][fhd]);
     lv_obj_set_pos(u->dragon, 0, S(72));
-    u->dr_cur = DR_FULL1;
-    const int yt = S(72) + DRG[DR_FULL1][fhd]->header.h + S(10);
+    lv_obj_add_flag(u->dragon, LV_OBJ_FLAG_HIDDEN);
+    u->dr_cur = -1;
+    const int yt = S(72) + DR_H[fhd] + S(10);
     txt(L, cap, FT_LAB, x0, yt, "TREASURY");
     u->volt = txt(L, b34, FT_PALE, x0, yt + S(18), "");
     u->pack = txt(L, ser, FT_LAB, x0, yt + S(60), "");
@@ -154,10 +185,10 @@ void fr0g_fortu_create(uint8_t fhd, lv_obj_t *parent) {
 
     // ---- right: the herald
     u->banner = lv_img_create(Rb);
-    lv_img_set_src(u->banner, BAN[BN_4][fhd]);
-    lv_obj_set_pos(u->banner, gapR + (u->BAR - BAN[BN_4][fhd]->header.w) / 2, S(10));
-    u->bn_cur = BN_4;
-    const int ys = S(10) + BAN[BN_4][fhd]->header.h + S(12);
+    lv_obj_set_pos(u->banner, gapR + (u->BAR - BN_W[fhd]) / 2, S(10));
+    lv_obj_add_flag(u->banner, LV_OBJ_FLAG_HIDDEN);
+    u->bn_cur = -1;
+    const int ys = S(10) + BN_H[fhd] + S(12);
     txt(Rb, cap, FT_LAB, rx, ys, "HERALD  RADIO");
     u->lq = txt(Rb, b30, FT_INK, rx, ys + S(16), "");
     u->rssi = txt(Rb, ser, FT_LAB, rx, ys + S(56), "");
@@ -269,10 +300,12 @@ void fr0g_fortu_tick(uint32_t ms, int64_t card_t, bool show) {
         fr0g_dos_theme = 1;
         const bool bt_on = dos_tick(&u->dos, ms, BOOT.show, BOOT.ms0, core_c);
         fr0g_dos_theme = 0;
-        if (u->dr_cur != dr)
-            lv_img_set_src(u->dragon, DRG[dr][f]), u->dr_cur = dr;
-        if (u->bn_cur != bn)
-            lv_img_set_src(u->banner, BAN[bn][f]), u->bn_cur = bn;
+        if (load_sprites(f)) {
+            if (u->dr_cur != dr)
+                lv_img_set_src(u->dragon, &DRG[dr][f]), u->dr_cur = dr, set_hidden(u->dragon, false);
+            if (u->bn_cur != bn)
+                lv_img_set_src(u->banner, &BAN[bn][f]), u->bn_cur = bn, set_hidden(u->banner, false);
+        }
 
         // treasury
         if (D.cv > 0)
