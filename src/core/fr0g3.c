@@ -329,10 +329,17 @@ void fr0g3_tick(uint32_t ms, bool live) {
                     if (pick < 0 || ((cur & SW[i].bit) && !(cur & SW[pick].bit)))
                         pick = i;
             for (int i = 0; i < 3; i++)
-                if ((cur ^ sw_prev) & SW[i].bit)
-                    fr0g_log(ms, SW[i].name, (cur & SW[i].bit) ? "ON" : "OFF");
+                if ((cur ^ sw_prev) & SW[i].bit) {
+                    if (i > 0 && !(cur & SW[i].bit) && !(cur & (8 | 16)))
+                        fr0g_log(ms, "ACRO MODE", "ON");
+                    else
+                        fr0g_log(ms, SW[i].name, (cur & SW[i].bit) ? "ON" : "OFF");
+                }
             const bool on = cur & SW[pick].bit;
-            pop(ms, on ? F3_POP_ON : F3_POP_OFF, SW[pick].name, on ? "ON" : "OFF", "");
+            if (!on && pick > 0 && !(cur & (8 | 16)))   // 5.7: angle/horizon off = acro on
+                pop(ms, F3_POP_ON, "ACRO MODE", "ON", "");
+            else
+                pop(ms, on ? F3_POP_ON : F3_POP_OFF, SW[pick].name, on ? "ON" : "OFF", "");
         }
         sw_prev = cur;
     }
