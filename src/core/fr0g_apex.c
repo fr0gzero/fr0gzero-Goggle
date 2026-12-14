@@ -1010,12 +1010,13 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
     dsc_init(&d_bd[fhd], b_bd[fhd], TW, P);
     for (int y = 0; y < 4 * P; y++)   // crash texture over the whole bar: faint hazard stripes on a faint amber tint
         for (int x = 0; x < TW; x++)
-            b_wt[fhd][y * TW + x] = argb(AX_YEL, 0.05f + 0.11f * stripe_cov(x, y, (float)P));
+            b_wt[fhd][y * TW + x] = argb(lv_color_white(), 0.07f + 0.27f * stripe_cov(x, y, (float)P));   // 5.7: recoloured per state, bolder
     dsc_init(&d_wt[fhd], b_wt[fhd], TW, 4 * P);
 
     // ---- state frame
     for (int i = 0; i < 2; i++) {
         u->wash[i] = mkimg(R, &d_wt[fhd], i ? xR - S(10) : 0, 0, u->BAR + (i ? S(10) : 0), u->SH);
+        lv_obj_set_style_img_recolor_opa(u->wash[i], 255, 0), lv_obj_set_style_img_recolor(u->wash[i], AX_YEL, 0);
         u->glow_s[i] = mkimg(R, &d_gl[fhd][i], 0, 0, u->gl_w, u->SH);
         u->glow_a[i] = mkimg(R, &d_gl[fhd][i], 0, 0, u->gl_w, u->SH);
         lv_obj_set_style_img_recolor(u->glow_s[i], AX_CALM, 0), lv_obj_set_style_img_recolor_opa(u->glow_s[i], 255, 0);
@@ -1298,13 +1299,24 @@ static void frame_tick(ax_t *u, uint32_t ms, bool crash, bool safe, bool armed) 
     const bool con = cin || cout;
     const int P = (int)lrintf(14 * s);
     const int crawl = (int)((ms % 300) * P / 300);
+    // 5.7: the bars fill with stripes again. Crash: amber hazard, crawling. Disarmed: calm green, drifting slowly.
+    float kd = 0;
+    if (!con) {
+        if (safe && SL.s_on)
+            kd = expo_out((ms - SL.s_on) / 260.0f);
+        else if (SL.s_off && ms - SL.s_off < 250)
+            kd = 1 - ease_in3((ms - SL.s_off) / 220.0f);
+    }
+    const bool calm = !con && kd > 0.01f;
     for (int i = 0; i < 2; i++) {
-        set_hidden(u->wash[i], !con || kw <= 0.01f);
-        if (con) {
-            set_opa_img(u->wash[i], kw);
-            lv_img_set_offset_y(u->wash[i], crawl);
-            if (i)
-                set_xywh(u->wash[i], xRi, 0, BAR + gap, SH);
+        set_hidden(u->wash[i], !(con && kw > 0.01f) && !calm);
+        if (con || calm) {
+            const lv_color_t wc = con ? AX_YEL : AX_CALM;
+            if (lv_obj_get_style_img_recolor(u->wash[i], 0).full != wc.full)
+                lv_obj_set_style_img_recolor(u->wash[i], wc, 0);
+            set_opa_img(u->wash[i], con ? kw : 0.62f * kd);
+            lv_img_set_offset_y(u->wash[i], con ? crawl : (int)((ms % 2400) * P / 2400));
+            set_xywh(u->wash[i], i ? xRi : 0, 0, BAR + (i ? gap : 0), SH);
         }
         const int rw = (int)lrintf(4 * s), rh = (int)lrintf(SH * kr);
         set_hidden(u->rail_c[i], !con || rh < 2);
