@@ -4,14 +4,14 @@
 
 fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
 
-**Current version: 6.2** (`fr0gos2` @ `d209ca5`). Download it from the [6.2 release](../../releases), or see the [changelog](docs/fr0gos/CHANGELOG.md).
+**Current version: 6.2** (`fr0gos2` @ `d209ca5`). The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
 
 ![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
 
 ## Install (SD card, nothing is flashed)
 
-1. Download `fr0gOS_6.2.zip` from the release and unzip it.
-2. Copy **`HDZGOGGLE`** and **`develop.sh`** to the **root** of the goggle SD card.
+1. Get **`HDZGOGGLE`** and **`develop.sh`** from the [`fr0g-builds`](../../tree/fr0g-builds) branch.
+2. Copy both to the **root** of the goggle SD card.
 3. Power on. The boot console should read **POST 6.2**.
 
 To go back to stock, delete those two files. The goggle then boots its flashed firmware as normal.
