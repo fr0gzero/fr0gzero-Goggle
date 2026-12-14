@@ -129,8 +129,9 @@ def glyphs(wt, wide):
         g['S'].ops.append((op, [(x * L / W, y) for x, y in pts]))
     g['T'] = G(L).add(rrect(0, 0, L, h, (0.5, 0.5, 0.5, 0.5))).add(rrect(L / 2 - T / 2, 0, L / 2 + T / 2, H, 0.5))
     g['D'] = G(L).add(rrect(0, 0, L, H, (0.5, R, R, 0.5))).cut(rrect(T, h, L - T, H - h, r))
-    g['K'] = (G(L).add(rrect(0, 0, T, H, 0.5)).add(rrect(0, m - h / 2, L * 0.7, m + h / 2, 0))
-              .add(rrect(L - T, 0, L, m + h / 2, (0.5, 0.5, 0, 0))).add(rrect(L * 0.7 - 0.6, m - h / 2, L, H, (0, R, 0.5, 0.5))))
+    g['K'] = (G(L).add(rrect(0, 0, T, H, (0.6, 0.5, 0.5, 0.6)))
+              .add([(T * 0.7, m - h * 0.55), (L - T * 1.2, 0), (L, 0), (T * 0.7 + T * 1.2, m + h * 0.45)])
+              .add([(T * 0.7 + 0.3, m - h * 0.45), (T * 0.7 + T * 1.2, m - h * 0.45), (L, H), (L - T * 1.2, H)]))
     M = L * 1.25
     g['M'] = (G(M).add(rrect(0, 0, T, H, (0.6, 0, 0.5, 0.5))).add(rrect(M - T, 0, M, H, (0, 0.6, 0.5, 0.5)))
               .add([(0, 0), (T * 1.1, 0), (M / 2 + T * 0.45, H * 0.62), (M / 2 - T * 0.45, H * 0.62 + h * 0.2)])
@@ -142,6 +143,8 @@ def glyphs(wt, wide):
     g['Y'] = (G(L).add(rrect(0, 0, L, m + h / 2, (0.5, 0.5, R, R))).cut([(T, -1), (L - T, -1), (L - T, m - h / 2), (T, m - h / 2)])
               .add(rrect(L / 2 - T / 2, m, L / 2 + T / 2, H, 0.5)))
     g['Q'] = G(L).add(rrect(0, 0, L, H, R)).cut(rrect(T, h, L - T, H - h, r)).add([(L * 0.55, H * 0.68), (L * 0.75, H * 0.68), (L, H), (L * 0.7, H)])
+    # the FR0GZERO mark's zero: the letter O's width with a slash, so it reads as a zero beside the O
+    g['Ø'] = G(L).add(rrect(0, 0, L, H, R)).cut(rrect(T, h, L - T, H - h, r)).add([(L - T - 0.2, h - 0.2), (L - T + 0.9, h + 1.0), (T + 0.2, H - h + 0.2), (T - 0.9, H - h - 1.0)])
     # decode-pool extras (the glyph-in effect flicks through these)
     g['J'] = G(L).add(rrect(L - T, 0, L, H, (0.5, 0.5, R, 0))).add(rrect(0, H - h, L, H, (0, 0, R, R))).add(rrect(0, m, T, H, (0.5, 0.5, 0, R)))
     g['X'] = G(L).add([(0, 0), (T * 1.2, 0), (L, H), (L - T * 1.2, H)]).add([(L - T * 1.2, 0), (L, 0), (T * 1.2, H), (0, H)])
@@ -194,8 +197,10 @@ def render_ttf(ttf, axes, cap, chars, sh, ss=4):
     return out
 
 
-def render(cap, chars, sh, wt, wide, rot, ss=8):
-    """-> list of (char, L-image cropped, ofs_x, ofs_y_from_baseline_to_bottom, adv_px)"""
+def render(cap, chars, sh, wt, wide, rot, ss=8, vsk=0.0):
+    """-> list of (char, L-image cropped, ofs_x, ofs_y_from_baseline_to_bottom, adv_px)
+    vsk: degrees of vertical skew - horizontals climb to the right while the italic lean stays (the mock-up's
+    CELL readout); rot turns the whole glyph instead"""
     g = glyphs(wt, wide)
     k = cap / H * ss
     out = []
@@ -210,6 +215,13 @@ def render(cap, chars, sh, wt, wide, rot, ss=8):
             P = [(ox + (x + (H - y) * sh) * k, oy + y * k) for x, y in pts]
             d.polygon(P, fill=255 if op else 0)
         bx, by = ox, oy + H * k         # baseline origin
+        if vsk:
+            t = math.tan(math.radians(vsk))
+            pad = int(W * t) + 2
+            big = Image.new('L', (W, Hh + pad), 0)
+            big.paste(im, (0, pad))
+            big = big.transform(big.size, Image.AFFINE, (1, 0, 0, t, 1, -t * bx), Image.BICUBIC)
+            im, by = big, by + pad
         if rot:
             big = Image.new('L', (W + Hh, Hh * 2), 0)
             big.paste(im, (0, Hh // 2))
@@ -274,6 +286,7 @@ if __name__ == "__main__":
     ap.add_argument("--wide", type=float, default=1.0)
     ap.add_argument("--track", type=float, default=0.0)
     ap.add_argument("--rot", type=float, default=0.0)
+    ap.add_argument("--vsk", type=float, default=0.0)
     ap.add_argument("--ttf", default="")
     ap.add_argument("--axes", default="")   # e.g. Weight=900
     a = ap.parse_args()
@@ -281,7 +294,7 @@ if __name__ == "__main__":
         ax = dict((k, float(v)) for k, v in (kv.split("=") for kv in a.axes.split(",") if kv))
         gl = render_ttf(a.ttf, ax, a.cap, a.chars, a.sh)
     else:
-        gl = render(a.cap, a.chars, a.sh, a.wt, a.wide, a.rot)
+        gl = render(a.cap, a.chars, a.sh, a.wt, a.wide, a.rot, vsk=a.vsk)
     if a.out.endswith(".png"):   # proof sheet
         W = int(sum(adv + a.track for *_, adv in gl) + a.cap * 2)
         im = Image.new('L', (W, int(a.cap * 2.2)), 0)
@@ -292,5 +305,5 @@ if __name__ == "__main__":
             x += adv + a.track
         im.save(a.out)
     else:
-        n = write_c(a.out, a.name, gl, a.cap, a.track, f"cap {a.cap}px sh {a.sh} wt {a.wt} wide {a.wide} track {a.track} rot {a.rot}")
+        n = write_c(a.out, a.name, gl, a.cap, a.track, f"cap {a.cap}px sh {a.sh} wt {a.wt} wide {a.wide} track {a.track} rot {a.rot} vsk {a.vsk}")
         print(a.name, len(gl), "glyphs", n, "bytes")

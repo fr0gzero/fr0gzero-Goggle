@@ -1,24 +1,22 @@
-// fr0gOS 6.0 "Livery" - 4-2's side bars from Tom's race-livery mock-up: white bars, royal-blue panels, orange
-// flashes and a squared racing italic drawn glyph by glyph from the mock-up (misc/fr0g/livfont.py).
-// Included by fr0g_apex.c: Apex still does the data, pops, boot console, session report, card and states; the
-// livery covers the two bars (its artwork is opaque, so Apex's own bar content is skipped, not drawn under it).
+// fr0gOS 6.2 "Livery / Telemetry" - 4-2's side bars: Tom's white/blue/orange race livery fused with everything that
+// made Apex useful (sticks, combat log, G trace, cell trend, draw, link, specs). Laid out from the approved mock-up
+// (4-2_Telemetry_FR0GZERO.png) in 720p units. Type is the squared racing italic from misc/fr0g/livfont.py.
+// Included by fr0g_apex.c: Apex still does the data, pops, boot console, session report, card and state frames; the
+// livery's artwork is opaque, so Apex's own bar content is skipped, not drawn under it.
 //
-// Everything moves only when it means something:
-//   throttle   the orange arrow climbs the blue panel's top edge; the chevrons light at 35 and 70 %
-//   G          the readout, and the three slashes after its rule fill (blue, orange past 4 G)
-//   motors     each orange slot fills from the bottom with its motor's speed
-//   timer      the orange tally is solid while armed, an outline while safe; a white glint crosses the blue on arm
-//   cell       the readout climbs with the mock-up's tilt; low cell beats in the orange slashes (heartbeat)
-//   links      LQ / VID / FC rules fill with the value; FC goes red past 80 C
-//   mode       AIR / ACRO / ANGLE / HORZ / SAFE / CRASH glyph in, the slashes sweep once
-//   intro      the bars light up and the readouts cascade in when the HUD appears
+// Motion only means change: the arrow climbs the throttle panel's edge with the throttle, the chevrons light at 35
+// and 70 %, the G slashes fill with G, the stick pucks move (with a short fading trail), motor bars and link rules
+// fill with their values, low cell beats in the orange flashes, the mode glyphs in and its slashes sweep once, the
+// newest log line types in, and a sheen crosses the blue as the quad arms.
 
-LV_FONT_DECLARE(fr0g_lv_xl_s) LV_FONT_DECLARE(fr0g_lv_xl_l) LV_FONT_DECLARE(fr0g_lv_tm_s) LV_FONT_DECLARE(fr0g_lv_tm_l) LV_FONT_DECLARE(fr0g_lv_pc_s) LV_FONT_DECLARE(fr0g_lv_pc_l)
-LV_FONT_DECLARE(fr0g_lv_rot_s) LV_FONT_DECLARE(fr0g_lv_rot_l) LV_FONT_DECLARE(fr0g_lv_rv_s) LV_FONT_DECLARE(fr0g_lv_rv_l)
-LV_FONT_DECLARE(fr0g_lv_rcl_s) LV_FONT_DECLARE(fr0g_lv_rcl_l) LV_FONT_DECLARE(fr0g_lv_lg_s) LV_FONT_DECLARE(fr0g_lv_lg_l)
-LV_FONT_DECLARE(fr0g_lv_md_s) LV_FONT_DECLARE(fr0g_lv_md_l) LV_FONT_DECLARE(fr0g_lv_lab_s) LV_FONT_DECLARE(fr0g_lv_lab_l)
-LV_FONT_DECLARE(fr0g_lv_logo_s) LV_FONT_DECLARE(fr0g_lv_logo_l) LV_FONT_DECLARE(fr0g_lv_mode_s) LV_FONT_DECLARE(fr0g_lv_mode_l)
-LV_FONT_DECLARE(fr0g_lv_wm_s) LV_FONT_DECLARE(fr0g_lv_wm_l) LV_FONT_DECLARE(fr0g_lv_fpv_s) LV_FONT_DECLARE(fr0g_lv_fpv_l)
+LV_FONT_DECLARE(fr0g_lv_xl_s) LV_FONT_DECLARE(fr0g_lv_xl_l) LV_FONT_DECLARE(fr0g_lv_tm_s) LV_FONT_DECLARE(fr0g_lv_tm_l)
+LV_FONT_DECLARE(fr0g_lv_pc_s) LV_FONT_DECLARE(fr0g_lv_pc_l) LV_FONT_DECLARE(fr0g_lv_rot_s) LV_FONT_DECLARE(fr0g_lv_rot_l)
+LV_FONT_DECLARE(fr0g_lv_rv_s) LV_FONT_DECLARE(fr0g_lv_rv_l) LV_FONT_DECLARE(fr0g_lv_rcl_s) LV_FONT_DECLARE(fr0g_lv_rcl_l)
+LV_FONT_DECLARE(fr0g_lv_lg_s) LV_FONT_DECLARE(fr0g_lv_lg_l) LV_FONT_DECLARE(fr0g_lv_md_s) LV_FONT_DECLARE(fr0g_lv_md_l)
+LV_FONT_DECLARE(fr0g_lv_sm_s) LV_FONT_DECLARE(fr0g_lv_sm_l) LV_FONT_DECLARE(fr0g_lv_lab_s) LV_FONT_DECLARE(fr0g_lv_lab_l)
+LV_FONT_DECLARE(fr0g_lv_labl_s) LV_FONT_DECLARE(fr0g_lv_labl_l) LV_FONT_DECLARE(fr0g_lv_hdl_s) LV_FONT_DECLARE(fr0g_lv_hdl_l)
+LV_FONT_DECLARE(fr0g_lv_tiny_s) LV_FONT_DECLARE(fr0g_lv_tiny_l) LV_FONT_DECLARE(fr0g_lv_brand_s) LV_FONT_DECLARE(fr0g_lv_brand_l)
+LV_FONT_DECLARE(fr0g_lv_fpv_s) LV_FONT_DECLARE(fr0g_lv_fpv_l) LV_FONT_DECLARE(fr0g_lv_mode_s) LV_FONT_DECLARE(fr0g_lv_mode_l)
 
 #define LV_BLUE lv_color_hex(0x0B0DC4)
 #define LV_ORG lv_color_hex(0xFE4401)
@@ -28,7 +26,10 @@ LV_FONT_DECLARE(fr0g_lv_wm_s) LV_FONT_DECLARE(fr0g_lv_wm_l) LV_FONT_DECLARE(fr0g
 #define LV_RED lv_color_hex(0xE4102A)
 #define LV_GRN lv_color_hex(0x13A86B)
 #define LV_AMB lv_color_hex(0xF2B200)
-#define LV_ROT 14.0f   // the CELL readout's climb, degrees
+#define LV_GREY lv_color_hex(0x787C8A)
+#define LV_WELL lv_color_hex(0xF3F4FA)
+#define LV_SKEW 0.2493f   // tan 14 deg: the CELL readout's climb
+#define LV_TRAIL 7
 
 static void lv_opa(lv_obj_t *o, float a) {
     const lv_opa_t v = (lv_opa_t)lrintf(255 * clampf(a));
@@ -39,26 +40,51 @@ static void lv_setx(lv_obj_t *o, int x) {
     if (o && lv_obj_get_x(o) != x)
         lv_obj_set_x(o, x);
 }
+static void lv_setw(lv_obj_t *o, int w) {
+    if (o && lv_obj_get_width(o) != w)
+        lv_obj_set_width(o, w < 1 ? 1 : w);
+}
+static void lv_recol(lv_obj_t *o, lv_color_t c) {
+    if (o && lv_obj_get_style_img_recolor(o, 0).full != c.full)
+        lv_obj_set_style_img_recolor(o, c, 0);
+}
+typedef struct {
+    lv_obj_t *puck, *dot[LV_TRAIL];
+    float tx[LV_TRAIL], ty[LV_TRAIL];
+    uint32_t last;
+    int x, y, n;   // the box, 720 units
+} lvstick_t;
 typedef struct {
     bool made;
     float s;
-    int bw, sh;
+    int bw, sh, P;
     lv_obj_t *lc, *rc;   // Apex's bar content, hidden under the livery
     lv_img_dsc_t dbg[2];
     lv_color_t *bbuf[2];
     lv_obj_t *bg[2], *glint[2];
+    lv_obj_t *all[160];   // every livery object, for show / hide
+    int n_all;
     // left
-    lv_obj_t *arrow, *chev[2], *thr, *pct, *thr_l, *gv, *gsl[3], *mclip[4], *mfill[4], *logo[4], *mlab[4], *wm;
+    lv_obj_t *arrow, *chev[2], *thr, *pct, *gv, *gsl[3], *gpk, *mval[4], *mfill[4], *svl[2];
+    lv_obj_t *spec[3], *gog;
+    lv_obj_t *gtr;   // G trace canvas
+    lv_color_t *gtr_b;
+    int gtr_w, gtr_h;
     // right
-    lv_obj_t *tim, *sq, *cl[4], *cv, *cell_l[4], *sl[2], *val[3], *bar[3], *rowl[3], *msl[3], *wm2;
+    lv_obj_t *tim, *ten, *sq, *cl[4], *cell_l[4], *cv, *sl[2], *amps, *mah, *val[3], *sub[3], *bar[3], *svr[2], *msl[3];
+    lv_obj_t *ctr;   // cell trend canvas
+    lv_color_t *ctr_b;
+    int ctr_w, ctr_h;
+    lv_obj_t *lt[4], *lb[4], *le[4], *lval[4];
+    lvstick_t st[2];
     otxt_t mode;
     // state
-    uint32_t t_show, t_arm, t_mode;
+    uint32_t t_show, t_arm, t_mode, gtr_ms, ctr_ms;
     char mode_s[8];
-    int pct_x;
+    int pct_x, fpv_x;
     int in_n;
-    lv_obj_t *in_o[40];
-    int in_dx[40], in_x[40], in_y[40];
+    lv_obj_t *in_o[48];
+    int in_dx[48], in_x[48];
 } liv_t;
 static liv_t LV[2];
 
@@ -140,8 +166,15 @@ static void lv_disc(lvc_t *c, float cx, float cy, float r, float s, lv_color_t c
     lv_poly(c, p, 24, s, 0, 0, col, 1, mode);
 }
 
+
+static void lv_seg(lvc_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col) {   // a line as a quad
+    const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy) + 1e-4f, nx = -dy / l * w / 2, ny = dx / l * w / 2;
+    const float p[8] = {x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny};
+    lv_poly(c, p, 4, 1, 0, 0, col, 1, LVP_OVER);
+}
+
 // ---- sprites (white with alpha; recoloured per use)
-enum { SP_ARROW, SP_CHEV, SP_GSL, SP_MOT, SP_SL1, SP_MSL, SP_GLINT, SP_N };
+enum { SP_ARROW, SP_CHEV, SP_GSL, SP_SL1, SP_MSL, SP_GLINT, SP_PUCK, SP_DOT, SP_BUL, SP_N };
 static lv_color_t *sp_buf[2][SP_N];
 static lv_img_dsc_t sp_dsc[2][SP_N];
 static void sp_make(int fhd, int k, int w720, int h720, void (*draw)(lvc_t *, float)) {
@@ -159,16 +192,30 @@ static void d_arrow(lvc_t *c, float s) {   // a nav arrow pointing up the slope
     lv_poly(c, p, 4, s, 0, 0, lv_color_white(), 1, LVP_ALPHA);
 }
 static void d_chev(lvc_t *c, float s) {
-    const float p[] = {0, 0, 9, 0, 20, 15, 9, 30, 0, 30, 11, 15};
+    const float p[] = {0, 0, 8.1f, 0, 18, 13.5f, 8.1f, 27, 0, 27, 9.9f, 13.5f};
     lv_poly(c, p, 6, s, 0, 0, lv_color_white(), 1, LVP_ALPHA);
 }
-static void d_gsl(lvc_t *c, float s) { lv_para(c, 0, 0, 5, 15, 6, s, lv_color_white(), LVP_ALPHA); }
-static void d_mot(lvc_t *c, float s) { lv_para(c, 0, 0, 27, 23, 9, s, lv_color_white(), LVP_ALPHA); }
+static void d_gsl(lvc_t *c, float s) { lv_para(c, 0, 0, 5, 14, 6, s, lv_color_white(), LVP_ALPHA); }
 static void d_sl1(lvc_t *c, float s) {   // one of the orange flashes beside the cell readout
     const float p[] = {12, 28, 62, 6, 62, 20, 0, 46};
     lv_poly(c, p, 4, s, 0, 0, lv_color_white(), 1, LVP_ALPHA);
 }
 static void d_msl(lvc_t *c, float s) { lv_para(c, 0, 0, 8, 26, 10, s, lv_color_white(), LVP_ALPHA); }
+static void d_bul(lvc_t *c, float s) { lv_para(c, 0, 0, 3, 11, 4, s, lv_color_white(), LVP_ALPHA); }
+static void d_dot(lvc_t *c, float s) { lv_disc(c, 3, 3, 2.2f, s, lv_color_white(), LVP_ALPHA); }
+static void d_puck(lvc_t *c, float s) {   // the stick: a white ring round an orange puck (baked colours)
+    lv_disc(c, 8, 8, 7.5f, s, lv_color_white(), LVP_ALPHA);
+    lv_color_t o = LV_ORG;
+    for (int i = 0; i < c->w * c->h; i++)
+        if (c->b[i].ch.alpha) {
+            const float r = 5.5f * s, cx = 8 * s, cy = 8 * s, x = i % c->w + 0.5f, y = i / c->w + 0.5f;
+            const float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+            const float k = clampf(r + 0.5f - d);
+            const uint8_t a = c->b[i].ch.alpha;
+            c->b[i] = lv_color_mix(o, lv_color_white(), (uint8_t)(255 * k));
+            c->b[i].ch.alpha = a;
+        }
+}
 static void d_glint(lvc_t *c, float s) {   // a soft diagonal sheen band
     for (int i = 0; i < 12; i++) {
         const float a = 0.05f + 0.05f * (1 - fabsf(i - 5.5f) / 6);
@@ -177,66 +224,88 @@ static void d_glint(lvc_t *c, float s) {   // a soft diagonal sheen band
     }
 }
 
-// ---- the bar artwork (720p units, scaled; laid out from the mock-up at x 0.59, y 0.77 of its pixels)
-#define LV_PANEL_L 360.0f   // throttle panel top edge: y at the left, y at the right
-#define LV_PANEL_R 244.0f
-static void liv_paint_left(lvc_t *c, float s) {
+// ---- the bar artwork (720p units, scaled)
+static void lv_stick_art(lvc_t *c, float s, float x, float y, float n) {
+    lv_rect(c, x, y, x + n, y + n, s, LV_WHT, LVP_OVER);
+    for (int q = 1; q <= 3; q += 2) {
+        lv_rect(c, x + n * q / 4 - 0.5f, y + 4, x + n * q / 4 + 0.5f, y + n - 4, s, LV_PALE, LVP_OVER);
+        lv_rect(c, x + 4, y + n * q / 4 - 0.5f, x + n - 4, y + n * q / 4 + 0.5f, s, LV_PALE, LVP_OVER);
+    }
+    const lv_color_t mid = lv_color_hex(0x969AE6);
+    lv_rect(c, x + n / 2 - 0.75f, y + 3, x + n / 2 + 0.75f, y + n - 3, s, mid, LVP_OVER);
+    lv_rect(c, x + 3, y + n / 2 - 0.75f, x + n - 3, y + n / 2 + 0.75f, s, mid, LVP_OVER);
+    const float w = 2.5f;
+    lv_rect(c, x, y, x + n, y + w, s, LV_BLUE, LVP_OVER), lv_rect(c, x, y + n - w, x + n, y + n, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, x, y, x + w, y + n, s, LV_BLUE, LVP_OVER), lv_rect(c, x + n - w, y, x + n, y + n, s, LV_BLUE, LVP_OVER);
+    for (int k = 0; k < 4; k++) {   // orange corner ticks
+        const float cx = k & 1 ? x + n : x, cy = k & 2 ? y + n : y, dx = k & 1 ? -1 : 1, dy = k & 2 ? -1 : 1;
+        lv_rect(c, fminf(cx, cx + dx * 12), fminf(cy, cy + dy * 3.5f), fmaxf(cx, cx + dx * 12), fmaxf(cy, cy + dy * 3.5f), s, LV_ORG, LVP_OVER);
+        lv_rect(c, fminf(cx, cx + dx * 3.5f), fminf(cy, cy + dy * 12), fmaxf(cx, cx + dx * 3.5f), fmaxf(cy, cy + dy * 12), s, LV_ORG, LVP_OVER);
+    }
+}
+static void liv_paint_left(lvc_t *c, float s, float fx, float sw) {
     for (int i = 0; i < c->w * c->h; i++)
         c->b[i] = LV_WHT;
-    for (int i = 0; i < 3; i++)   // /// and the twin rules under the logo
-        lv_para(c, 7 + i * 9, 185, 5, 15, 7, s, LV_BLUE, LVP_OVER);
-    lv_rect(c, 40, 189, 160, 192, s, LV_BLUE, LVP_OVER);
-    lv_rect(c, 30, 198, 160, 200, s, LV_BLUE, LVP_OVER);
-    for (int r = 0; r < 2; r++)   // the orange chequer
-        for (int k = 0; k < 6; k++)
-            if ((k + r) % 2 == 0)
-                lv_para(c, 8 + k * 11 + (1 - r) * 5.5f, 218 + r * 14, 11, 14, 5.5f, s, LV_ORG, LVP_OVER);
-    lv_rect(c, 84, 224, 156, 227, s, LV_BLUE, LVP_OVER);
-    lv_rect(c, 78, 236, 152, 239, s, LV_BLUE, LVP_OVER);
-    {   // the throttle panel
-        const float p[] = {0, LV_PANEL_L, 160, LV_PANEL_R, 160, 460, 138, 498, 0, 515};
-        lv_poly(c, p, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER);
-    }
-    // G rule with its lead-in slash
-    lv_para(c, 6, 564, 3.5f, 13, 5, s, LV_BLUE, LVP_OVER);
-    lv_rect(c, 15, 568, 121, 571, s, LV_BLUE, LVP_OVER);
-    for (int k = 0; k < 4; k++)   // empty motor slots
-        lv_para(c, 6 + k * 36, 609, 27, 23, 9, s, LV_PALE, LVP_OVER);
-    lv_rect(c, 6, 649, 154, 651, s, LV_BLUE, LVP_OVER);
+    // under the mark: /// and the twin rules after FPV
     for (int i = 0; i < 3; i++)
-        lv_para(c, 86 + i * 6, 674, 3, 13, 5, s, LV_BLUE, LVP_OVER);
-    // play and code marks
-    lv_disc(c, 120, 680, 10, s, lv_color_hex(0xE3242B), LVP_OVER);
+        lv_para(c, fx + i * 8, 43, 4, 13, 6, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, fx + 30, 47, 156, 49.5f, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, fx + 24, 55, 156, 56.5f, s, LV_BLUE, LVP_OVER);
+    // the handles' marks: a play mark for the channel, a code mark for the repo
+    lv_disc(c, 15, 74, 8, s, lv_color_hex(0xE3242B), LVP_OVER);
     {
-        const float p[] = {116.5f, 674.5f, 116.5f, 685.5f, 125.5f, 680};
+        const float p[] = {12.2f, 69.5f, 12.2f, 78.5f, 19.5f, 74};
         lv_poly(c, p, 3, s, 0, 0, LV_WHT, 1, LVP_OVER);
     }
-    lv_disc(c, 145, 680, 10, s, LV_INK, LVP_OVER);
+    lv_disc(c, 15, 95, 8, s, LV_INK, LVP_OVER);
     {
-        const float a[] = {143, 675, 144.6f, 676.2f, 140.4f, 680, 144.6f, 683.8f, 143, 685, 137.6f, 680};
-        const float b[] = {147, 675, 152.4f, 680, 147, 685, 145.4f, 683.8f, 149.6f, 680, 145.4f, 676.2f};
+        const float a[] = {13.4f, 90.8f, 14.7f, 91.8f, 11.2f, 95, 14.7f, 98.2f, 13.4f, 99.2f, 8.9f, 95};
+        const float b[] = {16.6f, 90.8f, 21.1f, 95, 16.6f, 99.2f, 15.3f, 98.2f, 18.8f, 95, 15.3f, 91.8f};
         lv_poly(c, a, 6, s, 0, 0, LV_WHT, 1, LVP_OVER), lv_poly(c, b, 6, s, 0, 0, LV_WHT, 1, LVP_OVER);
     }
-    lv_rect(c, 6, 704, 154, 706, s, LV_BLUE, LVP_OVER);
+    for (int r = 0; r < 2; r++)   // the orange chequer
+        for (int k = 0; k < 5; k++)
+            if ((k + r) % 2 == 0)
+                lv_para(c, 8 + k * 8 + (1 - r) * 3.6f, 110 + r * 8, 8, 8, 3.6f, s, LV_ORG, LVP_OVER);
+    {   // the throttle panel
+        const float p[] = {0, 196, 160, 120, 160, 278, 140, 304, 0, 318};
+        lv_poly(c, p, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER);
+    }
+    // G rule with its lead-in slash, the G trace well
+    lv_para(c, 5, 366, 3.5f, 13, 5, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, 14, 370, 121, 373, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, 8, 372 + 4, 152, 420, s, LV_WELL, LVP_OVER);
+    // THR / YAW head rule and the stick box
+    lv_rect(c, 10 + sw + 4, 451, 154, 453, s, LV_BLUE, LVP_OVER);
+    lv_stick_art(c, s, 8, 464, 96);
+    for (int k = 0; k < 4; k++) {   // motor tracks
+        const float x = 6 + (k % 2) * 78, y = 576 + (k / 2) * 30;
+        lv_rect(c, x + 2, y + 18, x + 70, y + 21, s, LV_PALE, LVP_OVER);
+    }
+    lv_rect(c, 6, 644, 154, 645.5f, s, LV_BLUE, LVP_OVER);
+    lv_rect(c, 6, 706, 154, 707.5f, s, LV_BLUE, LVP_OVER);
 }
-static void liv_paint_right(lvc_t *c, float s) {
+static void liv_paint_right(lvc_t *c, float s, float rw) {
     for (int i = 0; i < c->w * c->h; i++)
         c->b[i] = LV_WHT;
     for (int i = 0; i < 3; i++)
-        lv_para(c, 12 + i * 11, 12, 6, 18, 8, s, LV_BLUE, LVP_OVER);
+        lv_para(c, 12 + i * 11, 10, 6, 18, 8, s, LV_BLUE, LVP_OVER);
     {
-        const float a[] = {18, 37, 160, 37, 160, 118, 0, 168, 0, 58};          // the timer panel
-        const float b[] = {0, 186, 100, 150, 74, 184, 0, 210};                  // the blade under it
-        const float w[] = {0, 330, 96, 296, 62, 334, 0, 354};                   // the band under the readout
-        const float z[] = {0, 366, 40, 356, 20, 440, 36, 436, 22, 552, 158, 540, 158, 556, 0, 662};   // the bolt
-        lv_poly(c, a, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER), lv_poly(c, b, 4, s, 0, 0, LV_BLUE, 1, LVP_OVER);
-        lv_poly(c, w, 4, s, 0, 0, LV_BLUE, 1, LVP_OVER), lv_poly(c, z, 8, s, 0, 0, LV_BLUE, 1, LVP_OVER);
+        const float a[] = {18, 30, 160, 30, 160, 80, 0, 108, 0, 51};                    // the timer panel
+        const float z[] = {0, 312, 24, 306, 10, 356, 26, 350, 0, 408};                   // the bolt beside the rows
+        lv_poly(c, a, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER), lv_poly(c, z, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER);
     }
+    lv_rect(c, 8, 236, 152, 262, s, LV_WELL, LVP_OVER);   // the cell trend well
     for (int i = 0; i < 3; i++) {   // the three rows' tracks and lead-in slashes
-        const float y = 405 + i * 62;
-        lv_rect(c, 68, y, 150, y + 2.5f, s, LV_PALE, LVP_OVER);
-        lv_para(c, 54, y + 3, 4, 14, 6, s, LV_BLUE, LVP_OVER);
+        const float y = 332 + i * 36 + 6;
+        lv_rect(c, 42, y, 150, y + 2.5f, s, LV_PALE, LVP_OVER);
+        lv_para(c, 28, y + 2, 4, 12, 5, s, LV_BLUE, LVP_OVER);
     }
+    lv_rect(c, 6, 441, 154 - rw - 10, 443, s, LV_BLUE, LVP_OVER);   // ROLL / PITCH head rule
+    lv_stick_art(c, s, 56, 454, 96);
+    for (int i = 0; i < 3; i++)   // LOG head: rule and orange slashes
+        lv_para(c, 120 + i * 10, 563, 5, 13, 6, s, LV_ORG, LVP_OVER);
+    lv_rect(c, 44, 567, 116, 569, s, LV_BLUE, LVP_OVER);
 }
 
 // labels with room round them for the italic's overhang: LVGL clips glyphs to the label's content box, so the
@@ -252,28 +321,60 @@ static lv_obj_t *lv_lab(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, in
     lv_obj_set_pos(l, x - pad, by(f, base) - pad);
     return l;
 }
-// a word laid along the CELL readout's climb, one glyph per label
-static float lv_rot_str(lv_obj_t **ls, int n, const lv_font_t *f, float x0, float y0, const char *str, int pad, lv_color_t c, float opa) {
-    const float a = LV_ROT * 0.0174533f, ca = cosf(a), sa = sinf(a);
+static int lv_tw(const lv_font_t *f, const char *t, int track) {   // advance width incl. the font's tracking
+    int w = 0, n = 0;
+    for (; *t; t++, n++)
+        w += lv_font_get_glyph_width(f, (uint8_t)*t, 0);
+    return w + (n > 1 ? (n - 1) * track : 0);
+}
+// a right-aligned readout ending at x_right (720 units -> px done by the caller)
+static void lv_rset(lv_obj_t *l, const lv_font_t *f, int x_right, int pad, const char *t) {
+    if (set_txt(l, t))
+        lv_setx(l, x_right - lv_tw(f, t, lv_obj_get_style_text_letter_space(l, 0)) - pad);
+}
+// a word laid along the CELL readout's climb: each glyph keeps its italic lean, the baseline rises to the right
+static float lv_climb(lv_obj_t **ls, int n, const lv_font_t *f, float x0, float y0, const char *str, int pad, lv_color_t c, float opa, int track) {
     float pen = 0;
     for (int i = 0; i < n; i++) {
         const char ch = *str ? *str++ : 0;
         char t[2] = {ch, 0};
         set_txt(ls[i], t);
-        set_pos(ls[i], (int)lrintf(x0 + pen * ca) - pad, by(f, (int)lrintf(y0 - pen * sa)) - pad);
+        set_pos(ls[i], (int)lrintf(x0 + pen) - pad, by(f, (int)lrintf(y0 - pen * LV_SKEW)) - pad);
         set_tc(ls[i], c);
         lv_opa(ls[i], opa);
         if (ch)
-            pen += lv_font_get_glyph_width(f, (uint8_t)ch, 0) + lv_obj_get_style_text_letter_space(ls[i], 0);
+            pen += lv_font_get_glyph_width(f, (uint8_t)ch, 0) + track;
     }
     return pen;
 }
+static lv_obj_t *lv_keep(liv_t *v, lv_obj_t *o) {
+    if (v->n_all < (int)(sizeof(v->all) / sizeof(v->all[0])))
+        v->all[v->n_all++] = o;
+    return o;
+}
 static void liv_in(liv_t *v, lv_obj_t *o, int dx) {   // register for the intro cascade
-    if (v->in_n >= 40)
+    if (v->in_n >= 48)
         return;
     v->in_o[v->in_n] = o, v->in_dx[v->in_n] = dx;
-    v->in_x[v->in_n] = lv_obj_get_style_x(o, 0), v->in_y[v->in_n] = lv_obj_get_style_y(o, 0);
+    v->in_x[v->in_n] = lv_obj_get_style_x(o, 0);
     v->in_n++;
+}
+static lv_obj_t *lv_sprite(liv_t *v, lv_obj_t *p, int fhd, int k, int x, int y, lv_color_t c, bool recol) {
+    const lv_img_dsc_t *d = &sp_dsc[fhd][k];
+    lv_obj_t *o = mkimg(p, d, x, y, d->header.w, d->header.h);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (recol)
+        lv_obj_set_style_img_recolor_opa(o, 255, 0), lv_obj_set_style_img_recolor(o, c, 0);
+    return lv_keep(v, o);
+}
+static lv_obj_t *liv_canvas(liv_t *v, lv_obj_t *p, int x, int y, int w, int h, lv_color_t **buf) {
+    *buf = malloc((size_t)w * h * sizeof(lv_color_t));
+    for (int i = 0; i < w * h; i++)
+        (*buf)[i] = LV_WELL;
+    lv_obj_t *o = lv_canvas_create(p);
+    lv_canvas_set_buffer(o, *buf, w, h, LV_IMG_CF_TRUE_COLOR);
+    lv_obj_set_pos(o, x, y);
+    return lv_keep(v, o);
 }
 
 static void liv_make(int fhd, ax_t *u, lv_obj_t *L, lv_obj_t *Rb, lv_obj_t *lc, lv_obj_t *rc) {
@@ -283,93 +384,163 @@ static void liv_make(int fhd, ax_t *u, lv_obj_t *L, lv_obj_t *Rb, lv_obj_t *lc, 
     const bool F = fhd;
 #define S(x) ((int)lrintf((x) * s))
 #define LF(n) (F ? &fr0g_lv_##n##_l : &fr0g_lv_##n##_s)
+    const int P = S(10), PR = S(24);
+    v->P = P;
+    const int lt = 0, hlt = 0, tyt = 0, llt = 0;   // tracking is baked into these fonts' advances (livfont --track)
+    const float fx = 8 + (lv_tw(LF(fpv), "FPV", 0) / s) + 8;
+    const float sw = lv_tw(LF(lab), "THR / YAW", lt) / s, rw = lv_tw(LF(lab), "ROLL / PITCH", lt) / s;
     for (int side = 0; side < 2; side++) {   // the artwork
         v->bbuf[side] = malloc((size_t)u->BAR * u->SH * sizeof(lv_color_t));
         lvc_t c = {v->bbuf[side], u->BAR, u->SH};
         if (side == 0)
-            liv_paint_left(&c, s);
+            liv_paint_left(&c, s, fx, sw);
         else
-            liv_paint_right(&c, s);
+            liv_paint_right(&c, s, rw);
         lv_img_dsc_t *d = &v->dbg[side];
         memset(d, 0, sizeof(*d));
         d->header.cf = LV_IMG_CF_TRUE_COLOR, d->header.w = u->BAR, d->header.h = u->SH;
         d->data_size = (uint32_t)u->BAR * u->SH * sizeof(lv_color_t), d->data = (const uint8_t *)v->bbuf[side];
-        v->bg[side] = mkimg(side ? Rb : L, d, 0, 0, u->BAR, u->SH);
+        v->bg[side] = lv_keep(v, mkimg(side ? Rb : L, d, 0, 0, u->BAR, u->SH));
     }
     static bool sp_done[2];
     if (!sp_done[fhd]) {
-        sp_make(fhd, SP_ARROW, 35, 36, d_arrow), sp_make(fhd, SP_CHEV, 21, 31, d_chev), sp_make(fhd, SP_GSL, 12, 15, d_gsl);
-        sp_make(fhd, SP_MOT, 37, 23, d_mot), sp_make(fhd, SP_SL1, 63, 47, d_sl1), sp_make(fhd, SP_MSL, 19, 26, d_msl);
-        sp_make(fhd, SP_GLINT, 160, 90, d_glint);
+        sp_make(fhd, SP_ARROW, 35, 36, d_arrow), sp_make(fhd, SP_CHEV, 19, 28, d_chev), sp_make(fhd, SP_GSL, 12, 14, d_gsl);
+        sp_make(fhd, SP_SL1, 63, 47, d_sl1), sp_make(fhd, SP_MSL, 19, 26, d_msl), sp_make(fhd, SP_GLINT, 160, 90, d_glint);
+        sp_make(fhd, SP_PUCK, 16, 16, d_puck), sp_make(fhd, SP_DOT, 6, 6, d_dot), sp_make(fhd, SP_BUL, 8, 11, d_bul);
         sp_done[fhd] = true;
     }
-    const int P = S(10), PR = S(28);
     for (int side = 0; side < 2; side++) {
         v->glint[side] = mkimg(side ? Rb : L, &sp_dsc[fhd][SP_GLINT], 0, -S(90), S(160), S(90));
         set_hidden(v->glint[side], true);
     }
-    // ---- left
-    v->logo[0] = lv_lab(L, LF(logo), LV_BLUE, S(12), S(56), "FROG", P);
-    v->logo[1] = lv_lab(L, LF(logo), LV_BLUE, S(6), S(110), "ZER", P);
-    v->logo[2] = lv_lab(L, LF(logo), LV_ORG, S(6) + tw(LF(logo), "ZER"), S(110), "O", P);
-    v->logo[3] = lv_lab(L, LF(fpv), LV_ORG, S(2), S(170), "FPV", P);
-    for (int i = 0; i < 4; i++)
-        liv_in(v, v->logo[i], -S(18));
-    v->arrow = mkimg(L, &sp_dsc[fhd][SP_ARROW], 0, 0, S(35), S(36));
-    lv_obj_set_style_img_recolor_opa(v->arrow, 255, 0), lv_obj_set_style_img_recolor(v->arrow, LV_ORG, 0);
+    lv_obj_t *t;
+    // ---- left: the FR0GZERO mark (one word, the zero slashed and orange), FPV, the handles
+    {
+        int x = S(6);
+        static const char *const W[3] = {"FR", "\xC3\x98", "GZERO"};
+        for (int i = 0; i < 3; i++) {
+            t = lv_keep(v, lv_lab(L, LF(brand), i == 1 ? LV_ORG : LV_BLUE, x, S(32), W[i], P));
+            liv_in(v, t, -S(16));
+            x += lv_tw(LF(brand), W[i], 0);
+        }
+        liv_in(v, lv_keep(v, lv_lab(L, LF(fpv), LV_ORG, S(8), S(56), "FPV", P)), -S(16));
+        t = lv_keep(v, lv_lab(L, LF(hdl), LV_INK, S(29), S(79), "FR\xC3\x98GZEROFPV", P));
+        lv_obj_set_style_text_letter_space(t, hlt, 0), liv_in(v, t, -S(12));
+        t = lv_keep(v, lv_lab(L, LF(hdl), LV_INK, S(29), S(100), "FR\xC3\x98GZERO", P));
+        lv_obj_set_style_text_letter_space(t, hlt, 0), liv_in(v, t, -S(12));
+    }
+    // throttle
+    v->arrow = lv_sprite(v, L, fhd, SP_ARROW, 0, 0, LV_ORG, true);
     for (int i = 0; i < 2; i++)
-        v->chev[i] = mkimg(L, &sp_dsc[fhd][SP_CHEV], S(92 + i * 22), S(322), S(21), S(31));
-    v->thr = lv_lab(L, LF(xl), LV_WHT, S(6), S(460), "", P);
-    v->pct = lv_lab(L, LF(pc), LV_WHT, S(110), S(434), "%", P);
-    v->thr_l = lv_lab(L, LF(lab), LV_WHT, S(14), S(490), "THROTTLE", P);
-    liv_in(v, v->thr, -S(20)), liv_in(v, v->pct, -S(20)), liv_in(v, v->thr_l, -S(20));
-    v->gv = lv_lab(L, LF(lg), LV_INK, S(26), S(551), "1.0 G", P);
+        v->chev[i] = lv_sprite(v, L, fhd, SP_CHEV, S(104 + i * 21), S(182), LV_WHT, true);
+    v->thr = lv_keep(v, lv_lab(L, LF(xl), LV_WHT, S(6), S(266), "", P));
+    v->pct = lv_keep(v, lv_lab(L, LF(pc), LV_WHT, S(70), S(251), "%", P));
+    t = lv_keep(v, lv_lab(L, LF(lab), LV_WHT, S(14), S(292), "THROTTLE", P));
+    lv_obj_set_style_text_letter_space(t, lt, 0);
+    liv_in(v, v->thr, -S(20)), liv_in(v, v->pct, -S(20)), liv_in(v, t, -S(20));
+    // G, peak, trace
+    v->gv = lv_keep(v, lv_lab(L, LF(lg), LV_INK, S(12), S(356), "1.0 G", P));
     liv_in(v, v->gv, -S(16));
-    for (int i = 0; i < 3; i++) {
-        v->gsl[i] = mkimg(L, &sp_dsc[fhd][SP_GSL], S(126 + i * 10), S(558), S(12), S(15));
-        lv_obj_set_style_img_recolor_opa(v->gsl[i], 255, 0), lv_obj_set_style_img_recolor(v->gsl[i], LV_PALE, 0);
+    for (int i = 0; i < 3; i++)
+        v->gsl[i] = lv_sprite(v, L, fhd, SP_GSL, S(126 + i * 10), S(360), LV_PALE, true);
+    t = lv_keep(v, lv_lab(L, LF(lab), LV_GREY, 0, S(341), "PK", P));
+    lv_obj_set_x(t, S(150) - lv_tw(LF(lab), "PK", 0) - P);
+    v->gpk = lv_keep(v, lv_lab(L, LF(sm), LV_BLUE, S(110), S(358), "", P));
+    v->gtr_w = S(144), v->gtr_h = S(44);
+    v->gtr = liv_canvas(v, L, S(8), S(376), v->gtr_w, v->gtr_h, &v->gtr_b);
+    t = lv_keep(v, lv_lab(L, LF(tiny), LV_GREY, 0, S(434), "G TRACE  6S", P));
+    lv_obj_set_style_text_letter_space(t, tyt, 0), lv_obj_set_x(t, S(150) - lv_tw(LF(tiny), "G TRACE  6S", tyt) - P);
+    // THR / YAW stick
+    t = lv_keep(v, lv_lab(L, LF(lab), LV_INK, S(8), S(456), "THR / YAW", P));
+    lv_obj_set_style_text_letter_space(t, lt, 0);
+    static const char *const SL[2][2] = {{"THR", "YAW"}, {"ROL", "PIT"}};
+    for (int i = 0; i < 2; i++) {
+        t = lv_keep(v, lv_lab(L, LF(lab), LV_GREY, S(112), S(476 + i * 48), SL[0][i], P));
+        lv_obj_set_style_text_letter_space(t, lt, 0);
+        v->svl[i] = lv_keep(v, lv_lab(L, LF(md), LV_INK, S(112), S(500 + i * 48), "", P));
     }
+    // motors, kRPM
     for (int k = 0; k < 4; k++) {
-        char t[4] = {'M', (char)('1' + k), 0, 0};
-        v->mlab[k] = lv_lab(L, LF(lab), LV_INK, S(16 + k * 36), S(600), t, P);
-        liv_in(v, v->mlab[k], -S(10));
-        v->mclip[k] = box(L);
-        lv_obj_set_pos(v->mclip[k], S(6 + k * 36), S(609)), lv_obj_set_size(v->mclip[k], S(37), S(23));
-        v->mfill[k] = mkimg(v->mclip[k], &sp_dsc[fhd][SP_MOT], 0, 0, S(37), S(23));
-        lv_obj_clear_flag(v->mfill[k], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_img_recolor_opa(v->mfill[k], 255, 0), lv_obj_set_style_img_recolor(v->mfill[k], LV_ORG, 0);
+        const int x = 6 + (k % 2) * 78, y = 576 + (k / 2) * 30;
+        char m[4] = {'M', (char)('1' + k), 0, 0};
+        t = lv_keep(v, lv_lab(L, LF(tiny), LV_GREY, S(x + 2), S(y + 12), m, P));
+        lv_obj_set_style_text_letter_space(t, tyt, 0);
+        v->mval[k] = lv_keep(v, lv_lab(L, LF(sm), LV_INK, S(x + 20), S(y + 13), "", P));
+        v->mfill[k] = lv_keep(v, fill(L, S(x + 2), S(y + 18), 1, S(3), LV_ORG));
     }
-    v->wm = lv_lab(L, LF(wm), LV_BLUE, S(7), S(688), "fr0g", P);
-    v->wm2 = lv_lab(L, LF(wm), LV_ORG, S(7) + tw(LF(wm), "fr0g"), S(688), "OS", P);
-    liv_in(v, v->wm, -S(10)), liv_in(v, v->wm2, -S(10));
+    // specs + goggle
+    v->spec[0] = lv_keep(v, lv_lab(L, LF(hdl), LV_INK, S(8), S(662), "", P));
+    lv_obj_set_style_text_letter_space(v->spec[0], hlt, 0);
+    v->spec[1] = lv_keep(v, lv_lab(L, LF(tiny), LV_GREY, S(8), S(678), "", P));
+    v->spec[2] = lv_keep(v, lv_lab(L, LF(tiny), LV_GREY, S(8), S(696), "", P));
+    for (int i = 1; i < 3; i++)
+        lv_obj_set_style_text_letter_space(v->spec[i], tyt, 0);
+    v->gog = lv_keep(v, lv_lab(L, LF(sm), LV_INK, S(100), S(696), "", P));
     // ---- right
-    v->sq = mkrect(Rb, S(132), S(10), S(18), S(18), LV_ORG, 0);
+    v->sq = lv_keep(v, mkrect(Rb, S(132), S(10), S(18), S(18), LV_ORG, 0));
+    lv_obj_clear_flag(v->sq, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_border_color(v->sq, LV_ORG, 0), lv_obj_set_style_border_width(v->sq, S(2.5f) < 2 ? 2 : S(2.5f), 0);
-    v->tim = lv_lab(Rb, LF(tm), LV_WHT, S(14), S(107), "0:00", P);
+    v->tim = lv_keep(v, lv_lab(Rb, LF(tm), LV_WHT, S(14), S(86), "0:00", P));
+    v->ten = lv_keep(v, lv_lab(Rb, LF(sm), lv_color_hex(0xC8CDFF), S(110), S(86), "", P));
     liv_in(v, v->tim, S(20));
     for (int i = 0; i < 4; i++)
-        v->cell_l[i] = lv_lab(Rb, LF(rcl), LV_INK, 0, 0, "", PR);
-    lv_rot_str(v->cell_l, 4, LF(rcl), S(26), S(228), "CELL", PR, LV_INK, 0);
+        v->cell_l[i] = lv_keep(v, lv_lab(Rb, LF(rcl), LV_INK, 0, 0, "", PR));
     for (int i = 0; i < 4; i++)
-        v->cl[i] = lv_lab(Rb, LF(rot), LV_INK, 0, 0, "", PR);
-    v->cv = lv_lab(Rb, LF(rv), LV_INK, 0, 0, "V", PR);
-    v->sl[0] = mkimg(Rb, &sp_dsc[fhd][SP_SL1], S(101), S(270), S(63), S(47));
-    v->sl[1] = mkimg(Rb, &sp_dsc[fhd][SP_SL1], S(89), S(292), S(63), S(47));
-    for (int i = 0; i < 2; i++)
-        lv_obj_set_style_img_recolor_opa(v->sl[i], 255, 0), lv_obj_set_style_img_recolor(v->sl[i], LV_ORG, 0), liv_in(v, v->sl[i], S(24));
-    static const char *RL[3] = {"LQ", "VID", "FC"};
+        v->cl[i] = lv_keep(v, lv_lab(Rb, LF(rot), LV_INK, 0, 0, "", PR));
+    v->cv = lv_keep(v, lv_lab(Rb, LF(rv), LV_INK, 0, 0, "V", PR));
+    v->sl[0] = lv_sprite(v, Rb, fhd, SP_SL1, S(104), S(168), LV_ORG, true);
+    v->sl[1] = lv_sprite(v, Rb, fhd, SP_SL1, S(92), S(190), LV_ORG, true);
+    v->ctr_w = S(144), v->ctr_h = S(26);
+    v->ctr = liv_canvas(v, Rb, S(8), S(236), v->ctr_w, v->ctr_h, &v->ctr_b);
+    t = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, S(8), S(278), "DRAW", P));
+    lv_obj_set_style_text_letter_space(t, tyt, 0);
+    v->amps = lv_keep(v, lv_lab(Rb, LF(md), LV_INK, S(8), S(298), "", P));
+    v->mah = lv_keep(v, lv_lab(Rb, LF(sm), LV_INK, S(90), S(298), "", P));
+    t = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, 0, S(298), "MAH", P));
+    lv_obj_set_x(t, S(154) - lv_tw(LF(tiny), "MAH", 0) - P);
+    static const char *const RL[3] = {"LQ", "VID", "FC"};
     for (int i = 0; i < 3; i++) {
-        v->rowl[i] = lv_lab(Rb, LF(lab), LV_INK, S(i == 0 ? 62 : i == 1 ? 46 : 42), S(393 + i * 62), RL[i], P);
-        v->val[i] = lv_lab(Rb, LF(md), LV_INK, S(100), S(395 + i * 62), "--", P);
-        v->bar[i] = fill(Rb, S(68), S(405 + i * 62), 1, S(2.5f) < 2 ? 2 : S(2.5f), LV_BLUE);
-        liv_in(v, v->rowl[i], S(12));
+        const int base = 332 + i * 36;
+        t = lv_keep(v, lv_lab(Rb, LF(lab), LV_INK, S(38), S(base - 2), RL[i], P));
+        lv_obj_set_style_text_letter_space(t, lt, 0), liv_in(v, t, S(12));
+        v->val[i] = lv_keep(v, lv_lab(Rb, LF(md), LV_INK, S(100), S(base), "--", P));
+        v->sub[i] = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, S(38), S(base + 17), "", P));
+        lv_obj_set_style_text_letter_space(v->sub[i], tyt, 0);
+        v->bar[i] = lv_keep(v, fill(Rb, S(42), S(base + 6), 1, S(2.5f) < 2 ? 2 : S(2.5f), LV_BLUE));
     }
-    ot_make(&v->mode, Rb, LF(mode), LV_INK, S(16) - P, by(LF(mode), S(699)) - P, 0);
+    t = lv_keep(v, lv_lab(Rb, LF(lab), LV_INK, 0, S(446), "ROLL / PITCH", P));
+    lv_obj_set_style_text_letter_space(t, lt, 0), lv_obj_set_x(t, S(154) - lv_tw(LF(lab), "ROLL / PITCH", lt) - P);
+    for (int i = 0; i < 2; i++) {
+        t = lv_keep(v, lv_lab(Rb, LF(lab), LV_GREY, S(6), S(466 + i * 48), SL[1][i], P));
+        lv_obj_set_style_text_letter_space(t, lt, 0);
+        v->svr[i] = lv_keep(v, lv_lab(Rb, LF(md), LV_INK, S(6), S(490 + i * 48), "", P));
+    }
+    // the combat log
+    t = lv_keep(v, lv_lab(Rb, LF(labl), LV_INK, S(10), S(574), "LOG", P));
+    lv_obj_set_style_text_letter_space(t, llt, 0);
+    for (int k = 0; k < 4; k++) {
+        const int base = 598 + k * 20;
+        v->lt[k] = lv_keep(v, lv_lab(Rb, LF(sm), LV_GREY, S(6), S(base), "", P));
+        v->lb[k] = lv_sprite(v, Rb, fhd, SP_BUL, S(48), S(base - 11), LV_BLUE, true);
+        v->le[k] = lv_keep(v, lv_lab(Rb, LF(labl), LV_INK, S(57), S(base), "", P));
+        lv_obj_set_style_text_letter_space(v->le[k], llt, 0);
+        v->lval[k] = lv_keep(v, lv_lab(Rb, LF(labl), LV_BLUE, S(120), S(base), "", P));
+        lv_obj_set_style_text_letter_space(v->lval[k], llt, 0);
+    }
+    // mode
+    ot_make(&v->mode, Rb, LF(mode), LV_INK, S(16) - P, by(LF(mode), S(704)) - P, 0);
     lv_obj_set_style_pad_all(v->mode.l, P, 0);
     ot_mode(&v->mode, OT_DECODE, LV_INK);
-    for (int i = 0; i < 3; i++) {
-        v->msl[i] = mkimg(Rb, &sp_dsc[fhd][SP_MSL], S(104 + i * 16), S(673), S(19), S(26));
-        lv_obj_set_style_img_recolor_opa(v->msl[i], 255, 0), lv_obj_set_style_img_recolor(v->msl[i], LV_ORG, 0);
+    for (int i = 0; i < 3; i++)
+        v->msl[i] = lv_sprite(v, Rb, fhd, SP_MSL, S(104 + i * 16), S(678), LV_ORG, true);
+    // the sticks: a puck and a short fading trail per box
+    for (int k = 0; k < 2; k++) {
+        lvstick_t *st = &v->st[k];
+        st->x = k ? 56 : 8, st->y = k ? 454 : 464, st->n = 96;
+        lv_obj_t *p = k ? Rb : L;
+        for (int i = 0; i < LV_TRAIL; i++)
+            st->dot[i] = lv_sprite(v, p, fhd, SP_DOT, 0, 0, LV_ORG, true);
+        st->puck = lv_sprite(v, p, fhd, SP_PUCK, 0, 0, LV_ORG, false);
     }
     v->made = true;
 #undef LF
@@ -383,7 +554,55 @@ typedef struct {
     int lq, vlq, temp;
     float beat, beat_k;   // low-cell heartbeat: pulse 0..1, presence 0..1
     bool hide_apex;       // another skin owns the bars (5-1's Arcade)
+    int tenths, gpk10, da10, mah, dbm, vtx8, rpm[4];
+    const char *ch, *gbat, *clock, *model, *spec1;
+    float st[4];          // yaw, throttle, roll, pitch: -1..1
+    const float *hg, *hc; // G (8 Hz) and cell (2 Hz) histories, HN samples
 } liv_in_t;
+
+// ---- the traces: drawn into small canvases when their history moves
+static void lv_spark(lv_color_t *buf, int w, int h, const float *v, int n, float lo, float hi, lv_color_t line, bool area, bool peak) {
+    lvc_t c = {buf, w, h};
+    for (int i = 0; i < w * h; i++)
+        buf[i] = LV_WELL;
+    float px[64], py[64];
+    if (n > 64)
+        n = 64;
+    int pk = 0;
+    for (int i = 0; i < n; i++) {
+        px[i] = 2 + i * (w - 4) / (float)(n - 1);
+        py[i] = h - 3 - (fminf(fmaxf(v[i], lo), hi) - lo) / (hi - lo) * (h - 6);
+        if (v[i] > v[pk])
+            pk = i;
+    }
+    if (area)
+        for (int i = 0; i + 1 < n; i++) {
+            const float p[8] = {px[i], py[i], px[i + 1], py[i + 1], px[i + 1], (float)h, px[i], (float)h};
+            lv_poly(&c, p, 4, 1, 0, 0, lv_color_hex(0xD6D9F7), 1, LVP_OVER);
+        }
+    const float lw = w > 160 ? 2.4f : 1.6f;
+    for (int i = 0; i + 1 < n; i++)
+        lv_seg(&c, px[i], py[i], px[i + 1], py[i + 1], lw, line);
+    if (peak)
+        lv_disc(&c, px[pk], py[pk], w > 160 ? 4.8f : 3.2f, 1, LV_ORG, LVP_OVER);
+}
+
+static void liv_stick(liv_t *v, lvstick_t *st, uint32_t ms, float sx, float sy, float k) {
+    const float s = v->s, r = st->n / 2.0f - 10, m = st->n / 2.0f;
+    if (!st->last || ms - st->last >= 45) {   // the trail: where the stick was over the last third of a second
+        memmove(st->tx + 1, st->tx, sizeof(float) * (LV_TRAIL - 1)), memmove(st->ty + 1, st->ty, sizeof(float) * (LV_TRAIL - 1));
+        st->tx[0] = sx, st->ty[0] = sy, st->last = ms | 1;
+    }
+    for (int i = 0; i < LV_TRAIL; i++) {
+        const float x = st->x + m + st->tx[i] * r, y = st->y + m - st->ty[i] * r;
+        set_pos(st->dot[i], (int)lrintf((x - 3) * s), (int)lrintf((y - 3) * s));
+        const float moved = fabsf(st->tx[i] - sx) + fabsf(st->ty[i] - sy);
+        set_opa_img(st->dot[i], k * (1 - (i + 1) / (float)(LV_TRAIL + 1)) * 0.7f * clampf(moved * 20));
+    }
+    const float x = st->x + m + sx * r, y = st->y + m - sy * r;
+    set_pos(st->puck, (int)lrintf((x - 8) * s), (int)lrintf((y - 8) * s));
+    set_opa_img(st->puck, k);
+}
 
 static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
     liv_t *v = &LV[fhd];
@@ -391,98 +610,115 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
         return;
     const float s = v->s;
     const bool on = in->on;
-    set_hidden(v->bg[0], !on), set_hidden(v->bg[1], !on);
+    for (int i = 0; i < v->n_all; i++)
+        set_hidden(v->all[i], !on);
     set_hidden(v->lc, on || in->hide_apex), set_hidden(v->rc, on || in->hide_apex);
     set_hidden(u->cg, on || in->hide_apex);
-    lv_obj_t *own[] = {v->arrow, v->chev[0], v->chev[1], v->thr, v->pct, v->thr_l, v->gv, v->gsl[0], v->gsl[1], v->gsl[2], v->wm, v->wm2,
-                       v->tim, v->sq, v->cell_l[0], v->cell_l[1], v->cell_l[2], v->cell_l[3], v->cl[0], v->cl[1], v->cl[2], v->cl[3], v->cv, v->sl[0], v->sl[1], v->msl[0], v->msl[1],
-                       v->msl[2], v->logo[0], v->logo[1], v->logo[2], v->logo[3]};
-    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-        set_hidden(own[i], !on);
-    for (int i = 0; i < 4; i++)
-        set_hidden(v->mclip[i], !on), set_hidden(v->mlab[i], !on);
-    for (int i = 0; i < 3; i++)
-        set_hidden(v->val[i], !on), set_hidden(v->bar[i], !on), set_hidden(v->rowl[i], !on);
     if (!on) {
         ot_hide(&v->mode, true), set_hidden(v->glint[0], true), set_hidden(v->glint[1], true);
         v->t_show = 0;
         return;
     }
+#define S(x) ((int)lrintf((x) * s))
+#define LF(n) (fhd ? &fr0g_lv_##n##_l : &fr0g_lv_##n##_s)
     if (!v->t_show)
-        v->t_show = ms | 1;
+        v->t_show = ms | 1, v->gtr_ms = v->ctr_ms = 0;
     const float ti = (float)(ms - v->t_show);
-    // intro: the bars light up, then the readouts cascade in from their edges
-    {
+    {   // intro: the bars light up, then the readouts cascade in from their edges
         const float kb = expo_out(ti / 320.0f);
         set_opa_img(v->bg[0], kb), set_opa_img(v->bg[1], kb);
         for (int i = 0; i < v->in_n; i++) {
-            const float k = expo_out((ti - 140 - i * 22) / 260.0f);
+            const float k = expo_out((ti - 140 - i * 18) / 260.0f);
             lv_obj_t *o = v->in_o[i];
             lv_opa(o, k);
             const int hx = o == v->pct && v->pct_x ? v->pct_x : v->in_x[i];
-            const int x = hx + (int)lrintf(v->in_dx[i] * (1 - k));
-            if (lv_obj_get_x(o) != x)
-                lv_obj_set_x(o, x);
+            lv_setx(o, hx + (int)lrintf(v->in_dx[i] * (1 - k)));
         }
     }
     const float kin = expo_out((ti - 260) / 300.0f);   // dynamic marks follow the cascade
-    const int P = (int)lrintf(8 * s);
-    char b[16];
+    const int P = v->P;
+    char b[24];
 
     // ---- throttle: the arrow climbs the panel's top edge, chevrons light at 35 and 70 %
     {
         const float t = clampf(in->thr / 100.0f);
-        const float ax = 4 + t * 118, ay = LV_PANEL_L - (ax + 12) * ((LV_PANEL_L - LV_PANEL_R) / 160) + 2;
-        set_pos(v->arrow, (int)lrintf(ax * s), (int)lrintf(ay * s));
+        const float ax = 4 + t * 118, ay = 196 - (ax + 12) * (76.0f / 160) + 8;
+        set_pos(v->arrow, S(ax), S(ay));
         set_opa_img(v->arrow, kin);
-        for (int i = 0; i < 2; i++) {
-            const float th = i ? 70 : 35;
-            set_opa_img(v->chev[i], kin * (in->thr >= th ? 1 : 0.28f));
-        }
+        for (int i = 0; i < 2; i++)
+            set_opa_img(v->chev[i], kin * (in->thr >= (i ? 70 : 35) ? 1 : 0.3f));
         const int tv = (int)lrintf(in->thr < 0 ? 0 : in->thr > 100 ? 100 : in->thr);
         snprintf(b, sizeof(b), "%d", tv);
         if (set_txt(v->thr, b)) {
-            lv_obj_update_layout(v->thr);
             set_hidden(v->pct, tv >= 100);
-            const int ls = tv >= 100 ? -(int)lrintf(7 * s) : 0;
+            const int ls = tv >= 100 ? -S(6) : 0;
             if (lv_obj_get_style_text_letter_space(v->thr, 0) != ls)
                 lv_obj_set_style_text_letter_space(v->thr, ls, 0);
-            const lv_font_t *fx = fhd ? &fr0g_lv_xl_l : &fr0g_lv_xl_s;
-            v->pct_x = (int)lrintf(6 * s) + tw(fx, b) + ls * ((int)strlen(b) - 1) + (int)lrintf(13 * s) - P;
+            v->pct_x = S(6) + lv_tw(LF(xl), b, ls) + S(10) - P;
         }
     }
-    // ---- G
+    // ---- G, its slashes, the peak and the trace
     {
         const int g10 = (int)lrintf(in->g * 10);
         snprintf(b, sizeof(b), "%d.%d G", g10 / 10, g10 % 10);
         set_txt(v->gv, b);
         const int lit = in->g < 1.5f ? 0 : in->g < 2.5f ? 1 : in->g < 3.5f ? 2 : 3;
-        for (int i = 0; i < 3; i++) {
-            const lv_color_t c = i < lit ? (in->g >= 4 ? LV_ORG : LV_BLUE) : LV_PALE;
-            if (lv_obj_get_style_img_recolor(v->gsl[i], 0).full != c.full)
-                lv_obj_set_style_img_recolor(v->gsl[i], c, 0);
-            set_opa_img(v->gsl[i], kin);
+        for (int i = 0; i < 3; i++)
+            lv_recol(v->gsl[i], i < lit ? (in->g >= 4 ? LV_ORG : LV_BLUE) : LV_PALE), set_opa_img(v->gsl[i], kin);
+        snprintf(b, sizeof(b), "%d.%d", in->gpk10 / 10, in->gpk10 % 10);
+        lv_rset(v->gpk, LF(sm), S(152), P, in->gpk10 > 10 ? b : "--");
+        if (in->hg && (!v->gtr_ms || ms - v->gtr_ms >= 125)) {
+            float g[HN];
+            for (int i = 0; i < HN; i++)
+                g[i] = fminf(in->hg[i], 4.6f);
+            lv_spark(v->gtr_b, v->gtr_w, v->gtr_h, g, HN, 0.4f, 4.6f, LV_BLUE, true, true);
+            lv_obj_invalidate(v->gtr), v->gtr_ms = ms | 1;
+        }
+        if (in->hc && (!v->ctr_ms || ms - v->ctr_ms >= 500)) {
+            lv_spark(v->ctr_b, v->ctr_w, v->ctr_h, in->hc, HN, 3.5f, 4.25f, in->beat_k > 0.01f ? LV_RED : LV_BLUE, false, false);
+            lv_obj_invalidate(v->ctr), v->ctr_ms = ms | 1;
         }
     }
-    // ---- motors: each slot fills from the bottom
-    for (int k = 0; k < 4; k++) {
-        const int H = (int)lrintf(23 * s);
-        const int h = (int)lrintf(H * clampf(in->mot[k]) * kin);
-        set_hidden(v->mclip[k], h <= 0);
-        if (h > 0) {
-            lv_obj_set_y(v->mclip[k], (int)lrintf(632 * s) - h), lv_obj_set_height(v->mclip[k], h);
-            lv_obj_set_y(v->mfill[k], h - H);
-        }
-    }
-    // ---- timer + tally
+    // ---- sticks
+    liv_stick(v, &v->st[0], ms, in->st[0], in->st[1], kin);
+    liv_stick(v, &v->st[1], ms, in->st[2], in->st[3], kin);
     {
-        const lv_font_t *fx = fhd ? &fr0g_lv_tm_l : &fr0g_lv_tm_s, *fl = fhd ? &fr0g_lv_lg_l : &fr0g_lv_lg_s;
-        const bool lng = strlen(in->tim) > 4;
-        if (lv_obj_get_style_text_font(v->tim, 0) != (lng ? fl : fx)) {
-            lv_obj_set_style_text_font(v->tim, lng ? fl : fx, 0);
-            lv_obj_set_y(v->tim, by(lng ? fl : fx, (int)lrintf((lng ? 92 : 107) * s)) - P);
+        const float sv[4] = {(in->st[1] + 1) * 50, in->st[0] * 100, in->st[2] * 100, in->st[3] * 100};
+        for (int i = 0; i < 4; i++) {
+            const int q = (int)lrintf(sv[i]);
+            if (i == 0)
+                snprintf(b, sizeof(b), "%d", q);
+            else if (q >= -1 && q <= 1)
+                snprintf(b, sizeof(b), "0");
+            else
+                snprintf(b, sizeof(b), "%+d", q);
+            if (i < 2)
+                lv_rset(v->svl[i], LF(md), S(154), P, b);
+            else
+                lv_rset(v->svr[i - 2], LF(md), S(46), P, b);
         }
+    }
+    // ---- motors: kRPM and a bar each
+    for (int k = 0; k < 4; k++) {
+        const int x = 6 + (k % 2) * 78;
+        snprintf(b, sizeof(b), "%d.%dK", in->rpm[k] / 1000, (in->rpm[k] % 1000) / 100);
+        lv_rset(v->mval[k], LF(sm), S(x + 70), P, in->rpm[k] > 0 ? b : "0");
+        lv_setw(v->mfill[k], (int)lrintf(68 * s * clampf(in->mot[k]) * kin));
+        set_hidden(v->mfill[k], in->mot[k] * kin < 0.01f);
+    }
+    // ---- specs + goggle
+    set_txt(v->spec[0], in->model);
+    set_txt(v->spec[1], in->spec1);
+    snprintf(b, sizeof(b), "%s  GOG", in->ch);
+    set_txt(v->spec[2], b);
+    snprintf(b, sizeof(b), "%s  %s", in->gbat, in->clock);
+    lv_rset(v->gog, LF(sm), S(152), P, b);
+    // ---- timer + tally + the arming sheen
+    {
         set_txt(v->tim, in->tim);
+        snprintf(b, sizeof(b), ".%d", in->tenths % 10);
+        set_txt(v->ten, b);
+        lv_setx(v->ten, S(14) + lv_tw(LF(tm), in->tim, 0) + S(6) - P);
         if (in->armed && !v->t_arm)
             v->t_arm = ms | 1;
         if (!in->armed)
@@ -491,7 +727,6 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
         const bool flash = sa < 90 || (sa >= 180 && sa < 270);
         set_opa_border(v->sq, kin);
         set_opa_bg(v->sq, (in->armed && !flash ? 1 : 0) * kin);
-        // the glint: a sheen crosses the blue as it arms
         for (int i = 0; i < 2; i++) {
             const bool g = sa < 520;
             set_hidden(v->glint[i], !g);
@@ -499,55 +734,90 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
                 set_y(v->glint[i], (int)lrintf((-90 + (v->sh / s + 90) * ease_io(sa / 520.0f)) * s));
         }
     }
-    // ---- cell: the readout climbs to the right; low cell beats in the slashes
+    // ---- cell: the readout climbs to the right; low cell beats in the orange flashes
     {
-        const float a = LV_ROT * 0.0174533f, ca = cosf(a), sa = sinf(a);
-        const lv_font_t *f = fhd ? &fr0g_lv_rot_l : &fr0g_lv_rot_s, *fv = fhd ? &fr0g_lv_rv_l : &fr0g_lv_rv_s;
-        const float x0 = 14 * s, y0 = 308 * s;
-        const int PR = (int)lrintf(28 * s);
+        const lv_font_t *f = LF(rot), *fv = LF(rv);
+        const int PR = S(24);
         const lv_color_t ic = in->beat_k > 0.01f && in->beat > 0.3f ? lv_color_mix(LV_RED, LV_INK, (uint8_t)(255 * clampf((in->beat - 0.3f) / 0.4f) * in->beat_k)) : LV_INK;
-        float pen = lv_rot_str(v->cl, 4, f, x0, y0, in->cell, PR, ic, kin);
-        lv_rot_str(v->cell_l, 4, fhd ? &fr0g_lv_rcl_l : &fr0g_lv_rcl_s, 26 * s, 228 * s, "CELL", PR, LV_INK, kin);
-        pen += 15 * s;
-        const float rise = 30 * s;   // the unit sits up off the baseline
-        set_pos(v->cv, (int)lrintf(x0 + pen * ca - rise * sa) - PR, by(fv, (int)lrintf(y0 - pen * sa - rise * ca)) - PR);
+        const float x0 = 12 * s, y0 = 206 * s;
+        float pen = lv_climb(v->cl, 4, f, x0, y0, in->cell, PR, ic, kin, 0);
+        lv_climb(v->cell_l, 4, LF(rcl), 22 * s, 152 * s, "CELL", PR, LV_INK, kin, 0);
+        pen += 6 * s;
+        set_pos(v->cv, (int)lrintf(x0 + pen) - PR, by(fv, (int)lrintf(y0 - pen * LV_SKEW - 22 * s)) - PR);
         set_tc(v->cv, ic);
         lv_opa(v->cv, kin);
         const lv_color_t sc = in->beat_k > 0.01f ? lv_color_mix(LV_RED, LV_ORG, (uint8_t)(255 * in->beat_k)) : LV_ORG;
         for (int i = 0; i < 2; i++) {
-            if (lv_obj_get_style_img_recolor(v->sl[i], 0).full != sc.full)
-                lv_obj_set_style_img_recolor(v->sl[i], sc, 0);
+            lv_recol(v->sl[i], sc);
             const float pulse = in->beat_k > 0.01f ? 0.35f + 0.65f * clampf(in->beat * (i ? 0.8f : 1)) : 1;
-            set_opa_img(v->sl[i], 1 - in->beat_k + in->beat_k * pulse);
+            set_opa_img(v->sl[i], kin * (1 - in->beat_k + in->beat_k * pulse));
         }
+        snprintf(b, sizeof(b), "%d.%dA", in->da10 / 10, in->da10 % 10);
+        set_txt(v->amps, b);
+        snprintf(b, sizeof(b), "%d", in->mah);
+        lv_rset(v->mah, LF(sm), S(121), P, b);
     }
-    // ---- link rows: values with rules that fill
+    // ---- link rows: values, subs, rules that fill
     {
-        const char *vs[3];
-        char q[3][12];
+        char q[3][12], w[3][16];
         float fr[3];
         snprintf(q[0], 12, "%d", in->lq), fr[0] = clampf(in->lq / 100.0f);
+        if (in->dbm)
+            snprintf(w[0], 16, "%d DBM", in->dbm);
+        else
+            w[0][0] = 0;
         if (in->vlq >= 0)
             snprintf(q[1], 12, "%d/8", in->vlq), fr[1] = clampf(in->vlq / 8.0f);
         else
             snprintf(q[1], 12, "--"), fr[1] = 0;
+        snprintf(w[1], 16, "%s HDZ", in->ch);
         if (in->temp >= 0)
-            snprintf(q[2], 12, "%d°C", in->temp), fr[2] = clampf(in->temp / 100.0f);
+            snprintf(q[2], 12, "%d\xC2\xB0" "C", in->temp), fr[2] = clampf(in->temp / 100.0f);
         else
             snprintf(q[2], 12, "--"), fr[2] = 0;
+        if (in->vtx8 > 0)
+            snprintf(w[2], 16, "VTX %d/8", in->vtx8);
+        else
+            w[2][0] = 0;
         for (int i = 0; i < 3; i++) {
-            vs[i] = q[i];
-            if (set_txt(v->val[i], vs[i]))
-                lv_setx(v->val[i], (int)lrintf(143 * s) - tw(fhd ? &fr0g_lv_md_l : &fr0g_lv_md_s, vs[i]) - P);
+            lv_rset(v->val[i], LF(md), S(150), P, q[i]);
             lv_opa(v->val[i], kin);
-            const int w = (int)lrintf(82 * s * fr[i] * kin);
-            set_hidden(v->bar[i], w < 1);
-            if (w >= 1)
-                lv_obj_set_width(v->bar[i], w);
+            set_txt(v->sub[i], w[i]);
+            const int wd = (int)lrintf(108 * s * fr[i] * kin);
+            set_hidden(v->bar[i], wd < 1);
+            lv_setw(v->bar[i], wd);
         }
         const bool hot = in->temp > 80;
         set_tc(v->val[2], hot ? LV_RED : LV_INK);
         set_bg(v->bar[2], hot ? LV_RED : LV_BLUE);
+    }
+    // ---- the combat log: newest on top, the newest types in
+    for (int k = 0; k < 4; k++) {
+        const bool have = k < n_ev && ms - EV[k].born < 120000;
+        set_hidden(v->lt[k], !have), set_hidden(v->lb[k], !have), set_hidden(v->le[k], !have), set_hidden(v->lval[k], !have);
+        if (!have)
+            continue;
+        char e[24], t[12];
+        snprintf(t, sizeof(t), "%d:%02d", EV[k].tenths / 600, (EV[k].tenths / 10) % 60);
+        snprintf(e, sizeof(e), "%.23s", EV[k].e);
+        char *md = strstr(e, " MODE");   // "AIR MODE" -> "AIR": the bar is narrow
+        if (md)
+            *md = 0;
+        const uint32_t age = ms - EV[k].born;
+        const int le = (int)strlen(e);
+        if (k == 0 && age < (uint32_t)le * 28)
+            e[age / 28] = 0;
+        set_txt(v->lt[k], t);
+        set_txt(v->le[k], e);
+        const bool pb = strstr(EV[k].e, "PB") != NULL, bad = strstr(EV[k].e, "CRASH") || strstr(EV[k].e, "IMPACT") || strstr(EV[k].e, "LOST");
+        const bool trick = EV[k].v[0] == 'X' || strstr(EV[k].e, "FLIP") || strstr(EV[k].e, "ROLL") || strstr(EV[k].e, "SPIN");
+        lv_recol(v->lb[k], pb || trick ? LV_ORG : bad ? LV_RED : LV_BLUE);
+        set_tc(v->le[k], bad ? LV_RED : pb ? LV_ORG : LV_INK);
+        set_tc(v->lval[k], pb ? LV_ORG : LV_BLUE);
+        const char *val = k == 0 && age < (uint32_t)le * 28 ? "" : EV[k].v;
+        lv_rset(v->lval[k], LF(labl), S(154), P, val);
+        const float fade = k == 0 ? clampf(age / 200.0f) : 1;
+        lv_opa(v->lt[k], kin * fade), set_opa_img(v->lb[k], kin * fade);
     }
     // ---- mode: glyphs in on change; the slashes sweep once; colour is the state
     {
@@ -562,11 +832,12 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
         const lv_color_t mc = in->crash ? LV_AMB : !in->armed ? LV_GRN : LV_ORG;
         const float tm = v->t_mode ? (float)(ms - v->t_mode) : 9999;
         for (int i = 0; i < 3; i++) {
-            if (lv_obj_get_style_img_recolor(v->msl[i], 0).full != mc.full)
-                lv_obj_set_style_img_recolor(v->msl[i], mc, 0);
+            lv_recol(v->msl[i], mc);
             const float k = clampf((tm - i * 60) / 140.0f);
             set_opa_img(v->msl[i], kin * (0.25f + 0.75f * ease_out(k)));
             lv_setx(v->msl[i], (int)lrintf((104 + i * 16) * s - (1 - ease_out(k)) * 8 * s));
         }
     }
+#undef LF
+#undef S
 }

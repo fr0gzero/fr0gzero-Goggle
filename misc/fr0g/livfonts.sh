@@ -15,16 +15,20 @@ while i<len(a):
     else: o.append(a[i]); i+=1
 print(' '.join(o))")
 }
-mk xl 68 "0123456789" --wide 0.78
-mk tm 56 "0123456789:" --wide 0.78
-mk pc 41 "%" --wide 0.7 --wt 1.1
-mk rot 56 "0123456789." --rot 14 --wide 0.75
-mk rv 26 "V" --rot 14 --wt 1.1
-mk rcl 11 "CEL" --rot 14 --wide 1.3 --track 2.6
-mk lg 30 "0123456789. G-" --wide 1.25 --wt 1.08
-mk md 22 "0123456789/°C-" --wide 1.2 --wt 1.08
-mk lab 10.5 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" --wide 1.35 --wt 1.05 --track 2.6
-mk logo 36 "FROGZEPV" --wide 1.3 --wt 1.1
-mk fpv 44 "FPV" --wide 1.3 --wt 1.1
-mk mode 27 "ABCDEFGHIJKLMNOPRSTUVWXYZ<>/=+*%\$&@| 0123456789" --wide 1.2 --wt 1.05
-mk wm 15 "fr0gOS" --ttf "$EXO" --axes Weight=900 --sh 0.22
+# 6.2 Telemetry layout
+mk xl 48 "0123456789" --wide 0.78
+mk tm 42 "0123456789:" --wide 0.78
+mk pc 29 "%" --wide 0.7 --wt 1.1
+mk rot 44 "0123456789." --vsk 14 --wide 0.75
+mk rv 20 "V" --vsk 14 --wt 1.1
+mk rcl 12.5 "CEL" --vsk 14 --wide 1.3 --track 2.4
+mk lg 24 "0123456789. G-" --wide 1.25 --wt 1.08
+mk md 20 "0123456789/°C-+.A" --wide 1.2 --wt 1.08
+mk sm 12 "0123456789.:/-+KVA " --wide 1.2 --wt 1.08
+mk lab 10.5 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ " --wide 1.35 --wt 1.05 --track 2.6
+mk labl 12 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.:/%+" --wide 1.3 --wt 1.05 --track 1.6
+mk hdl 9.5 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Ø /" --wide 1.35 --wt 1.05 --track 1.3
+mk tiny 7.5 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Ø°-./: " --wide 1.35 --wt 1.1 --track 1.3
+mk brand 19 "FRØGZEO" --wide 1.3 --wt 1.1
+mk fpv 14 "FPV" --wide 1.3 --wt 1.1
+mk mode 24 "ABCDEFGHIJKLMNOPRSTUVWXYZ<>/=+*%\$&@| 0123456789" --wide 1.2 --wt 1.05

@@ -2400,8 +2400,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
 
     // histories
     static uint32_t h8 = 0, h2 = 0;
+    static int h8n = 0, h2n = 0;   // 6.2: bumps each sample (the Arcade bars redraw their traces on it)
     if (ms - h8 >= 125) {
-        h8 = ms;
+        h8 = ms, h8n++;
         push(h_g, HN, D.g10 / 10.0f), push(h_thr, HN, D.thr), push(h_lq, HN, D.lq);
         static int ev_seq = -1;
         memmove(h_ev, h_ev + 1, HN - 1);
@@ -2409,7 +2410,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ev_seq = F3.pop_seq;
     }
     if (ms - h2 >= 500) {
-        h2 = ms;
+        h2 = ms, h2n++;
         push(h_cell, HN, D.cv / 100.0f);
         push(h_da, 24, D.da / 10.0f);
         memmove(h_hd, h_hd + 1, sizeof(int) * 25);
@@ -3013,13 +3014,32 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                     odo_col(&u->cell, lv_color_mix(AX_RED, ccol, (uint8_t)(255 * clampf((a - 0.3f) / 0.4f))));
             }
         }
+        static char spec1[40], model[24];   // 6.0/6.2: the specs both race bars show
         {   // 6.0: 4-2's livery
-            liv_in_t li = {liv_on, armed, crash, air, bt_on, rc, thr_s, g_s, {0, 0, 0, 0}, tim, cell, mode, D.lq, an ? -1 : FG.vlq, core_c, hb_a, hb_k, own_bars};
+            {   // "MOBULA 6 / HDZ RACE" -> "MOBULA 6 HDZ": the bar is narrow
+                const char *m = fr0g_model(cn, an), *sl2 = strstr(m, " /");
+                snprintf(model, sizeof(model), "%.*s%s", sl2 ? (int)(sl2 - m) : (int)strlen(m), m, sl2 && !an ? " HDZ" : "");
+            }
+            {   // the FC and receiver for the specs line
+                const char *fc = "", *rx = "";
+                for (int i = 0; i < sn; i++)
+                    if (!strcmp(sl[i], "FC"))
+                        fc = sv[i];
+                    else if (!strcmp(sl[i], "RX"))
+                        rx = sv[i];
+                snprintf(spec1, sizeof(spec1), "%s  %s", fc, rx);
+            }
+            liv_in_t li = {.on = liv_on, .armed = armed, .crash = crash, .air = air, .bt_on = bt_on, .rc = rc,
+                           .thr = thr_s, .g = g_s, .tim = tim, .cell = cell, .mode = mode, .lq = D.lq, .vlq = an ? -1 : FG.vlq,
+                           .temp = core_c, .beat = hb_a, .beat_k = hb_k, .hide_apex = own_bars, .tenths = D.tenths,
+                           .gpk10 = F3.peak_g10, .da10 = (int)lrintf(da_s), .mah = D.mah, .dbm = D.rssi_dbm, .vtx8 = an ? 0 : FG.vtx_temp,
+                           .ch = FG.ch, .gbat = FG.gbat, .clock = FG.clock, .model = model, .spec1 = spec1,
+                           .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}, .hg = h_g, .hc = h_cell};
             bool rpm = false;   // M1..M4 are Betaflight's motor numbers; no RPM telemetry: they follow the throttle
             for (int k = 0; k < 4; k++)
                 rpm |= D.mot[k] > 0;
             for (int k = 0; k < 4; k++)
-                li.mot[k] = rpm ? clampf(D.mot[k] / (rfull * 0.7f)) : armed ? clampf(thr_s / 100.0f) : 0;
+                li.mot[k] = rpm ? clampf(D.mot[k] / (rfull * 0.7f)) : armed ? clampf(thr_s / 100.0f) : 0, li.rpm[k] = D.mot[k];
             liv_tick(f, u, ms, &li);
             set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
             set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
@@ -3027,8 +3047,18 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         {   // 6.1: 5-1's Arcade bars (the kit draws its own panels; Apex keeps the overlays, boot and report)
             zero_show(f, arc_on);
             if (arc_on) {
-                const int bl = bat_lvl > lbat ? bat_lvl : lbat;
-                zero_tick(f, ms, core_c, bl, rec_ms, (int)lrintf(15 * hb_a * hb_k));
+                static char spec2[32];
+                const char *vt = "";   // "WHOOP LITE  R1": the VTX and the channel it's on
+                for (int i = 0; i < sn; i++)
+                    if (!strcmp(sl[i], "VTX"))
+                        vt = sv[i];
+                snprintf(spec2, sizeof(spec2), "%s%s%s", vt, *vt ? "  " : "", FG.ch);
+                const zero_in_t zi = {.core = core_c, .battery = bat_lvl > lbat ? bat_lvl : lbat, .beat = (int)lrintf(15 * hb_a * hb_k),
+                                      .da10 = (int)lrintf(da_s), .vtx8 = an ? 0 : FG.vtx_temp, .recovered = rec_ms,
+                                      .hg = h_g, .hc = h_cell, .hl = h_lq, .hn = HN, .seq = h8n, .seq2 = h2n,
+                                      .model = model, .spec1 = spec1, .spec2 = spec2,
+                                      .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
+                zero_tick(f, ms, &zi);
             }
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
