@@ -258,7 +258,7 @@ int fr0g_warn_text(char *out, size_t n, uint32_t ms) {
     static int sev = 0;
     static uint32_t w_ms = 0;
     const int ct = core_temp(D.wtxt);
-    if (D.wtxt[0] && ct < 0 && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT") && !strstr(D.wtxt, "FLIP") && !strstr(D.wtxt, "CRASH")) {   // temperature: side bar only
+    if (D.wtxt[0] && ct < 0 && !wrn_ignored(D.wtxt) && !strstr(D.wtxt, "BAT") && !strstr(D.wtxt, "LAND") && !strstr(D.wtxt, "FLIP") && !strstr(D.wtxt, "CRASH")) {   // temperature: side bar only
         int k = 0;
         for (const char *q = D.wtxt; *q && k < 15; q++)
             if (!(*q == ' ' && (k == 0 || w[k - 1] == ' ')))

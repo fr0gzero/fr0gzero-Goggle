@@ -149,6 +149,9 @@ typedef struct {
     int rp_x, rp_y, rp_w, rp_hh, rp_tw, rp_ty, rp_sy, rp_cw;
     const lv_font_t *f_isl, *f_cap;
     // 5.4: every message glyphs in (the refined decode in fr0g_otxt.c)
+    otxt_t bw_v;            // 5.6 cell readout
+    lv_obj_t *bw_u, *bw_p[8], *bw_c;
+    int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
     uint32_t isl_seen, bc_seen, rp_seen;
     lv_obj_t *xhair;   // 5.4: a tiny dot at the centre of the picture
@@ -1446,6 +1449,132 @@ static void island_tick(ax_t *u, uint32_t ms, bool block) {
 
 // battery capsule: rises into place, the little battery drains to the real level, then it just sits there.
 // Low -> critical: it turns red and morphs to LAND NOW with one small nudge; never flashes
+
+// ---- 5.6 low cell: Overwatch-style. Under 3.70 V a row of slanted segments slides in bottom-right of the picture
+// with the live cell voltage over it. One segment per 0.05 V down to 3.30 (the last one fades with the fraction);
+// a lost segment chips off (flash, drop, fade). Segments white, amber under 3.50, red under 3.40; number stays white.
+// No flashing, no words. Leaves the same way it came once the cell reads healthy again.
+#define BW_N 8
+static lv_color_t b_pip[2][48 * 24];
+static lv_img_dsc_t d_pip[2];
+static void pip_make(int k, int pw, int ph, int sl) {
+    const int w = pw + sl;
+    for (int y = 0; y < ph; y++)
+        for (int x = 0; x < w; x++) {
+            int n = 0;
+            for (int j = 0; j < 4; j++)
+                for (int i = 0; i < 4; i++) {
+                    const float fy = y + (j + 0.5f) / 4, fx = x + (i + 0.5f) / 4 - sl * (1 - fy / ph);
+                    n += fx >= 0 && fx < pw;
+                }
+            b_pip[k][y * w + x] = argb(lv_color_white(), n / 16.0f);
+        }
+    dsc_init(&d_pip[k], b_pip[k], w, ph);
+}
+static struct {
+    float vf;
+    uint32_t last, below, above, on, off, chip[BW_N];
+    int lit;
+    bool vis;
+} BW;
+static void bw_tick(ax_t *u, uint32_t ms, bool block, bool armed) {
+    const float s = u->s;
+    const float dt = BW.last ? (ms - BW.last) / 1000.0f : 0;
+    BW.last = ms;
+    const float v = D.cv / 100.0f;
+    if (D.cv <= 0) {
+        BW.vf = 0;
+    } else {
+        BW.vf = BW.vf <= 0 ? v : BW.vf + (v - BW.vf) * clampf(dt / 0.35f);
+    }
+    const bool lo = BW.vf > 0.5f && BW.vf < 3.70f, hi = BW.vf >= 3.78f;
+    BW.below = lo ? (BW.below ? BW.below : ms | 1) : 0;
+    BW.above = hi ? (BW.above ? BW.above : ms | 1) : 0;
+    if (!BW.vis && BW.below && ms - BW.below >= 1000)
+        BW.vis = true, BW.on = ms | 1, BW.off = 0, BW.lit = BW_N, memset(BW.chip, 0, sizeof(BW.chip)), ot_delay(&u->bw_v, 90);
+    if (BW.vis && ((BW.above && ms - BW.above >= 3000) || (!armed && BW.vf >= 3.90f)))
+        BW.vis = false, BW.off = ms | 1;
+    lv_obj_t *all[BW_N + 2];
+    for (int i = 0; i < BW_N; i++)
+        all[i] = u->bw_p[i];
+    all[BW_N] = u->bw_u, all[BW_N + 1] = u->bw_c;
+    const bool gone = (!BW.vis && (!BW.off || ms - BW.off > 400)) || block || !BW.on;
+    if (gone) {
+        for (int i = 0; i < BW_N + 2; i++)
+            set_hidden(all[i], true);
+        ot_hide(&u->bw_v, true);
+        return;
+    }
+    // level
+    const float q = clampf((BW.vf - 3.30f) / 0.40f) * BW_N;
+    int lit = (int)ceilf(q);
+    if (lit < 1)
+        lit = 1;
+    if (BW.vis && lit < BW.lit) {
+        for (int i = lit; i < BW.lit; i++)
+            BW.chip[i] = ms | 1;
+        BW.lit = lit;
+    } else if (lit > BW.lit + 1)   // sag recovered a lot (a fresh pack): fill straight back
+        BW.lit = lit;
+    const lv_color_t pc = BW.vf < 3.40f ? AX_RED : BW.vf < 3.50f ? AX_ORG : AX_INK;
+    const int pw = u->bw_pw, gap = (int)lrintf(3 * s), step = pw + gap;
+    const int xr = u->SW - u->BAR - (int)lrintf(36 * s);   // right edge of the row
+    const int x0 = xr - (BW_N * step - gap) - u->bw_sl, y0 = u->bw_y;
+    const float tin = (float)(ms - BW.on), tout = BW.off ? (float)(ms - BW.off) : -1;
+    for (int i = 0; i < BW_N; i++) {
+        // in: left to right, slide from the left with a little lean; out: right to left, slide away left
+        float k = expo_out((tin - 40 - i * 26) / 200.0f), dx = -(1 - k) * 14 * s;
+        if (tout >= 0) {
+            const float ko = clampf((tout - (BW_N - 1 - i) * 18) / 150.0f);
+            k *= 1 - ko * ko, dx -= ko * ko * 18 * s;
+        }
+        float a, dy = 0;
+        lv_color_t c = pc;
+        if (i < BW.lit - 1 || (i == BW.lit - 1 && BW.lit == lit))
+            a = i == lit - 1 ? 0.35f + 0.65f * clampf(q - (lit - 1)) : 1;
+        else if (BW.chip[i] && ms - BW.chip[i] < 520) {   // chip: white flash, drop, fade to the empty slot
+            const float t = (ms - BW.chip[i]) / 520.0f;
+            c = lv_color_mix(AX_INK, pc, (uint8_t)(255 * clampf(1 - t * 3)));
+            a = 1 - 0.8f * t, dy = 5 * s * ease_out(t);
+        } else
+            a = 0.2f;
+        lv_obj_t *o = u->bw_p[i];
+        set_hidden(o, k <= 0.01f);
+        if (k > 0.01f) {
+            set_pos(o, x0 + i * step + (int)lrintf(dx), y0 + (int)lrintf(dy));
+            set_opa_img(o, a * k);
+            if (lv_obj_get_style_img_recolor(o, 0).full != c.full)
+                lv_obj_set_style_img_recolor(o, c, 0);
+        }
+    }
+    // the thin base rule under the row, drawn from the right
+    {
+        float k = expo_out((tin - 20) / 260.0f);
+        if (tout >= 0)
+            k *= 1 - clampf(tout / 260.0f);
+        const int w = (int)lrintf((BW_N * step - gap + u->bw_sl) * k);
+        set_hidden(u->bw_c, w < 2);
+        if (w >= 2)
+            set_xywh(u->bw_c, xr - w, y0 + u->bw_ph + (int)lrintf(4 * s), w, (int)lrintf(1 * s) < 1 ? 1 : (int)lrintf(1 * s));
+        set_opa_bg(u->bw_c, 0.35f);
+    }
+    // number: decodes in once, then just ticks
+    char b[8];
+    const int cv = (int)(BW.vf * 100);   // truncated: under 3.70 never reads 3.70
+    snprintf(b, sizeof(b), "%d.%02d", cv / 100, cv % 100);
+    ot_set(&u->bw_v, b);
+    ot_hide(&u->bw_v, false);
+    lv_obj_update_layout(u->bw_v.l);
+    float ka = clampf((tin - 80) / 160.0f);
+    if (tout >= 0)
+        ka *= 1 - clampf(tout / 180.0f);
+    ot_opa(&u->bw_v, (lv_opa_t)(255 * ka));
+    const int uw = lv_obj_get_width(u->bw_u);
+    ot_right(&u->bw_v, xr - uw - (int)lrintf(3 * s));
+    set_hidden(u->bw_u, false);
+    set_pos(u->bw_u, xr - uw, u->bw_uy);
+    set_opa_txt(u->bw_u, clampf((tin - 200) / 160.0f) * (tout >= 0 ? 1 - clampf(tout / 140.0f) : 1));
+}
 static void capsule_tick(ax_t *u, uint32_t ms, bool block) {
     lv_obj_t *parts[6] = {u->bc, u->bc_bo, u->bc_bn, u->bc_bf, u->bc_t, u->bc_v};
     if (!SL.b_on || block) {
@@ -1874,6 +2003,23 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         lv_obj_update_layout(u->bat_t.box);
         lv_obj_set_y(u->bat_pill, lv_obj_get_y(u->bat_t.box) - S(4));
         lv_obj_set_height(u->bat_pill, u->bat_t.ch + S(8));
+    }
+    {   // 5.6 low cell readout (see bw_tick)
+        const int k = fhd ? 1 : 0;
+        u->bw_pw = S(11), u->bw_ph = S(7), u->bw_sl = S(4);
+        pip_make(k, u->bw_pw, u->bw_ph, u->bw_sl);
+        u->bw_y = u->SH - S(44);
+        for (int i = 0; i < BW_N; i++) {
+            u->bw_p[i] = mkimg(R, &d_pip[k], 0, u->bw_y, u->bw_pw + u->bw_sl, u->bw_ph);
+            lv_obj_set_style_img_recolor_opa(u->bw_p[i], LV_OPA_COVER, 0);
+            lv_obj_set_style_img_recolor(u->bw_p[i], AX_INK, 0);
+        }
+        u->bw_c = mkrect(R, 0, 0, 1, 1, AX_INK, 0);
+        const int ny = u->bw_y - S(6) - lv_font_get_line_height(i34);
+        mkot(&u->bw_v, R, i34, AX_INK, 0, ny, "");
+        u->bw_u = mklab(R, i20, lv_color_hex(0x9AA3B0), 0, ny + (lv_font_get_line_height(i34) - i34->base_line) - (lv_font_get_line_height(i20) - i20->base_line), "V");
+        lv_obj_update_layout(u->bw_u);
+        u->bw_uy = lv_obj_get_y(u->bw_u);
     }
     const int rx = (u->SW - S(FG_W)) / 2;   // 5.3: the report is centred on the picture
     u->rc_bar = flashbar(R, rx, S(104), S(22), S(6), AX_RED);
@@ -2708,7 +2854,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
-            const bool on = bat_on_ms && !rc && !bt_on;   // 5.5: BAT LOW glyphs in again, no countdown
+            const bool on = false;   // 5.6: the cell readout replaces BAT LOW
             ot_hide(&u->bat_big, !on);
             set_hidden(u->bat_bar, !on);
             const bool tm_on = false;
@@ -2803,6 +2949,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         frame_tick(u, ms, crash, !armed && !crash, armed);
         island_tick(u, ms, true);    // 5.5: back to the glyph pops, no pill
         capsule_tick(u, ms, true);
+        bw_tick(u, ms, bt_on || rc, armed);
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
 }
