@@ -151,6 +151,8 @@ typedef struct {
     // 5.4: every message glyphs in (the refined decode in fr0g_otxt.c)
     otxt_t bw_v;            // 5.6 cell readout
     lv_obj_t *bw_u, *bw_p[8], *bw_c;
+    lv_obj_t *hb_tab, *hb_gl;   // 5.9 heartbeat on the CELL row
+    int hb_y, hb_h;
     int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
     uint32_t isl_seen, bc_seen, rp_seen;
@@ -1894,6 +1896,19 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->ccell = canvas(Rc, &u->hcell, b_cell[fhd], 0, S(120), iw, S(26));
     u->cell2 = txt(Rc, t11, AX_ORG, tw(lb, "CELL") + S(6), by(t11, S(112)), "");
     u->cell_tab = fill(Rb, x0 - S(7), S(112) - S(10), S(2), S(10), AX_ORG);
+    {   // 5.9 low cell heartbeat: a red tab on the bar's edge beside CELL and a red light it throws across the row
+        static lv_color_t b_hb[2][170 * GL_H];
+        static lv_img_dsc_t d_hb[2];
+        const int gw = S(110);
+        for (int y = 0; y < GL_H; y++)
+            for (int x = 0; x < gw; x++)
+                b_hb[fhd][y * gw + x] = argb(lv_color_white(), 0.55f * powf(1 - (float)x / gw, 1.7f));
+        dsc_init(&d_hb[fhd], b_hb[fhd], gw, GL_H);
+        u->hb_y = S(90), u->hb_h = S(58);
+        u->hb_gl = mkimg(Rb, &d_hb[fhd], S(4), u->hb_y, gw, u->hb_h);
+        lv_obj_set_style_img_recolor(u->hb_gl, AX_RED, 0), lv_obj_set_style_img_recolor_opa(u->hb_gl, 255, 0);
+        u->hb_tab = mkrect(Rb, S(3), u->hb_y, S(4), u->hb_h, AX_RED, 0);
+    }
     lv_obj_add_flag(u->cell_tab, LV_OBJ_FLAG_HIDDEN);
     // draw: amps right, mAh used as the secondary value after the label
     txt(Rc, lb, AX_DIM, 0, by(lb, S(166)), "DRAW");
@@ -2682,7 +2697,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         odo_col(&u->cell, ccol);
         set_txt(u->cell2, cell2);
         set_tc(u->cell2, bcol);
-        set_hidden(u->cell_tab, !lbat);
+        set_hidden(u->cell_tab, true);   // 5.9: the heartbeat tab took its place
         set_bg(u->cell_tab, bcol);
         set_txt(u->draw, draw);
         odo_set(&u->mah, mah, ms);
@@ -2961,7 +2976,30 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         frame_tick(u, ms, crash, !armed && !crash, armed);
         island_tick(u, ms, true);    // 5.5: back to the glyph pops, no pill
         capsule_tick(u, ms, true);
-        bw_tick(u, ms, bt_on || rc, armed);
+        bw_tick(u, ms, true, armed);   // 5.9: nothing on the picture; the state still runs for the heartbeat
+        {   // 5.9 heartbeat: lub-dub on the CELL row, quicker and harder as the cell drops; the number beats red
+            float kin = 0;
+            if (BW.vis && BW.on)
+                kin = expo_out((ms - BW.on) / 260.0f);
+            else if (BW.off && ms - BW.off < 260)
+                kin = 1 - ease_in3((ms - BW.off) / 240.0f);
+            const bool hb = kin > 0.01f && !bt_on && !rc;
+            set_hidden(u->hb_tab, !hb), set_hidden(u->hb_gl, !hb);
+            if (hb) {
+                const float L = clampf((3.70f - BW.vf) / 0.32f);
+                const float per = 1900 - 1100 * L;
+                const float ph = fmodf((float)ms, per) / per;
+                const float b1 = expf(-(ph - 0.06f) * (ph - 0.06f) / 0.0011f), b2 = 0.75f * expf(-(ph - 0.22f) * (ph - 0.22f) / 0.0011f);
+                const float a = clampf(b1 + b2);
+                const int h = (int)lrintf(u->hb_h * kin);
+                set_xywh(u->hb_tab, (int)lrintf(3 * s), u->hb_y + (u->hb_h - h) / 2, (int)lrintf(4 * s), h);
+                set_opa_bg(u->hb_tab, 0.45f + 0.55f * a);
+                set_xywh(u->hb_gl, (int)lrintf(4 * s), u->hb_y + (u->hb_h - h) / 2, lv_obj_get_width(u->hb_gl), h);
+                set_opa_img(u->hb_gl, (0.15f + 0.85f * a) * (0.6f + 0.4f * L) * kin);
+                if (a > 0.3f)
+                    odo_col(&u->cell, lv_color_mix(AX_RED, ccol, (uint8_t)(255 * clampf((a - 0.3f) / 0.4f))));
+            }
+        }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
 }
