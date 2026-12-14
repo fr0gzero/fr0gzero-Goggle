@@ -1061,25 +1061,25 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
 
     // ---- the island: one capsule at the top of the picture for mode changes, tricks, PBs and crash mode
     u->f_isl = t16;
-    u->isl_h = S(30), u->isl_y = S(16);
+    u->isl_h = S(36), u->isl_y = S(16);   // 5.4: a size up, easier to read in the goggles
     u->isl = mkpill(R, u->isl_h);
-    u->isl_dot = mkrect(R, 0, 0, S(8), S(8), AX_GRN, LV_RADIUS_CIRCLE);
+    u->isl_dot = mkrect(R, 0, 0, S(9), S(9), AX_GRN, LV_RADIUS_CIRCLE);
     u->isl_t = mklab(R, t16, AX_INK, 0, 0, "");
     u->isl_v = mklab(R, t16, AX_GRN, 0, 0, "");
 
     // ---- battery capsule at the bottom of the picture: a little battery, what to do, the cell voltage
     u->f_cap = t16;
-    u->bc_h = S(30), u->bc_y = u->SH - S(26) - u->bc_h;
+    u->bc_h = S(36), u->bc_y = u->SH - S(26) - u->bc_h;
     u->bc = mkpill(R, u->bc_h);
-    u->bc_fw = S(18);
+    u->bc_fw = S(22);
     u->bc_bo = box(R);
-    lv_obj_set_size(u->bc_bo, u->bc_fw + S(4), S(11));
+    lv_obj_set_size(u->bc_bo, u->bc_fw + S(4), S(13));
     lv_obj_set_style_radius(u->bc_bo, S(2), 0);
     lv_obj_set_style_border_width(u->bc_bo, (int)fmaxf(1, lrintf(1.5f * s)), 0);
     lv_obj_set_style_border_color(u->bc_bo, AX_ORG, 0);
     lv_obj_add_flag(u->bc_bo, LV_OBJ_FLAG_HIDDEN);
-    u->bc_bn = mkrect(R, 0, 0, S(2), S(5), AX_ORG, 0);
-    u->bc_bf = mkrect(R, 0, 0, 1, S(5), AX_ORG, S(1));
+    u->bc_bn = mkrect(R, 0, 0, S(2), S(6), AX_ORG, 0);
+    u->bc_bf = mkrect(R, 0, 0, 1, S(7), AX_ORG, S(1));
     u->bc_t = mklab(R, t16, AX_INK, 0, 0, "");
     u->bc_v = mklab(R, t16, AX_ORG, 0, 0, "");
     (void)t13;
@@ -1399,7 +1399,7 @@ static void island_tick(ax_t *u, uint32_t ms, bool block) {
     set_opa_bg(u->isl, 0.90f * bga);
     set_border_col(u->isl, SL.ic);
     set_opa_border(u->isl, 0.55f * bga);
-    const int ds = (int)lrintf(8 * s), lh = lv_font_get_line_height(u->f_isl);
+    const int ds = (int)lrintf(9 * s), lh = lv_font_get_line_height(u->f_isl);
     // the content is laid out for the full width and centred, so it doesn't shift as the capsule springs
     const int cx = u->SW / 2 - (int)W / 2;
     set_pos(u->isl_dot, cx + (int)lrintf(12 * s), iy + (u->isl_h - ds) / 2);
@@ -1459,7 +1459,7 @@ static void capsule_tick(ax_t *u, uint32_t ms, bool block) {
     set_pos(u->bc_bo, gx, gy);
     set_border_col(u->bc_bo, SL.bcol);
     set_opa_border(u->bc_bo, ag);
-    set_xywh(u->bc_bn, gx + gw, gy + (gh - (int)lrintf(5 * s)) / 2, nub, (int)lrintf(5 * s));
+    set_xywh(u->bc_bn, gx + gw, gy + (gh - (int)lrintf(6 * s)) / 2, nub, (int)lrintf(6 * s));
     set_bg(u->bc_bn, SL.bcol), set_opa_bg(u->bc_bn, ag);
     const int pad = (int)lrintf(2 * s), fw = (int)lrintf(u->bc_fw * fill);
     set_xywh(u->bc_bf, gx + pad, gy + pad, fw < 1 ? 1 : fw, gh - 2 * pad);
@@ -1881,7 +1881,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         }
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
-    slick_make(u, fhd, R, lb, t11, t12, t13, i16, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
+    slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
