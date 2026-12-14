@@ -15,20 +15,15 @@
 LV_FONT_DECLARE(fr0g_dos_16);
 LV_FONT_DECLARE(fr0g_dos_32);
 
-// VGA palette; 5.0: theme 1 = Fortu's court (gold, lavender, royal purple)
-int fr0g_dos_theme = 0;
-static const char *C_W = "FFFFFF", *C_G = "AAAAAA", *C_D = "555555", *C_OK = "55FF55", *C_Y = "FFFF55", *C_R = "FF5555",
-                  *C_C = "55FFFF", *C_M = "FF55FF";
-static bool FT;   // this tick runs the Fortu wording
-#define LB(a, b) (FT ? (b) : (a))
-static void dos_palette(void) {
-    FT = fr0g_dos_theme == 1;
-    if (FT)
-        C_W = "FFE9A8", C_G = "9A86B5", C_D = "4A3A66", C_OK = "FFD23F", C_Y = "FFB347", C_R = "FF5A6E", C_C = "F2ECFF", C_M = "E0B12F";
-    else
-        C_W = "FFFFFF", C_G = "AAAAAA", C_D = "555555", C_OK = "55FF55", C_Y = "FFFF55", C_R = "FF5555", C_C = "55FFFF", C_M = "FF55FF";
-}
-static lv_color_t dos_bg(void) { return lv_color_hex(FT ? 0x120A1C : 0x000000); }
+// VGA palette
+#define C_W "FFFFFF"
+#define C_G "AAAAAA"
+#define C_D "555555"
+#define C_OK "55FF55"
+#define C_Y "FFFF55"
+#define C_R "FF5555"
+#define C_C "55FFFF"
+#define C_M "FF55FF"
 
 #define T_ON 230
 #define T_TEXT 260
@@ -180,7 +175,6 @@ static void check_line(char *out, size_t on, int t, int t0, int t_ok, const char
 }
 
 bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
-    dos_palette();
     const int32_t t = (int32_t)(ms - ms0);
     const bool live = show && t >= 0 && t < DOS_T_OFF;
     if (ms0 != d->ms0)
@@ -204,7 +198,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         }
         if (a < 160) {
             const float p = a / 160.0f, e = p * p;
-            dos_geom(d, d->W, (int)lrintf(d->H * (1 - e)) + 2, lv_color_mix(lv_color_hex(0xDDEBFF), dos_bg(), (uint8_t)(255 * e)));
+            dos_geom(d, d->W, (int)lrintf(d->H * (1 - e)) + 2, lv_color_mix(lv_color_hex(0xDDEBFF), lv_color_hex(0x000000), (uint8_t)(255 * e)));
         } else {
             const float p = (a - 160) / 120.0f;
             dos_geom(d, (int)lrintf(d->W * (1 - p) * (1 - p)) + 2, 2, lv_color_hex(0xDDEBFF));
@@ -219,13 +213,13 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             dos_geom(d, (int)lrintf(d->W * (t / 90.0f)), 2, lv_color_hex(0xDDEBFF));
         else {
             const float p = (t - 90) / (float)(T_ON - 90), e = 1 - (1 - p) * (1 - p);
-            dos_geom(d, d->W, (int)lrintf(d->H * e) + 2, lv_color_mix(dos_bg(), lv_color_hex(0xDDEBFF), (uint8_t)(255 * e)));
+            dos_geom(d, d->W, (int)lrintf(d->H * e) + 2, lv_color_mix(lv_color_hex(0x000000), lv_color_hex(0xDDEBFF), (uint8_t)(255 * e)));
         }
         for (int i = 0; i < DOS_ROWS; i++)
             row_set(d, i, "");
         return true;
     }
-    dos_geom(d, d->W, d->H, dos_bg());
+    dos_geom(d, d->W, d->H, lv_color_hex(0x000000));
 
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
@@ -242,7 +236,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     if (t >= T_TEXT) {
         l = (dl_t){"", 0};
         dl_put(&l, C_W, "fr0gOS");
-        snprintf(b, sizeof(b), FT ? " %s - COURT OF FORTU" : " POST %s", FR0G_VERSION);
+        snprintf(b, sizeof(b), " POST %s", FR0G_VERSION);
         dl_put(&l, C_G, b);
         dl_fill(&l, NULL, " ", DOS_COLS - 20);
         dl_put(&l, C_D, "(C) 2026 FR0G ZERO ");
@@ -255,7 +249,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     // 2 craft
     if (t >= 520) {
         l = (dl_t){"", 0};
-        dl_put(&l, C_G, LB("CRAFT   ", "REALM   "));
+        dl_put(&l, C_G, "CRAFT   ");
         snprintf(b, sizeof(b), "MK%s", cn[0] ? cn : "?");
         dl_put(&l, C_W, b);
         dl_put(&l, NULL, "  ");
@@ -265,7 +259,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     // 3 cpu / target
     if (t >= 700) {
         l = (dl_t){"", 0};
-        dl_put(&l, C_G, LB("CPU     ", "CROWN   "));
+        dl_put(&l, C_G, "CPU     ");
         if (cr && cr->mhz)
             snprintf(b, sizeof(b), "%s @ %dMHZ", cr->mcu, cr->mhz);
         else
@@ -283,7 +277,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         const int ram = cr && cr->ram_k ? cr->ram_k : 128;
         const int k = clampi((t - 880) * ram / 520, 0, ram) / 4 * 4;
         l = (dl_t){"", 0};
-        dl_put(&l, C_G, LB("MEMORY  ", "VAULT   "));
+        dl_put(&l, C_G, "MEMORY  ");
         snprintf(b, sizeof(b), "%5dK", t >= 1400 ? ram : k);
         dl_put(&l, C_W, b);
         if (t >= 1400) {
@@ -297,19 +291,19 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     }
     // 6.. checks
     if (t >= 1500)
-        check_line(r[6], sizeof(r[6]), t, 1500, 1780, LB("IMU", "COMPASS"), "ATTITUDE", "", D.att_ok ? "  OK  " : " ---- ", D.att_ok ? C_OK : C_D);
+        check_line(r[6], sizeof(r[6]), t, 1500, 1780, "IMU", "ATTITUDE", "", D.att_ok ? "  OK  " : " ---- ", D.att_ok ? C_OK : C_D);
     if (t >= 1800) {
         const char *rx = spec(cn, "RX");
         if (D.rssi_dbm)
             snprintf(v, sizeof(v), "LQ %d  %dDBM", D.lq, D.rssi_dbm);
         else
             snprintf(v, sizeof(v), "LQ %d", D.lq);
-        check_line(r[7], sizeof(r[7]), t, 1800, 2080, LB("RADIO", "HERALD"), rx ? rx : "ELRS", v, D.lq > 0 ? "  OK  " : " WAIT ", D.lq > 0 ? C_OK : C_Y);
+        check_line(r[7], sizeof(r[7]), t, 1800, 2080, "RADIO", rx ? rx : "ELRS", v, D.lq > 0 ? "  OK  " : " WAIT ", D.lq > 0 ? C_OK : C_Y);
     }
     if (t >= 2100) {
         if (an) {
             snprintf(v, sizeof(v), "%s", FG.ch);
-            check_line(r[8], sizeof(r[8]), t, 2100, 2380, LB("VIDEO", "SCRYING"), "ANALOG", v, "  OK  ", C_OK);
+            check_line(r[8], sizeof(r[8]), t, 2100, 2380, "VIDEO", "ANALOG", v, "  OK  ", C_OK);
         } else {
             const char *vt = spec(cn, "VTX");
             if (FG.vlq >= 0)
@@ -317,12 +311,12 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             else
                 snprintf(v, sizeof(v), "%s", FG.ch);
             const bool ok = FG.vlq < 0 || FG.vlq >= 5;
-            check_line(r[8], sizeof(r[8]), t, 2100, 2380, LB("VIDEO", "SCRYING"), vt ? vt : "HDZERO", v, ok ? "  OK  " : " WEAK ", ok ? C_OK : C_Y);
+            check_line(r[8], sizeof(r[8]), t, 2100, 2380, "VIDEO", vt ? vt : "HDZERO", v, ok ? "  OK  " : " WEAK ", ok ? C_OK : C_Y);
         }
     }
     if (t >= 2400) {
         const char *cam = spec(cn, "CAM");
-        check_line(r[9], sizeof(r[9]), t, 2400, 2680, LB("CAMERA", "EYE"), cam ? cam : (an ? "ANALOG" : "HDZERO"), "", "  OK  ", C_OK);
+        check_line(r[9], sizeof(r[9]), t, 2400, 2680, "CAMERA", cam ? cam : (an ? "ANALOG" : "HDZERO"), "", "  OK  ", C_OK);
     }
     if (t >= DOS_T_MOT) {
         const char *mot = spec(cn, "MOT");
@@ -337,7 +331,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         snprintf(mv, sizeof(mv), "%s", l.s);
         // check_line colours the value cyan; the motors carry their own colours, so build this one by hand
         dl_t m2 = {"", 0};
-        dl_put(&m2, C_G, LB("MOTORS  ", "WINGS   "));
+        dl_put(&m2, C_G, "MOTORS  ");
         dl_put(&m2, C_W, mot ? mot : "4X ESC");
         dl_put(&m2, NULL, "  ");
         strncat(m2.s, mv, sizeof(m2.s) - strlen(m2.s) - 1), m2.n += l.n;
@@ -356,7 +350,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             snprintf(v, sizeof(v), "%d.%02dV PER CELL", D.cv / 100, D.cv % 100);
         const char *st = D.cv < 250 ? " USB  " : D.cv >= 370 ? "  OK  " : D.cv >= 350 ? " LOW  " : " FLAT ";
         const char *sc = D.cv < 250 ? C_Y : D.cv >= 370 ? C_OK : D.cv >= 350 ? C_Y : C_R;
-        check_line(r[11], sizeof(r[11]), t, 3700, 3960, LB("BATTERY", "TREASURY"), "", v, st, sc);
+        check_line(r[11], sizeof(r[11]), t, 3700, 3960, "BATTERY", "", v, st, sc);
     }
     if (t >= 3950) {
         if (core_c >= 0)
@@ -365,18 +359,18 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             snprintf(v, sizeof(v), "--");
         const char *st = core_c < 0 ? " ---- " : core_c > 80 ? " HOT  " : core_c > 70 ? " WARM " : "  OK  ";
         const char *sc = core_c < 0 ? C_D : core_c > 80 ? C_R : core_c > 70 ? C_Y : C_OK;
-        check_line(r[12], sizeof(r[12]), t, 3950, 4200, LB("FC TEMP", "FORGE"), "", v, st, sc);
+        check_line(r[12], sizeof(r[12]), t, 3950, 4200, "FC TEMP", "", v, st, sc);
     }
     if (t >= 4200) {
         snprintf(v, sizeof(v), "DVR %s  %s", FG.nosd ? "NO SD" : FG.rec ? "REC" : "OFF", FG.gbat);
-        check_line(r[13], sizeof(r[13]), t, 4200, 4460, LB("GOGGLE", "LOOKOUT"), "HDZERO GOGGLE 2", v, FG.nosd ? "NO SD " : "  OK  ", FG.nosd ? C_Y : C_OK);
+        check_line(r[13], sizeof(r[13]), t, 4200, 4460, "GOGGLE", "HDZERO GOGGLE 2", v, FG.nosd ? "NO SD " : "  OK  ", FG.nosd ? C_Y : C_OK);
     }
     // 15 records
     if (t >= 4550) {
         int g10, spin, ten;
         f3_records(&g10, &spin, &ten);
         l = (dl_t){"", 0};
-        dl_put(&l, C_G, LB("RECORDS ", "LEGENDS "));
+        dl_put(&l, C_G, "RECORDS ");
         if (g10 || spin || ten) {
             snprintf(b, sizeof(b), "MAX G %d.%d", g10 / 10, g10 % 10);
             dl_put(&l, C_M, b);
@@ -385,19 +379,19 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             snprintf(b, sizeof(b), "   LONGEST %d:%02d", ten / 600, (ten / 10) % 60);
             dl_put(&l, C_M, b);
         } else
-            dl_put(&l, C_D, LB("NONE YET. GO SET SOME.", "NO LEGENDS YET. GO WRITE SOME."));
+            dl_put(&l, C_D, "NONE YET. GO SET SOME.");
         dl_cut(l.s, clampi((t - 4550) / 12, 0, DOS_COLS), r[15], sizeof(r[15]));
     }
     // 17 command
     if (t >= 4900) {
         l = (dl_t){"", 0};
         dl_put(&l, C_G, "C:\\FR0G> ");
-        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:%s", cn[0] ? cn : "?", LB("APEX", "FORTU"));
+        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:APEX", cn[0] ? cn : "?");
         dl_put(&l, C_W, b);
         const int k = clampi(9 + (t - 5050) / 30, 9, l.n);
         dl_cut(l.s, k, r[17], sizeof(r[17]));
         if (t < DOS_T_LOAD && (t / 260) % 2 == 0)
-            { char cur[16]; snprintf(cur, sizeof(cur), "#%s _#", C_W); strncat(r[17], cur, sizeof(r[17]) - strlen(r[17]) - 1); }
+            strncat(r[17], "#" C_W " _#", sizeof(r[17]) - strlen(r[17]) - 1);
     }
     // 18 loading (the side bars sweep with it)
     if (t >= DOS_T_LOAD) {
@@ -407,7 +401,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         p = 1 - (1 - p) * (1 - p);
         const int k = (int)lrintf(p * N);
         l = (dl_t){"", 0};
-        dl_put(&l, C_G, LB("LOADING ", "SUMMON  "));
+        dl_put(&l, C_G, "LOADING ");
         char bar[200] = "";
         for (int i = 0; i < k; i++)
             strcat(bar, "\xe2\x96\x88");
@@ -423,8 +417,8 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     // 19 ready
     if (t >= DOS_T_LOAD + 1000) {
         l = (dl_t){"", 0};
-        dl_put(&l, C_W, LB("READY.", "THE REALM IS READY."));
-        dl_put(&l, C_G, LB(" ARM TO FLY", " ARM TO RIDE"));
+        dl_put(&l, C_W, "READY.");
+        dl_put(&l, C_G, " ARM TO FLY");
         if ((t / 260) % 2 == 0)
             dl_put(&l, C_W, "_");
         snprintf(r[19], sizeof(r[19]), "%s", l.s);

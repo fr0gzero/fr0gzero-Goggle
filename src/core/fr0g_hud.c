@@ -578,8 +578,6 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_pinball_create(fhd, parent);
     fr0g_navy_create(fhd, parent);
     fr0g_apex_create(fhd, parent);
-    fr0g_fortu_create(fhd, parent);
-    fr0g_fx_create(fhd, parent);   // after the themes: drawn on top of their bars
     fr0g_scope_create(fhd, parent);
     {   // analog with no ELRS telemetry yet: say so, with counters, instead of blank bars
         LV_FONT_DECLARE(fr0g_dvb_13);
@@ -1130,17 +1128,15 @@ static void tick(lv_timer_t *tm) {
     // analog quads (ELRS telemetry): 7 Glass Cockpit, 6-1 Blueprint, 4-1 Swiss Mono, anything else Night Vision
     const bool an = D.analog;
     const bool gouache = false, arcade = false, swiss = false,
-               pit = false, amber = false;
-    // 5.0: 4-2 is Fortu (dragon + royal banner, designed with Bree); Apex on every other quad, HDZero and analog
-    const bool fortu = live && !an && !strcmp(cn, "4-2");
-    const bool apex = live && !fortu;
+               pit = false, amber = false, apex = live;   // 3.4: Apex on every quad, HDZero and analog
     // parked: Old Navy, Scope, Pinball, the analog themes
     const bool navy = false, pinball = false, scope = false;
     const int an_theme = -1;
+    (void)cn;
     for (int f = 0; f < 2; f++)
         if (created[f])
-            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex || fortu);
-    fr0g_own_osd = live && (amber || swiss || pit || an || pinball || navy || scope || apex || fortu);
+            set_hidden(U[f].root, !live || gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex);
+    fr0g_own_osd = live && (amber || swiss || pit || an || pinball || navy || scope || apex);
     {
         const bool an_src = g_source_info.source == SOURCE_AV_MODULE;
         for (int f = 0; f < 2; f++)
@@ -1172,8 +1168,6 @@ static void tick(lv_timer_t *tm) {
         fr0g_pinball_tick(ms, -1, false);
         fr0g_navy_tick(ms, -1, false);
         fr0g_apex_tick(ms, -1, false);
-        fr0g_fortu_tick(ms, -1, false);
-        fr0g_fx_tick(ms, false, 0, false);
         fr0g_scope_tick(ms, -1, false);
         fr0g3_tick(ms, false);
         return;
@@ -1196,10 +1190,8 @@ static void tick(lv_timer_t *tm) {
     fr0g_pinball_tick(ms, card_t, pinball);
     fr0g_navy_tick(ms, card_t, navy);
     fr0g_apex_tick(ms, card_t, apex);
-    fr0g_fortu_tick(ms, card_t, fortu);
-    fr0g_fx_tick(ms, apex || fortu, fortu ? 1 : 0, D.analog);
     fr0g_scope_tick(ms, card_t, scope);
-    if (gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex || fortu)
+    if (gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex)
         return;
 
     // history (4 Hz)
