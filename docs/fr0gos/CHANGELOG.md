@@ -1,0 +1,86 @@
+# fr0gOS changelog
+
+Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
+
+## fr0gOS 6.x
+
+- **2026-12-14** `d209ca5` 6.2: fused race bars - 4-2 Telemetry livery (FRØGZERO brand + handles up top, compact THROTTLE, G trace, both sticks with trails, motor kRPM, cell trend + heartbeat, LQ/VID/FC rows, combat log, specs footer) and 5-1 Arcade Max (no tower; labelled throttle, G trace, both sticks, motor RPM, specs, cell trend + draw, LQ history, FC/VTX temps, combat log, FR0GZERO FPV footer)
+- **2026-12-14** `6625338` 6.1: the parked 2.x HUD keeps one frog face - frees room in the app image for 5-1's Arcade frog
+- **2026-12-14** `781b716` 6.1: 5-1 Arcade bars (Tom's Frog Zero Arcade kit: animated pixel frog, throttle stack, G bar, motor RPM rows, REC timer, pack cells, link tower, FC chip, mode chips); low cell beats in the pack panel's frame
+- **2026-12-14** `c1fe1da` 6.0: parked themes (Gouache, Amber, Arcade, Swiss, Pit, analog, Pinball, Old Navy, Scope) no longer built into the HUD - frees the app image for the Livery fonts
+- **2026-12-14** `f18f93d` 6.0: 4-2 Livery - Tom's white/blue/orange race-livery bars with a squared racing italic drawn from the mock-up; throttle arrow, chevrons, G slashes, motor fills, climbing cell readout with heartbeat, link rules, glyph-in mode
+
+## fr0gOS 5.x
+
+- **2026-12-14** `dc0f892` 5.9: low cell = heartbeat on the CELL row (red edge tab + light, lub-dub, quicker as it drops, number beats red); nothing on the picture
+- **2026-12-14** `512c93b` 5.8: side bars fill with stripes again - green for disarmed (slow drift), amber hazard for crash mode (crawl)
+- **2026-12-14** `cf1801d` 5.7: angle/horizon off pops ACRO MODE ON
+- **2026-12-14** `9190851` 5.6: low cell readout rebuilt Overwatch-style (slanted segments + live cell volts under 3.70, bottom-right of the picture); BAT LOW, LAND NOW and Betaflight battery warnings gone
+- **2026-12-14** `d153a04` 5.5: no edge light down the sides; glyph pops and BAT LOW back (no pill, no capsule, no countdown)
+- **2026-12-14** `2e21af4` 5.4: messages glyph in again (refined decode: jittered lock-on, symbols then letters homing in, dim to bright), centre dot
+- **2026-12-14** `28116e0` 5.4: Apex on every quad again (Slab reverted); island and battery capsule a size up
+- **2026-12-14** `f779f7d` Revert "5.4: Slab theme for 4-1 (Tom's black-bar mock-up): huge condensed numerals, stripe throttle meter, G bar, ruled motor grid, battery bar, mode | AIR row"
+- **2026-12-14** `598cb86` 5.4: Slab theme for 4-1 (Tom's black-bar mock-up): huge condensed numerals, stripe throttle meter, G bar, ruled motor grid, battery bar, mode | AIR row
+- **2026-12-14** `364a72d` 5.3: slick layer - crash mode floods the bars and spills hazard light into the picture with corner brackets, calm disarmed edge, red arming flash, island pops, battery capsule (no countdown), glass boot console, glass session report with count-ups and a graph playhead
+- **2026-12-14** `0fa5848` 5.2: high-fidelity gauges (SDF LED arcs with glow), tach ring per motor, LED history columns, chip wipe edge
+- **2026-12-14** `30a3623` Back to 4.9: revert Fortu (5.0) and the surge edges / horizon bridge / barcode (5.1)
+- **2026-12-13** `ddd3af9` 5.1: surge edges (cockpit closes in on acceleration along the camera axis, pulls back on braking), subtle horizon bridge (fisheye model), flight barcode rails + bbdecode.py
+- **2026-12-13** `67fe28c` 5.0: Fortu sprites load from the SD card (fr0g/fortu/*.bin) - embedded they overflowed the 8 MB app partition
+- **2026-12-13** `909164d` 5.0: Fortu theme for 4-2 (dragon breathes fire = battery, royal banner = signal, court-themed POST); Apex stays on every other quad
+
+## fr0gOS 4.x
+
+- **2026-12-04** `bba005c` 6-1: Lucid FC is an AT32F435 (288 MHz, 384K), not an H743
+- **2026-12-04** `518dcdf` 4.9: session report flight graph grows to three lanes: power (throttle + cell), link (video signal + radio LQ, dropouts marked), G (around 1 G, peak marked)
+- **2026-12-04** `99ca669` 4.8: analog gets one big stick per column; right bar meets the picture (5 px HDZero, 10 px analog) with its edge stripes, bands and arming light moving with it
+- **2026-12-04** `4164515` 4.7: Bloom motor panel, G trace centred on 1 G and scaled to the flight, flight graph in the session report, bigger analog sticks with readouts
+- **2026-12-04** `ccdb65b` 4.6: DVR review fixes: fresh pack clears BAT LOW at once, wider right-edge cover on analog, GOG label on the goggle battery, clean log per flight, TOP RPM in the report when there were no spins
+- **2026-12-04** `19c13e0` 4.5: right bar reaches 3 px over the black sliver between the video and the column
+- **2026-12-04** `76c17e6` 4.5: ANGLE MODE and HORIZON pop ON/OFF like AIR MODE (logged too)
+- **2026-12-04** `887791d` 4.4: TOTAL AIRTIME in the session report; BAT LOW stays at least 5 s (and until 5 s healthy); time left on an orange pill that wipes open, digits roll in, a light glints across
+- **2026-12-04** `258415d` 4.3: STILL I RISE after 4 s of real flight following a crash (letters rise out of the stripe, float away)
+- **2026-12-03** `3cd4a04` 4.2: radio sticks straight from the handset, persistent BAT LOW countdown, LIKE & SUB with GitHub, crisp frog and heart
+- **2026-12-03** `55a45e1` 4.1: boot console, like & subscribe card, quiet low battery, crash/disarmed skins, proven recovery, adaptive HUD rate
+- **2026-12-03** `b9450f7` 4.0: refinement pass
+
+## fr0gOS 3.x
+
+- **2026-12-03** `0ae62c2` 3.60: crash mode: hazard bands, amber edges, CRASH chip, alert; RECOVERED splash after a turtle flip and takeoff
+- **2026-12-03** `0ed7ee1` 3.52: fix HUD flicker: OSD thread could stamp seen_ms after the tick read the clock, wrapping (ms - seen_ms) and dropping 'live' for a frame
+- **2026-12-02** `f93b391` 3.51: HUD at 30 Hz and only the on-screen resolution draws (full-refresh goggle was starving: flicker)
+- **2026-12-02** `8d32649` 3.50: white text over video with colour stripes, persistent typewriter, G arc replaces RPM arc, FC temperature in the side bar, no FC HOT / MAX G / MAX RPM / BATT LOW / CPU HOT in log, gimbals without prediction, fewer redraws (flicker)
+- **2026-12-02** `1f2354b` 3.40: Apex on every quad (analog: small stick pair + stick trace), glyph-decode / typewriter text instead of shadows, predictive stick smoothing
+- **2026-12-02** `b89af58` 3.30: smooth anti-aliased stick gimbals: big one-per-side on HDZero (Apex, Old Navy), small pair on analog Scope
+- **2026-12-02** `57f198e` 3.21: one low-battery/warning alert for Scope, Old Navy and Apex: over the video, crisp blink, no sidebar overlap
+- **2026-12-02** `58fb473` 3.20: Apex theme for 5-1 (F1 telemetry: curved throttle/RPM arcs, motor bars, histories)
+- **2026-12-02** `458cee6` 3.11: Old Navy shows Betaflight warnings (crash flip, rxloss, FC hot) under the fuel gauge
+- **2026-12-02** `284f252` 3.10: Old Navy theme for 4-2, Scope rework for 4-1: text-only overlays, flashing low battery, spec sheets, no signal bars
+- **2026-12-02** `7f64c2d` 3.03: parse compact fr0g v2 telemetry (fast frame 0xF1, name 0xF2)
+- **2026-12-02** `c85e6d0` 3.02: local flight clock between slow ELRS frames, int8 RSSI fix
+- **2026-12-02** `3dafd55` 3.01: analog with no ELRS telemetry shows a waiting panel with frame counters
+- **2026-12-02** `cf8218c` 3.0: trick detector (named tricks with spin rate), flight recap, per-quad records, battery pace, stick ribbons/traces, attitude that wakes up; Pinball theme (4-2), Scope theme (4-1 analog)
+
+## fr0gOS 2.x
+
+- **2026-12-02** `69ac433` 2.18: no-motion Auto Off can't dim/blank the goggles or drop the receiver while a quad is armed
+- **2026-12-02** `192c4ac` 2.17: analog quads get the HUD from ELRS telemetry (via the backpack passthrough): Glass Cockpit (7), Blueprint (6-1), Swiss Mono (4-1), Night Vision (others); goggle status in the bars
+- **2026-12-02** `c1f45bc` 2.16: goggle status (signal, VLQ, DVR, goggle battery, clock, VTX temp, channel) drawn in the Pit Wall and amber side bars, stock overlay hidden; log cleanup (no FREEFALL, AIR MODE, MODE, LIFTOFF, BATTERY %, SEND IT; IMPACT at 6 G)
+- **2026-12-02** `861ac85` 2.15: Pit Wall theme on 4-2 (Swiss Mono parked), flip/loop counter
+- **2026-12-02** `f4ee7c7` 2.14: Swiss Mono theme for 4-2 (replaces 16-bit), battery colour ramp on every theme, ground grids no longer scroll
+- **2026-12-01** `3f1d8ec` 2.13: analog ratio remembered separately for NTSC and PAL cameras
+- **2026-12-01** `297162d` 2.12: analog NTSC/PAL auto-detect follows the signal (fixes PAL cams garbling after 0.5 s on Goggle 2)
+- **2026-12-01** `6ad8b75` 2.11 goggle: fix upside-down pitch (Betaflight pitch is nose-down positive); new horizons - teal synthetic vision with a perspective grid, amber wireframe ground, arcade Mode-7 checkerboard floor; floors scroll with throttle while armed
+- **2026-12-01** `312ca1e` 2.9: log why the quad disarmed (switch, failsafe, crash, runaway...) from the FC's own disarm reason
+- **2026-11-29** `5313f23` 2.8: 16-bit arcade theme for 4-2 - bevelled Mega Drive pixel boxes, hearts for LIFE, COINS/POWER/LINK, QUEST LOG, ENGINES meters, BOOST, pixel LEVEL horizon, snapping stick cursors, arcade warning box, PRESS ARM TO START boot screen, pixel-heart like & subscribe; gouache parked
+- **2026-11-29** `0a52c50` 2.7: amber terminal theme for 5-1 - Unifont pixel text, text-mode bars for battery/link/motors/throttle, dashed horizon, scanlines, blinking log cursor, terminal-style warning box (critical flashes inverse), typed boot screen and like & subscribe
+- **2026-11-25** `0035e31` 2.6: hold the HUD through 3 s of dropouts (no more blinking side bars), new-pack detection from the packet gap; fr0gOS boot screen per theme (LCARS panel / gouache paper card) with link, battery, attitude and HUD checks until first arm
+- **2026-11-23** `6a00559` 2.5: gouache almanac theme for 4-2 - cream paper bars, Latin Modern serif, painted swatches (status, vial, throttle, banner, card), pressed-flower signal, compass-rose sticks, motor pies with turning props, painted horizon orb, 2-line log; theme picked by craft name, teal for the rest
+- **2026-11-18** `44d00ca` 2.4: per-motor segment bars (FL FR RL RR, lagging motor goes gold) beside the throttle arm, artificial horizon ball from the FC attitude (second hidden row)
+- **2026-11-18** `060a48c` 2.3b: keep colour out of the last 8 px (the goggle's burn-in orbit wraps them onto the left edge), hide the visual beeper '* * * *', map BATT < FULL properly
+- **2026-11-18** `09e8553` 2.3: core temp warning only from 78 C, shown as CPU OVERHEAT with the temperature; log adds liftoff, flight-time minutes, battery 50/25%, punch out, freefall, in-flight warnings (no turtle), and a max G / RPM / amps summary on disarm; narrower log font
+- **2026-11-18** `d26a5b5` 2.2 Science Teal: craft name + model block, smaller frog, compact battery, 30 s link/amps graph, fading combat log (arm, air mode, mode, impact, send it, link dip, battery), RPM gauge in the LCARS elbow beside throttle, bigger stick gimbals with trails and axis values, plain-English warnings with hints, card once per pack and longer; condensed LCARS fonts (fontgen --sx/--track)
+- **2026-11-18** `7f0170e` 2.1: LCARS rework - ARMED/DISARMED, AIR MODE/AIR OFF and flight mode status blocks, LCARS elbow around the throttle, warnings and like & subscribe as LCARS strips (no more blue bubbles), pill battery cells
+- **2026-11-18** `73dee64` 2.0d: right-bar labels centred on the bar (bar width wasn't laid out yet at create time)
+- **2026-11-18** `f855c74` 2.0c HUD fixes from the first DVR: undo the OSD screen padding (right bar was cut off), keep the frog's pivot when its frame changes, opaque black bars and opaque fills (the goggle keys the OSD over a grey, so semi-transparent fills went grey), dim-coloured unlit battery cells, 3.40-4.15 V gauge, card higher
+- **2026-11-18** `1f7889c` 2.0: goggle-drawn warning banner (Betaflight warning text via hidden cells): info/warning/critical styles, critical pulses red with edge glows
+- **2026-11-18** `cd7ae81` 2.0 goggle HUD: clean rebuild on upstream main - Mega Drive vertical gauges in the 4:3 side bars, hi-res frog with moods, stick gimbals, like & subscribe pill (goggle-side, 5 s after first arm)

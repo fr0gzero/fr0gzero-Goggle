@@ -1,6 +1,88 @@
-# HDZero Goggle/BoxPro Firmware
+# fr0gOS: custom HDZero Goggle 2 firmware
 
-## Environment Setup
+**FR0GZERO FPV** · *Fly it, break it, fix it, send it again.*
+
+fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
+
+**Current version: 6.2** (`fr0gos2` @ `d209ca5`). Download it from the [6.2 release](../../releases), or see the [changelog](docs/fr0gos/CHANGELOG.md).
+
+![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
+
+## Install (SD card, nothing is flashed)
+
+1. Download `fr0gOS_6.2.zip` from the release and unzip it.
+2. Copy **`HDZGOGGLE`** and **`develop.sh`** to the **root** of the goggle SD card.
+3. Power on. The boot console should read **POST 6.2**.
+
+To go back to stock, delete those two files. The goggle then boots its flashed firmware as normal.
+
+## The HUD, quad by quad
+
+| Quad | Look | What's in the bars |
+|---|---|---|
+| **4-2** Mobula 6 HDZero | **Telemetry livery** (white / blue / orange race livery) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
+| **5-1** Mobula 8 HDZero | **Arcade Max** (pixel arcade panels with an animated frog pilot) | Frog avatar (SAFE / CRASH), THROTTLE, G with trace, both sticks with trails, motor RPM, specs, REC timer, pack cells with volts, amps, mAh and trend, LQ / dBm / video with LQ history, FC and VTX temps, combat log, mode and AIR chips, FR0GZERO FPV |
+| **4-1, 6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
+
+### On every quad
+
+- **Glyph-decode pops** for AIR MODE, ACRO MODE ON (when angle or horizon switches off), ANGLE / HORIZON, tricks and records.
+- **Side-bar washes:** green stripes while disarmed, amber hazard stripes in crash (turtle) mode.
+- **Low-cell heartbeat:** under about 3.7 V the cell readout beats red, lub-dub, and gets quicker and harder as the cell drops. Nothing pops up over the video.
+- **Combat log:** air mode, flips, rolls, spins, PBs and crashes, with the flight time of each.
+- **Trick detector** with named tricks and spin rates, plus per-quad records.
+- **Boot console (POST)** and a **session report** after disarm, with a three-lane flight graph and total airtime.
+- **STILL I RISE** after a real recovery from a crash.
+- **Goggle status:** VLQ, DVR (REC / NO SD), goggle battery, clock, VTX temperature and channel.
+- **Analog quads** get the HUD from ELRS telemetry through the backpack.
+
+### Screenshots (desktop sim)
+
+| 4-2 Telemetry | 5-1 Max |
+|---|---|
+| ![](docs/fr0gos/img/4-2_telemetry_flying_punch.png) | ![](docs/fr0gos/img/5-1_max_flying_punch.png) |
+| ![](docs/fr0gos/img/4-2_telemetry_crash_mode.png) | ![](docs/fr0gos/img/5-1_max_crash_mode.png) |
+| ![](docs/fr0gos/img/4-2_telemetry_battery_low.png) | ![](docs/fr0gos/img/5-1_max_battery_low.png) |
+| ![](docs/fr0gos/img/4-2_telemetry_disarmed.png) | ![](docs/fr0gos/img/5-1_max_disarmed.png) |
+
+Apex (4-1): ![](docs/fr0gos/img/4-1_apex_flying_punch.png)
+
+Session report: ![](docs/fr0gos/img/4-2_telemetry_session_report.png)
+
+The approved mock-ups and the earlier A/B/C option sheets are in [`docs/fr0gos/mockups`](docs/fr0gos/mockups).
+
+## Building
+
+- **CI:** every push to `fr0gos2` builds the Goggle 2 app (`.github/workflows/build_and_release_goggle2.yml`). The result, `HDZGOGGLE` plus `develop.sh`, is published to the [`fr0g-builds`](../../tree/fr0g-builds) branch as "goggle2 build of fr0gos2 @ <sha>".
+- **Size limit:** the app image has to fit mkapp's 8 MB jffs2 partition. That's why the older themes are parked (`FR0G_PARKED 0` in `src/core/fr0g_hud.c`) and not built.
+- **Local:** use the upstream build steps below and build `goggle2`.
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `src/core/fr0g_apex.c` | The HUD: Apex, the per-quad switch, histories, boot and session report, overlays |
+| `src/core/fr0g_livery.inc` | 4-2 Telemetry livery (rasteriser, sprites, layout, tick) |
+| `src/core/zero_arcade.c/.h`, `zero_*.inc` | 5-1 Arcade Max panels, bitmap font, frog portraits and clips |
+| `src/core/fr0g3.c` | Trick detector, records, mode pops, combat log |
+| `src/core/fr0g_otxt.c` | Glyph-decode text, quad specs and models |
+| `src/core/fr0g_dos.c` | Boot console (POST) |
+| `src/fonts/fr0g_lv_*.c` | Livery fonts (squared racing italic), generated |
+| `misc/fr0g/livfont.py`, `livfonts.sh` | Livery glyph generator (italic, vertical skew, tracking baked in) |
+| `misc/fr0g/mockups/` | Python mock-up generators for the Telemetry and Max layouts |
+| `misc/fr0g/develop.sh` | SD-card launcher |
+
+## Credits
+
+- Upstream firmware: [hd-zero/hdzero-goggle](https://github.com/hd-zero/hdzero-goggle), under its licence (see `LICENSE`).
+- The FrogZero Arcade kit (pixel frog, panels, 5×7 font) and the livery design are by Tom / FR0GZERO FPV.
+- Livery mock-up type: Exo 2 (Google Fonts, OFL). The in-goggle glyphs are drawn by `livfont.py`.
+
+---
+
+# Upstream: HDZero Goggle/BoxPro firmware
+
+### Environment Setup
 
 The firmware can either be built in a [devcontainer](https://containers.dev/) or natively on a linux machine.
 
@@ -21,7 +103,7 @@ A bash script is supplied to take care of the bootstrap process:
 ~/hdzero-goggle$ ./setup.sh
 ```
 
-## Building Firmware
+### Building Firmware
 
 In either of the above scenarios the firmware can be built via make.
 An appropiate vscode build task ships with this repository as well.
@@ -59,7 +141,7 @@ nix build .#goggle-app
 After this succeeds, the firmware can be found under `./result` in the current directory.
 
 
-## Loading the Firmware
+### Loading the Firmware
 
 Firmware can be either flashed via goggle menu or alternatively be executed via the SD Card with a custom development script.  An example of this development script is provided below.  The goggles automatically checks to see if the develop.sh script exists in the root of the SD Card and if found develop.sh is then executed.
 
@@ -87,7 +169,7 @@ else
 fi
 ```
 
-## Building the Emulator
+### Building the Emulator
 
 Goggle source code can be built natively on the host machine and used for debugging.
 
@@ -119,7 +201,7 @@ Emulator support for both Goggle and BoxPro is supported by setting the appropri
 `d` = wheel center press
 Use `F11` to toggle full screen where applicable.
 
-## Support and Developer Channels
+### Support and Developer Channels
 
 Join the official Discord server here:
 
