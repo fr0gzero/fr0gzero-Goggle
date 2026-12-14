@@ -1,5 +1,8 @@
 /*
- * fr0gOS 4.0 "Apex" theme, every quad. F1 timing-screen look: carbon side bars, black italic numerals,
+ * fr0gOS 4.0 "Apex" theme, every quad. 5.2: high-fidelity pass - the throttle and G arcs are drawn from signed
+ * distance fields (rounded LED segments, anti-aliased on every edge, brighter cores, a glow off lit segments),
+ * each motor gets its own tach ring in the same LED language, history bars are sub-pixel LED columns.
+ * F1 timing-screen look: carbon side bars, black italic numerals,
  * timing colours (purple = G / best, green = good, amber = caution, red = live / stop).
  *
  * 4.0 is the refinement pass. The rules it follows:
@@ -140,7 +143,6 @@ static bool a_made[2];
 #define FG_H (2 * FG_LS + FG_LH)
 static lv_color_t b_fg[2][1080 * 312];
 static lv_color_t b_g[2][168 * 570];
-static uint8_t g_map[2][168 * 570][3];   // kind (0 none, 1 throttle, 2 G, 3 scale tick, |0x80 segment gap), coverage, position 0..255
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
 static lv_color_t b_hz[2][4][256 * 18], b_col[2][4][8 * 1080];
 static lv_color_t b_hg[2][204 * 96], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
@@ -392,6 +394,11 @@ static void chip_make(chip_t *c, lv_obj_t *p, int x, int y, int w, int h, const 
     c->w = w;
     c->bg = fill(p, x, y, w, h, AX_TRK);
     c->wipe = fill(c->bg, 0, 0, 1, h, AX_TRK);
+    // 5.2: the wipe's leading edge catches the light
+    lv_obj_set_style_border_side(c->wipe, LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_set_style_border_width(c->wipe, h > 30 ? 3 : 2, 0);
+    lv_obj_set_style_border_color(c->wipe, AX_INK, 0);
+    lv_obj_set_style_border_opa(c->wipe, LV_OPA_70, 0);
     lv_obj_add_flag(c->wipe, LV_OBJ_FLAG_HIDDEN);
     c->t = txt(c->bg, f, AX_DIM, 0, 0, "");
 }
@@ -422,50 +429,62 @@ static void chip_set(chip_t *c, const char *s, lv_color_t bg, lv_color_t tc, uin
     }
 }
 
-// ---- gauge: precompute which pixels belong to which arc / tick, how much (4x4 supersampled) and how far along
+// ---- gauge: 5.2 high-fidelity LED arcs. Each pixel stores which segment it is nearest to and its signed
+// distance to that segment's rounded rectangle (an SDF, in 1/16 px), plus where it sits across the segment. Drawing
+// then shades analytically: crisp anti-aliased edges on every side (the gaps too), a lit LED brighter along its
+// centre line, and a faint glow spilling onto the dark track around lit segments.
+typedef struct {
+    uint8_t k;     // 0 none, 1 throttle, 2 G, 3 scale tick
+    uint8_t j;     // segment
+    uint8_t t;     // position along the arc 0..255 (colour)
+    int8_t v;      // across the segment, -127 inner edge .. 127 outer edge
+    int16_t d;     // signed distance to the segment / tick edge, 1/16 px (negative inside)
+} gpx_t;
+static gpx_t g_map[2][168 * 570];
+static float rrect_sdf(float u, float v, float hu, float hv, float rc) {
+    const float qx = fabsf(u) - hu + rc, qy = fabsf(v) - hv + rc;
+    const float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+    return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0) - rc;
+}
 static void gauge_map(int fi, float s) {
     const int w = (int)lrintf(GW * s), h = (int)lrintf(GH * s);
     const float CX = -100, CY = 182;
-    static const float RR[2] = {220, 192}, HW[2] = {9, 4.5f}, NS[2] = {NT, NG};
-    const float am0 = asinf(118.0f / RR[0]);
+    static const float RR[2] = {220, 192}, HW[2] = {9, 4.5f}, NS[2] = {NT, NG}, RC[2] = {1.6f, 1.2f};
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            int cov[3] = {0, 0, 0};
-            float tsum[3] = {0, 0, 0};
-            int gap = 0;
-            for (int sy = 0; sy < 4; sy++)
-                for (int sx = 0; sx < 4; sx++) {
-                    const float X = GX + (x + (sx + 0.5f) / 4) / s, Y = GY + (y + (sy + 0.5f) / 4) / s;
-                    const float r = hypotf(X - CX, Y - CY), a = atan2f(Y - CY, X - CX);
-                    for (int k = 0; k < 2; k++) {
-                        if (fabsf(r - RR[k]) > HW[k])
-                            continue;
-                        const float am = asinf(118.0f / RR[k]), t = (am - a) / (2 * am);
-                        if (t < 0 || t > 1)
-                            continue;
-                        cov[k]++;
-                        tsum[k] += t;
-                        if (fmodf(t * NS[k], 1.0f) > 0.75f)
-                            gap++;
-                    }
-                    // scale ticks outside the throttle arc: 0 / 50 / 100 long, 25 / 75 short
-                    for (int q = 0; q <= 4; q++) {
-                        const float ak = am0 - q * 0.25f * 2 * am0;
-                        if (r >= 231.5f && r <= (q % 2 ? 234.0f : 236.5f) && fabsf(a - ak) * r < 0.6f)
-                            cov[2]++, tsum[2] += q * 0.25f;
-                    }
+            const float X = GX + (x + 0.5f) / s, Y = GY + (y + 0.5f) / s;   // 720p units
+            const float r = hypotf(X - CX, Y - CY), a = atan2f(Y - CY, X - CX);
+            gpx_t best = {0, 0, 0, 0, 32767};
+            for (int k = 0; k < 2; k++) {
+                const float am = asinf(118.0f / RR[k]), L = 2 * am * RR[k], Ls = L / NS[k];
+                const float sl = (am - a) * r;   // arc length from the bottom end, measured at this radius
+                int j = (int)floorf(sl / Ls * RR[k] / r);
+                j = j < 0 ? 0 : j >= NS[k] ? (int)NS[k] - 1 : j;
+                const float uc = (j + 0.5f) * Ls * r / RR[k];
+                const float sd = rrect_sdf(sl - uc, r - RR[k], Ls * 0.5f * 0.74f * r / RR[k], HW[k], RC[k]) * s;   // px
+                if (sd < 8 * s && sd * 16 < best.d) {
+                    best.k = (uint8_t)(k + 1), best.j = (uint8_t)j, best.d = (int16_t)lrintf(sd * 16);
+                    best.t = (uint8_t)lrintf(255 * clampf(((j + 0.5f) / NS[k])));
+                    best.v = (int8_t)lrintf(127 * fmaxf(-1, fminf(1, (r - RR[k]) / HW[k])));
                 }
-            uint8_t *m = g_map[fi][y * w + x];
-            int k = cov[0] >= cov[1] ? 0 : 1;
-            if (cov[2] > cov[k])
-                k = 2;
-            if (!cov[k]) {
-                m[0] = 0;
-                continue;
             }
-            m[0] = (uint8_t)(k + 1) | (k < 2 && gap * 2 > cov[k] ? 0x80 : 0);
-            m[1] = (uint8_t)(cov[k] * 255 / 16);
-            m[2] = (uint8_t)lrintf(255 * tsum[k] / cov[k]);
+            // scale ticks: outside the throttle arc 0 / 25 / 50 / 75 / 100 %, inside the G arc each whole G
+            {
+                const float am0 = asinf(118.0f / 220), am1 = asinf(118.0f / 192);
+                for (int q = 0; q <= 4; q++) {
+                    const float ak = am0 - q * 0.5f * am0, len = q % 2 ? 2.6f : 5.0f;
+                    const float sd = rrect_sdf((a - ak) * r, r - (231.0f + len * 0.5f), 0.55f, len * 0.5f, 0.5f) * s;
+                    if (sd < 1.5f * s && sd * 16 < best.d && sd < 0.6f)
+                        best.k = 3, best.d = (int16_t)lrintf(sd * 16), best.t = (uint8_t)(q % 2 ? 140 : 255);
+                }
+                for (int q = 1; q <= 4; q++) {   // G arc 0..5 G
+                    const float ak = am1 - q / 5.0f * 2 * am1;
+                    const float sd = rrect_sdf((a - ak) * r, r - (192 - 4.5f - 4.2f), 0.5f, 1.6f, 0.5f) * s;
+                    if (sd < 1.5f * s && sd * 16 < best.d && sd < 0.6f)
+                        best.k = 3, best.d = (int16_t)lrintf(sd * 16), best.t = 110;
+                }
+            }
+            g_map[fi][y * w + x] = best;
         }
 }
 static lv_color_t thr_col(float t) {   // green -> yellow -> red along the arc
@@ -479,29 +498,55 @@ static float led_t[NT], led_g[NG];
 static int pk_seg_t = -1, pk_seg_g = -1;
 static void draw_gauge(ax_t *u, int fi) {
     f3cv_t *c = &u->g;
+    static float glow_lut[129];   // glow by distance outside a lit segment (1/16 px steps, 0..8 px)
+    static bool lut_ok;
+    static lv_color_t tcol[2][256];
+    if (!lut_ok) {
+        for (int i = 0; i <= 128; i++)
+            glow_lut[i] = 0.30f * expf(-(i / 16.0f) / 2.0f);
+        for (int i = 0; i < 256; i++)
+            tcol[0][i] = thr_col(i / 255.0f), tcol[1][i] = g_col(i / 255.0f);
+        lut_ok = true;
+    }
+    const float px = u->s >= 1.4f ? 1.0f : 0.75f;   // glow reach scales with the resolution
+    const lv_color_t unlit = lv_color_hex(0x1C1F26), unlit_hi = lv_color_hex(0x262A33);
     for (int i = 0; i < c->w * c->h; i++) {
-        const uint8_t *m = g_map[fi][i];
-        if (!m[0]) {
+        const gpx_t *m = &g_map[fi][i];
+        if (!m->k) {
             c->b[i] = AX_BG;
             continue;
         }
-        const int k = m[0] & 3;
-        const float t = m[2] / 255.0f;
-        lv_color_t col;
-        if (k == 3)
-            col = AX_DIM;
-        else if (m[0] & 0x80)
-            col = AX_BG;
-        else if (k == 1) {
-            int j = (int)(t * NT);
-            j = j >= NT ? NT - 1 : j;
-            col = j == pk_seg_t ? AX_INK : led_t[j] > 0.01f ? lv_color_mix(thr_col(t), AX_TRK, (uint8_t)(255 * led_t[j])) : AX_TRK;
-        } else {
-            int j = (int)(t * NG);
-            j = j >= NG ? NG - 1 : j;
-            col = j == pk_seg_g ? AX_INK : led_g[j] > 0.01f ? lv_color_mix(g_col(t), AX_TRK, (uint8_t)(255 * led_g[j])) : AX_TRK;
+        const float d = m->d / 16.0f;
+        if (m->k == 3) {   // tick
+            const float cov = clampf(0.5f - d);
+            c->b[i] = lv_color_mix(lv_color_mix(AX_INK, AX_DIM, m->t), AX_BG, (uint8_t)(255 * cov));
+            continue;
         }
-        c->b[i] = lv_color_mix(col, AX_BG, m[1]);
+        const int arc = m->k - 1, j = m->j;
+        const float lit = arc == 0 ? led_t[j] : led_g[j];
+        const bool pk = j == (arc == 0 ? pk_seg_t : pk_seg_g);
+        const lv_color_t on = pk ? AX_INK : tcol[arc][m->t];
+        lv_color_t out = AX_BG;
+        // glow on the track around a lit segment
+        if (d > 0 && (lit > 0.02f || pk)) {
+            const int di = (int)(d / px * 16);
+            if (di <= 128)
+                out = lv_color_mix(on, AX_BG, (uint8_t)(255 * glow_lut[di] * (pk ? 1 : lit)));
+        }
+        const float cov = clampf(0.5f - d);
+        if (cov > 0) {
+            const float vv = m->v / 127.0f, core = 1 - vv * vv;   // 1 on the centre line, 0 at the edges
+            lv_color_t body;
+            if (pk || lit > 0.01f) {
+                const float L = pk ? 1 : lit;
+                lv_color_t hot = lv_color_mix(AX_INK, on, (uint8_t)(255 * 0.30f * core * core));   // brighter core
+                hot = lv_color_mix(hot, lv_color_mix(on, AX_BG, 170), (uint8_t)(255 * (0.78f + 0.22f * core)));   // darker rims
+                body = lv_color_mix(hot, unlit, (uint8_t)(255 * L));
+            } else   // unlit: a dark LED with a faint lit upper rim, like moulded plastic
+                body = lv_color_mix(unlit_hi, unlit, (uint8_t)(255 * clampf(vv * 1.4f - 0.3f)));
+            out = lv_color_mix(body, out, (uint8_t)(255 * cov));
+        }
+        c->b[i] = out;
     }
     lv_obj_invalidate(u->cg);
 }
@@ -555,15 +600,52 @@ static void prop(f3cv_t *c, float cx, float cy, float R, float hub, float ang, f
                 aa_px(c, xx, yy, col, a * (cov > 1 ? 1 : cov));
         }
 }
-// 4.7 BLOOM: each prop a disc that blurs as it spins up and blooms with load (cyan easy, violet hard, yellow
-// lagging, amber in crash mode); a dot between them drifts toward whichever side is pushing hardest
-#define BL_R 17.0f
-static void rotor_bg(ax_t *u, int fi) {   // frame and the dark disc wells: drawn once
+// 5.2 TACH RINGS: each motor's well is ringed by its own little rev counter in the same LED language as the
+// throttle arc: a 300 degree track with its gap facing the stack, filling in the direction the prop turns, green
+// to yellow to red, a soft glow off the lit part. The prop inside is a crisp three-blade that motion-blurs into a
+// disc as it spins up. Yellow when a motor lags the others, amber in crash mode (props turning backwards).
+#define BL_R 15.4f
+#define TR_R 16.6f     // tach ring radius
+#define TR_HW 1.35f    // tach ring half width
+#define TR_SWEEP 5.2359878f   // 300 deg
+static float ring_gap_ang(int k) {   // the gap faces the stack
+    return atan2f(39 - RG[k].y, 68 - RG[k].x);
+}
+// signed distance to the ring arc (px) and the position along the sweep (0..1) for a pixel
+static float ring_sdf(float dx, float dy, float R, float hw, float g0, int dir, float *pos) {
+    const float r = hypotf(dx, dy);
+    float rel = atan2f(dy, dx) - g0;
+    rel -= 6.2831853f * floorf((rel + 3.1415927f) / 6.2831853f);   // -pi..pi
+    rel *= (float)dir;
+    const float half_gap = (6.2831853f - TR_SWEEP) / 2;
+    float p = rel - half_gap;
+    if (p < 0)
+        p += 6.2831853f;
+    *pos = p / TR_SWEEP;
+    if (fabsf(rel) >= half_gap)
+        return fabsf(r - R) - hw;
+    // in the gap: distance to the nearer end cap
+    const float ea = g0 + dir * (rel > 0 ? half_gap : -half_gap);
+    const float ex = R * cosf(ea), ey = R * sinf(ea);
+    *pos = rel > 0 ? 0 : 1;
+    return hypotf(dx - ex, dy - ey) - hw;
+}
+// precomputed per motor: for each pixel round the ring, distance to the ring (1/16 px), position along the
+// sweep (0..65535) and how central across the ring it is (0..255), so drawing per frame is table lookups
+#define RM_N 72
+typedef struct {
+    int16_t d;
+    uint16_t pos;
+    uint8_t core;
+} rmpx_t;
+static rmpx_t rmap[2][4][RM_N * RM_N];
+static int rm_x0[2][4], rm_y0[2][4], rm_w[2];
+static void rotor_bg(ax_t *u, int fi) {   // frame, wells and the dark tach tracks: drawn once
     f3cv_t b = {b_rot_bg[fi], u->rot.w, u->rot.h};
     const float s = u->s, bx = 68 * s, by_ = 39 * s;
     f3_clear(&b, AX_BG);
     for (int k = 0; k < 4; k++) {
-        aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 5.5f * s, AX_PLATE, 1);
+        aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 4.5f * s, AX_PLATE, 1);
         aa_line(&b, bx, by_, RG[k].x * s, RG[k].y * s, 0.8f * s, AX_LINE, 1);
     }
     for (int yy = (int)(by_ - 8 * s); yy <= (int)(by_ + 8 * s); yy++)   // the stack
@@ -573,34 +655,108 @@ static void rotor_bg(ax_t *u, int fi) {   // frame and the dark disc wells: draw
             if (cov > 0)
                 aa_px(&b, xx, yy, AX_PLATE, cov > 1 ? 1 : cov);
         }
+    const lv_color_t track = lv_color_hex(0x1C1F26), track_hi = lv_color_hex(0x262A33);
+    rm_w[fi] = (int)ceilf(2 * (TR_R + 5) * s) + 2;
+    if (rm_w[fi] > RM_N)
+        rm_w[fi] = RM_N;
+    for (int k = 0; k < 4; k++) {
+        const float x = RG[k].x * s, y = RG[k].y * s, g0 = ring_gap_ang(k);
+        rm_x0[fi][k] = (int)floorf(x - rm_w[fi] / 2.0f), rm_y0[fi][k] = (int)floorf(y - rm_w[fi] / 2.0f);
+        for (int j = 0; j < rm_w[fi]; j++)
+            for (int i = 0; i < rm_w[fi]; i++) {
+                float pos;
+                const float dx = rm_x0[fi][k] + i + 0.5f - x, dy = rm_y0[fi][k] + j + 0.5f - y;
+                const float sd = ring_sdf(dx, dy, TR_R * s, TR_HW * s, g0, RG[k].dir, &pos);
+                const float vv = (hypotf(dx, dy) - TR_R * s) / (TR_HW * s);
+                rmpx_t *m = &rmap[fi][k][j * RM_N + i];
+                m->d = (int16_t)lrintf(fminf(sd, 1000) * 16), m->pos = (uint16_t)lrintf(clampf(pos) * 65535), m->core = (uint8_t)lrintf(255 * clampf(1 - vv * vv));
+            }
+    }
     for (int k = 0; k < 4; k++) {
         const float x = RG[k].x * s, y = RG[k].y * s;
-        aa_disc(&b, x, y, (BL_R + 1.5f) * s, AX_BG, 1);
-        aa_disc(&b, x, y, (BL_R - 0.5f) * s, lv_color_mix(AX_PLATE, AX_BG, 140), 1);
-        aa_ring(&b, x, y, BL_R * s, 0.9f * s, AX_LINE, 1);
+        aa_disc(&b, x, y, (TR_R + TR_HW + 1.2f) * s, AX_BG, 1);
+        // the well: darkest in the middle, a touch lighter at the rim
+        for (int yy = (int)(y - BL_R * s) - 1; yy <= (int)(y + BL_R * s) + 1; yy++)
+            for (int xx = (int)(x - BL_R * s) - 1; xx <= (int)(x + BL_R * s) + 1; xx++) {
+                const float r = hypotf(xx + 0.5f - x, yy + 0.5f - y), cov = clampf((BL_R - 1.6f) * s + 0.5f - r);
+                if (cov > 0)
+                    aa_px(&b, xx, yy, lv_color_mix(lv_color_hex(0x15171C), lv_color_hex(0x0E0F12), (uint8_t)(255 * clampf(r / (BL_R * s)))), cov);
+            }
+        const float g0 = ring_gap_ang(k);
+        for (int yy = (int)(y - (TR_R + 3) * s); yy <= (int)(y + (TR_R + 3) * s); yy++)
+            for (int xx = (int)(x - (TR_R + 3) * s); xx <= (int)(x + (TR_R + 3) * s); xx++) {
+                float pos;
+                const float dx = xx + 0.5f - x, dy = yy + 0.5f - y;
+                const float sd = ring_sdf(dx, dy, TR_R * s, TR_HW * s, g0, RG[k].dir, &pos);
+                const float cov = clampf(0.5f - sd);
+                if (cov > 0) {
+                    const float vv = (hypotf(dx, dy) - TR_R * s) / (TR_HW * s);
+                    aa_px(&b, xx, yy, lv_color_mix(track_hi, track, (uint8_t)(255 * clampf(vv * 1.4f - 0.3f))), cov);
+                }
+            }
     }
 }
-static float bl_cx, bl_cy, bl_tx[8], bl_ty[8];
+static float bl_cx, bl_cy, bl_tx[8], bl_ty[8], rot_fs[4];
 static void draw_rotors(ax_t *u, bool armed, bool crash) {
     f3cv_t *c = &u->rot;
     const float s = u->s, bx = 68 * s, by_ = 39 * s;
     memcpy(c->b, b_rot_bg[u->SW > 1500], sizeof(lv_color_t) * c->w * c->h);
     for (int k = 0; k < 4; k++) {
         const float x = RG[k].x * s, y = RG[k].y * s, om = rot_om[k];
-        const float f = fmaxf(rot_f[k], rot_blip[k]);
+        const float ftgt = fmaxf(rot_f[k], rot_blip[k]);
+        rot_fs[k] += (ftgt - rot_fs[k]) * (ftgt > rot_fs[k] ? 0.6f : 0.25f);   // LED-quick up, a little afterglow down
+        const float fill = clampf(rot_fs[k]);
         const float lit = clampf(om / 3.0f);
-        const lv_color_t col = crash ? AX_ORG : rot_lag[k] ? AX_YEL : lv_color_mix(AX_PUR, AX_CYA, (uint8_t)(255 * clampf(f)));
-        if (om > 0.05f || rot_blip[k] > 0) {
-            aa_disc(c, x, y, (BL_R - 0.5f) * s, col, 0.10f + 0.30f * f);           // the bloom inside the disc
-            aa_ring(c, x, y, (BL_R + 1.2f) * s, (1.6f + 2.4f * f) * s, col, 0.18f + 0.30f * f);   // halo
-            aa_ring(c, x, y, BL_R * s, 1.0f * s, lv_color_mix(AX_INK, col, (uint8_t)(70 + 90 * f)), 0.55f + 0.45f * f);
+        // lit part of the tach ring, with its glow
+        if (fill > 0.004f) {
+            const int fi = u->SW > 1500, W = rm_w[fi];
+            static float glow16[96];
+            static bool gl_ok;
+            if (!gl_ok) {
+                for (int i = 0; i < 96; i++)
+                    glow16[i] = 0.30f * expf(-(i / 16.0f) / 1.6f);
+                gl_ok = true;
+            }
+            const float gs = 1.0f / s, lead = TR_SWEEP * TR_R * s;
+            const lv_color_t fixed = crash ? AX_ORG : AX_YEL;
+            const bool use_fixed = crash || rot_lag[k];
+            for (int j = 0; j < W; j++) {
+                const int yy = rm_y0[fi][k] + j;
+                if (yy < 0 || yy >= c->h)
+                    continue;
+                for (int i = 0; i < W; i++) {
+                    const int xx = rm_x0[fi][k] + i;
+                    if (xx < 0 || xx >= c->w)
+                        continue;
+                    const rmpx_t *m = &rmap[fi][k][j * RM_N + i];
+                    const float sd = m->d / 16.0f;
+                    if (sd > 4 * s)
+                        continue;
+                    const float pos = m->pos / 65535.0f, along = clampf((fill - pos) * lead + 0.5f);
+                    if (along <= 0)
+                        continue;
+                    const lv_color_t on = use_fixed ? fixed : thr_col(pos);
+                    lv_color_t *px = &c->b[yy * c->w + xx];
+                    if (sd > 0) {
+                        const int gi = (int)(sd * gs * 16);
+                        if (gi < 96)
+                            *px = lv_color_mix(on, *px, (uint8_t)(255 * glow16[gi] * along));
+                    } else {
+                        const float core = m->core / 255.0f;
+                        lv_color_t body = lv_color_mix(AX_INK, on, (uint8_t)(255 * 0.30f * core * core));
+                        body = lv_color_mix(body, lv_color_mix(on, AX_BG, 170), (uint8_t)(255 * (0.78f + 0.22f * core)));
+                        *px = lv_color_mix(body, *px, (uint8_t)(255 * clampf(0.5f - sd) * along));
+                    }
+                }
+            }
         }
+        // the prop: crisp blades at rest, blurred into a disc as it works
         const float fo = clampf((om / 6.2831853f - 0.55f) / 2.6f);
         const float blur = om * 0.033f * (1 + 3 * fo * fo);
-        prop(c, x, y, (BL_R - 2.5f) * s, 2.4f * s, rot_ang[k], blur, RG[k].dir, crash ? -RG[k].dir : RG[k].dir,
-             lv_color_mix(AX_INK, lv_color_mix(AX_DIM, AX_TRK, 200), (uint8_t)(255 * (0.35f + 0.65f * lit))), 0.92f);
-        aa_disc(c, x, y, 2.4f * s, AX_BG, 1);
-        aa_ring(c, x, y, 2.4f * s, 0.9f * s, armed ? lv_color_mix(col, AX_DIM, 120) : AX_LINE, 1);
+        const lv_color_t blade = lv_color_mix(lv_color_hex(0xE8ECF2), lv_color_hex(0x4A505C), (uint8_t)(255 * (0.35f + 0.65f * lit)));
+        prop(c, x, y, (BL_R - 2.6f) * s, 2.4f * s, rot_ang[k], blur, RG[k].dir, crash ? -RG[k].dir : RG[k].dir, blade, 0.95f);
+        aa_disc(c, x, y, 2.5f * s, lv_color_hex(0x0E0F12), 1);   // hub
+        aa_ring(c, x, y, 2.5f * s, 0.9f * s, armed ? lv_color_mix(AX_INK, AX_DIM, 90) : AX_LINE, 1);
     }
     // thrust centroid: where the push is, relative to the middle, with a short fading trail
     float tot = 0, cx = 0, cy = 0;
@@ -683,18 +839,33 @@ static void dashed(f3cv_t *c, int y, lv_color_t col) {
         for (int k = 0; k < 2 && x + k < c->w; k++)
             c->b[y * c->w + x + k] = col;
 }
-// bars, newest at the right; older bars fade back so the eye lands on now
+// bars, newest at the right; older bars fade back so the eye lands on now. 5.2: sub-pixel heights and edges,
+// each column lit brighter toward its top with a thin bright cap, like an LED column
 static void bars(f3cv_t *c, const float *v, int n, float hi, const float *lim, const lv_color_t *cols) {
     f3_clear(c, AX_BG);
-    const float bw = (float)c->w / n;
+    const float bw = (float)c->w / n, H = (float)c->h;
     for (int i = 0; i < n; i++) {
-        const int hh = (int)lrintf(clampf(v[i] / hi) * c->h);
+        const float hf = clampf(v[i] / hi) * H, top = H - (hf < 1 ? 1 : hf);
         const lv_color_t base = !lim ? cols[0] : v[i] > lim[1] ? cols[2] : v[i] > lim[0] ? cols[1] : cols[0];
-        const lv_color_t col = lv_color_mix(base, AX_BG, (uint8_t)(70 + 185 * i / (n - 1)));
-        const int x0 = (int)(i * bw), x1 = (int)(i * bw + bw * 0.7f);
-        for (int y = c->h - (hh < 1 ? 1 : hh); y < c->h; y++)
-            for (int x = x0; x <= x1 && x < c->w; x++)
-                c->b[y * c->w + x] = hh < 1 ? AX_LINE : col;
+        const float age = 0.30f + 0.70f * i / (n - 1);
+        const float xa = i * bw + 0.15f * bw, xb = i * bw + 0.80f * bw;
+        for (int x = (int)xa; x <= (int)xb && x < c->w; x++) {
+            const float cx = clampf(fminf(x + 1 - xa, xb - x));   // edge coverage
+            for (int y = (int)top; y < c->h; y++) {
+                const float cy = clampf(y + 1 - top);
+                lv_color_t col;
+                if (hf < 1)
+                    col = AX_LINE;
+                else {
+                    const float up = clampf((H - y) / (hf + 0.01f));   // 0 bottom .. 1 top
+                    col = lv_color_mix(base, lv_color_mix(base, AX_BG, 110), (uint8_t)(255 * (0.55f + 0.45f * up)));
+                    if (y - top < 1.5f)
+                        col = lv_color_mix(AX_INK, col, 90);   // cap
+                    col = lv_color_mix(col, AX_BG, (uint8_t)(255 * age));
+                }
+                aa_px(c, x, y, col, cx * cy);
+            }
+        }
     }
 }
 
