@@ -67,9 +67,15 @@ LV_IMG_DECLARE(fr0g_frog_glanceL); LV_IMG_DECLARE(fr0g_frog_glanceR); LV_IMG_DEC
 LV_IMG_DECLARE(fr0g_frog_glanceD); LV_IMG_DECLARE(fr0g_frog_grin); LV_IMG_DECLARE(fr0g_frog_exclgrin);
 LV_IMG_DECLARE(fr0g_frog_hurt); LV_IMG_DECLARE(fr0g_frog_ko); LV_IMG_DECLARE(fr0g_frog_pumped);
 LV_IMG_DECLARE(fr0g_frog_dizzy); LV_IMG_DECLARE(fr0g_heart);
+#if FR0G_PARKED
 static const lv_img_dsc_t *FROG[F_N] = {&fr0g_frog_idle, &fr0g_frog_blink, &fr0g_frog_blinkH, &fr0g_frog_glanceL,
                                         &fr0g_frog_glanceR, &fr0g_frog_glanceU, &fr0g_frog_glanceD, &fr0g_frog_grin,
                                         &fr0g_frog_exclgrin, &fr0g_frog_hurt, &fr0g_frog_ko, &fr0g_frog_pumped, &fr0g_frog_dizzy};
+#else   // 6.1: the 2.x HUD never shows now; one face keeps it working and frees ~1.9 MB for 5-1's Arcade frog
+static const lv_img_dsc_t *FROG[F_N] = {&fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle,
+                                        &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle,
+                                        &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle, &fr0g_frog_idle};
+#endif
 
 #define NSEG 12
 #define NFLOAT 5
