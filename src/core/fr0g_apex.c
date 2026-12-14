@@ -1366,20 +1366,20 @@ static void frame_tick(ax_t *u, uint32_t ms, bool crash, bool safe, bool armed) 
     }
     for (int i = 0; i < 2; i++) {
         const int rw = (int)lrintf(2 * s), rh = (int)lrintf(SH * ks);
-        set_hidden(u->rail_s[i], rh < 2 || con);
-        if (rh >= 2 && !con)
+        set_hidden(u->rail_s[i], true);   // 5.5: no edge light down the sides
+        if (0)
             set_xywh(u->rail_s[i], i ? xRi : BAR - rw, (SH - rh) / 2, rw, rh);
-        set_hidden(u->glow_s[i], kg <= 0.01f || con);
-        if (kg > 0.01f && !con) {
+        set_hidden(u->glow_s[i], true);
+        if (0) {
             set_xywh(u->glow_s[i], i ? xRi - u->gl_w : BAR, 0, u->gl_w, SH);
             set_opa_img(u->glow_s[i], 0.75f * kg);
         }
         const int aw = (int)lrintf(3 * s), ah = (int)lrintf(SH * ka);
-        set_hidden(u->rail_a[i], ah < 2);
-        if (ah >= 2)
+        set_hidden(u->rail_a[i], true);
+        if (0)
             set_xywh(u->rail_a[i], i ? xRi : BAR - aw, (SH - ah) / 2, aw, ah);
-        set_hidden(u->glow_a[i], kga <= 0.01f);
-        if (kga > 0.01f) {
+        set_hidden(u->glow_a[i], true);
+        if (0) {
             set_xywh(u->glow_a[i], i ? xRi - u->gl_w : BAR, 0, u->gl_w, SH);
             set_opa_img(u->glow_a[i], kga);
         }
@@ -2670,7 +2670,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
         const bool rs_on = rec_ms && ms - rec_ms < 4200 && !rc && !bt_on;
-        ot_hide(&u->pop, true), ot_hide(&u->pop_s, true);   // 5.3: pops live in the island
+        const bool ph = rc || bt_on || (popa == 0 && pop_w <= 0);
+        ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
             ot_delay(&u->pop, 60), ot_delay(&u->pop_s, 220);
@@ -2702,15 +2703,15 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (rs_on)
                 set_w(u->rec_bar, 1 + (int)lrintf((60 * s) * (a < 200 ? ease_out(a / 200.0f) : a < 3300 ? 1 : 1 - ease_io((a - 3300) / 400.0f))));
         }
-        set_hidden(u->pop_bar, true);
+        set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
         subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
-            const bool on = false;   // 5.3: the battery capsule replaced BAT LOW and its countdown
+            const bool on = bat_on_ms && !rc && !bt_on;   // 5.5: BAT LOW glyphs in again, no countdown
             ot_hide(&u->bat_big, !on);
             set_hidden(u->bat_bar, !on);
-            const bool tm_on = on && bat_tm[0] && bat_a >= 450;
+            const bool tm_on = false;
             set_hidden(u->bat_t.box, !tm_on || bat_a < 560);
             set_hidden(u->bat_pill, !tm_on);
             if (on) {
@@ -2800,8 +2801,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         // 5.3 slick layer
         frame_tick(u, ms, crash, !armed && !crash, armed);
-        island_tick(u, ms, bt_on || rc);
-        capsule_tick(u, ms, bt_on || rc);
+        island_tick(u, ms, true);    // 5.5: back to the glyph pops, no pill
+        capsule_tick(u, ms, true);
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
 }
