@@ -134,6 +134,7 @@ typedef struct {
     int bat_h;
     uint32_t bat_seen;
     lv_obj_t *gapf, *gapl;   // 4.5: right bar's reach over the video edge
+    lv_obj_t *edgel;          // the left bar's edge line
     int gap_now;
     // 5.3 slick layer: state frame (crash / safe / arm), the island (pops), the battery capsule, the report
     lv_obj_t *wash[2], *rail_c[2], *rail_s[2], *rail_a[2], *spill[2], *glow_s[2], *glow_a[2], *band[4], *brk[4][2];
@@ -1779,6 +1780,8 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     lv_obj_set_style_img_opa(u->cfg, (lv_opa_t)lrintf(255 * fo), 0);
 }
 
+#include "fr0g_livery.inc"   // 6.0: 4-2's race livery
+
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ax_t *u = &A[fhd];
     const float s = fhd ? 1.5f : 1.0f;
@@ -1802,7 +1805,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     // (HDZero: ~2 px; analog: the overlay sits ~4 px right of the picture, so ~6 px). Sized per source in the tick.
     const int gapR = S(3);
     u->gapf = fill(R, xR - gapR, 0, gapR, u->SH, AX_BG);
-    fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), u->gapl = fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
+    u->edgel = fill(R, u->BAR - 1, 0, 1, u->SH, AX_LINE), u->gapl = fill(R, xR - gapR, 0, 1, u->SH, AX_LINE);
     u->gap_now = -1;   // the first tick places it for the source
     gauge_map(fhd, s);   // the gauge sits under the left bar's text
     u->cg = canvas(L, &u->g, b_g[fhd], S(GX), S(GY), S(GW), S(GH));
@@ -2097,6 +2100,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         }
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
+    liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2274,6 +2278,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const float dt = last_ms && ms - last_ms < 300 ? (ms - last_ms) / 1000.0f : 0.033f;
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
+    const bool liv_on = strstr(D.name, "4-2") != NULL;   // 6.0: 4-2 wears the livery
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
         // 4.8: 5 px on HDZero, 10 on analog (the analog overlay sits ~4 px right of the picture and its edge
@@ -2636,7 +2641,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         if (rot_moving || fabsf(rsig - u->rot_sig) > 0.001f) {
             u->rot_sig = rsig;
-            draw_rotors(u, armed, crash);
+            if (!liv_on)
+                draw_rotors(u, armed, crash);
         }
         set_txt(u->gval, gv);
         set_txt(u->gpk, F3.peak_g10 > 10 ? gpk : "");
@@ -2753,7 +2759,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
-        gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        if (!liv_on)
+            gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
         if (false && an && redraw) {
             f3cv_t *c = &u->tr2;
             f3_clear(c, AX_BG);
@@ -2787,12 +2794,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 sig += led_t[j] * (j + 1) * 7;
             for (int j = 0; j < NG; j++)
                 sig += led_g[j] * (j + 1) * 13;
-            if (fabsf(sig - u->g_sig) > 0.05f) {
+            if (fabsf(sig - u->g_sig) > 0.05f && !liv_on) {
                 u->g_sig = sig;
                 draw_gauge(u, f);
             }
         }
-        if (redraw && hist_due) {
+        if (redraw && hist_due && !liv_on) {
             f3_clear(&u->hg, AX_BG);
             // 4.7: centred on 1 G and scaled to what the flight is doing (hovering wiggles, punches fill it)
             static float g_span = 0.6f;
@@ -2977,6 +2984,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         island_tick(u, ms, true);    // 5.5: back to the glyph pops, no pill
         capsule_tick(u, ms, true);
         bw_tick(u, ms, true, armed);   // 5.9: nothing on the picture; the state still runs for the heartbeat
+        float hb_a = 0, hb_k = 0;
         {   // 5.9 heartbeat: lub-dub on the CELL row, quicker and harder as the cell drops; the number beats red
             float kin = 0;
             if (BW.vis && BW.on)
@@ -2991,6 +2999,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 const float ph = fmodf((float)ms, per) / per;
                 const float b1 = expf(-(ph - 0.06f) * (ph - 0.06f) / 0.0011f), b2 = 0.75f * expf(-(ph - 0.22f) * (ph - 0.22f) / 0.0011f);
                 const float a = clampf(b1 + b2);
+                hb_a = a, hb_k = kin;
                 const int h = (int)lrintf(u->hb_h * kin);
                 set_xywh(u->hb_tab, (int)lrintf(3 * s), u->hb_y + (u->hb_h - h) / 2, (int)lrintf(4 * s), h);
                 set_opa_bg(u->hb_tab, 0.45f + 0.55f * a);
@@ -2999,6 +3008,17 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 if (a > 0.3f)
                     odo_col(&u->cell, lv_color_mix(AX_RED, ccol, (uint8_t)(255 * clampf((a - 0.3f) / 0.4f))));
             }
+        }
+        {   // 6.0: 4-2's livery
+            liv_in_t li = {liv_on, armed, crash, air, bt_on, rc, thr_s, g_s, {0, 0, 0, 0}, tim, cell, mode, D.lq, an ? -1 : FG.vlq, core_c, hb_a, hb_k};
+            bool rpm = false;   // M1..M4 are Betaflight's motor numbers; no RPM telemetry: they follow the throttle
+            for (int k = 0; k < 4; k++)
+                rpm |= D.mot[k] > 0;
+            for (int k = 0; k < 4; k++)
+                li.mot[k] = rpm ? clampf(D.mot[k] / (rfull * 0.7f)) : armed ? clampf(thr_s / 100.0f) : 0;
+            liv_tick(f, u, ms, &li);
+            set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
+            set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
