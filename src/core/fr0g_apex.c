@@ -24,6 +24,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fr0g_hud_int.h"
@@ -134,6 +135,19 @@ typedef struct {
     uint32_t bat_seen;
     lv_obj_t *gapf, *gapl;   // 4.5: right bar's reach over the video edge
     int gap_now;
+    // 5.3 slick layer: state frame (crash / safe / arm), the island (pops), the battery capsule, the report
+    lv_obj_t *wash[2], *rail_c[2], *rail_s[2], *rail_a[2], *spill[2], *glow_s[2], *glow_a[2], *band[4], *brk[4][2];
+    int sp_w, gl_w, bd_h, brk_len, brk_th;
+    lv_obj_t *isl, *isl_dot, *isl_t, *isl_v;
+    int isl_h, isl_wf, isl_y;
+    uint32_t isl_sw;
+    lv_obj_t *bc, *bc_bo, *bc_bn, *bc_bf, *bc_t, *bc_v;
+    int bc_h, bc_wf, bc_y, bc_fw;
+    uint32_t bc_sw;
+    lv_obj_t *rp, *rp_dot, *rp_h, *rp_q, *rp_div, *rp_tl, *rp_time, *rp_pb, *rp_pbt, *rp_al, *rp_av;
+    lv_obj_t *rp_sl[5], *rp_sv[5], *rp_spb[5], *rp_rule[5], *rp_cl, *rp_cv, *rp_head;
+    int rp_x, rp_y, rp_w, rp_hh, rp_tw, rp_ty, rp_sy, rp_cw;
+    const lv_font_t *f_isl, *f_cap;
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
@@ -141,6 +155,7 @@ static bool a_made[2];
 #define FG_LH 48    // one lane
 #define FG_LS 78    // lane pitch (lane + its legend row)
 #define FG_H (2 * FG_LS + FG_LH)
+#define RP_GRAPH_Y 360   // 5.3: the report graph sits right under the stats
 static lv_color_t b_fg[2][1080 * 312];
 static lv_color_t b_g[2][168 * 570];
 static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
@@ -869,6 +884,715 @@ static void bars(f3cv_t *c, const float *v, int n, float hi, const float *lim, c
     }
 }
 
+// =====================================================================================================
+// 5.3 SLICK LAYER. Motion language: things arrive fast and settle (expo-out, or a spring with a little
+// overshoot), leave faster than they came (cubic-in), and the parts of anything arrive in a quick cascade a few
+// tens of ms apart. Most moves last 120-300 ms. Everything over the picture has crisp edges; only light (the
+// crash spill and the state glows) is allowed to fade softly, and only from the bar's edge into the picture.
+// Heavy pixels are drawn once into small tiles; per frame only positions, sizes, offsets and opacities move.
+// =====================================================================================================
+static float expo_out(float t) { t = clampf(t); return t >= 1 ? 1 : 1 - powf(2, -10 * t); }
+static float ease_in3(float t) { t = clampf(t); return t * t * t; }
+static float back_out(float t, float k) {   // a spring that overshoots by a few percent and settles
+    t = clampf(t);
+    const float u = t - 1;
+    return 1 + (k + 1) * u * u * u + k * u * u;
+}
+#define SP_MAX 120   // spill tile width at 1080p
+#define TP_MAX 24    // stripe period at 1080p
+// tiles are several stripe periods big: LVGL draws a repeated image tile by tile, so few big tiles beat many small
+#define GL_H 64
+static lv_color_t b_sp[2][2][SP_MAX * 8 * TP_MAX], b_gl[2][2][80 * GL_H], b_bd[2][13 * TP_MAX * TP_MAX], b_wt[2][13 * TP_MAX * 4 * TP_MAX];
+static lv_img_dsc_t d_sp[2][2], d_gl[2][2], d_bd[2], d_wt[2];
+static void dsc_init(lv_img_dsc_t *d, lv_color_t *b, int w, int h) {
+    memset(d, 0, sizeof(*d));
+    d->header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA, d->header.w = (uint32_t)w, d->header.h = (uint32_t)h;
+    d->data_size = (uint32_t)(w * h) * sizeof(lv_color_t), d->data = (const uint8_t *)b;
+}
+// anti-aliased diagonal stripe coverage at pixel (x, y): 4x4 samples
+static float stripe_cov(int x, int y, float P) {
+    int n = 0;
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            const float v = fmodf(x + (i + 0.5f) / 4 + y + (j + 0.5f) / 4, P);
+            n += v < P * 0.5f;
+        }
+    return n / 16.0f;
+}
+static lv_color_t argb(lv_color_t c, float a) {
+    c.ch.alpha = (uint8_t)lrintf(255 * clampf(a));
+    return c;
+}
+static lv_obj_t *mkimg(lv_obj_t *p, const lv_img_dsc_t *d, int x, int y, int w, int h) {
+    lv_obj_t *o = lv_img_create(p);
+    lv_img_set_src(o, d);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);   // bigger than the tile: LVGL repeats it
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+static lv_obj_t *mkrect(lv_obj_t *p, int x, int y, int w, int h, lv_color_t c, int radius) {
+    lv_obj_t *o = fill(p, x, y, w, h, c);
+    if (radius)
+        lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+static lv_obj_t *mklab(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, const char *t) {
+    lv_obj_t *l = lv_label_create(p);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, c, 0);
+    lv_label_set_text(l, t);
+    lv_obj_set_pos(l, x, y);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    return l;
+}
+// a capsule: dark, slightly see-through, 1 px edge in its colour
+static lv_obj_t *mkpill(lv_obj_t *p, int h) {
+    lv_obj_t *o = box(p);
+    lv_obj_set_size(o, h, h);
+    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(o, AX_BG, 0);
+    lv_obj_set_style_bg_opa(o, 0, 0);
+    lv_obj_set_style_border_width(o, 1, 0);
+    lv_obj_set_style_border_opa(o, 0, 0);
+    lv_obj_set_style_clip_corner(o, false, 0);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+
+static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, const lv_font_t *t11, const lv_font_t *t12,
+                       const lv_font_t *t13, const lv_font_t *t16, const lv_font_t *i20, const lv_font_t *i34, const lv_font_t *i39,
+                       const lv_font_t *i69, int rx) {
+    const float s = u->s;
+#define S(v) ((int)lrintf((v) * s))
+    const int xR = u->SW - u->BAR, P = S(14);
+    (void)i20;
+    // ---- tiles: crash spill (stripes fading into the picture), state glow (white, recoloured), band stripes
+    u->sp_w = S(80), u->gl_w = S(48);
+    for (int side = 0; side < 2; side++) {
+        for (int y = 0; y < 8 * P; y++)
+            for (int x = 0; x < u->sp_w; x++) {
+                const float d = (float)(side ? u->sp_w - 1 - x : x) / u->sp_w;   // 0 at the bar's edge
+                const float fall = powf(1 - d, 1.3f), base = 0.16f * powf(1 - d, 2.2f);
+                const float a = base + (1 - base) * 0.85f * fall * stripe_cov(x, y, (float)P);
+                b_sp[fhd][side][y * u->sp_w + x] = argb(AX_YEL, a);
+            }
+        dsc_init(&d_sp[fhd][side], b_sp[fhd][side], u->sp_w, 8 * P);
+        for (int y = 0; y < GL_H; y++)
+            for (int x = 0; x < u->gl_w; x++) {
+                const float d = (float)(side ? u->gl_w - 1 - x : x) / u->gl_w;
+                b_gl[fhd][side][y * u->gl_w + x] = argb(lv_color_hex(0xFFFFFF), 0.30f * powf(1 - d, 2.2f));
+            }
+        dsc_init(&d_gl[fhd][side], b_gl[fhd][side], u->gl_w, GL_H);
+    }
+    const int TW = 13 * P;   // wider than a bar
+    for (int y = 0; y < P; y++)
+        for (int x = 0; x < TW; x++)
+            b_bd[fhd][y * TW + x] = argb(lv_color_mix(AX_YEL, AX_BG, (uint8_t)(255 * stripe_cov(x, y, (float)P))), 1);
+    dsc_init(&d_bd[fhd], b_bd[fhd], TW, P);
+    for (int y = 0; y < 4 * P; y++)   // crash texture over the whole bar: faint hazard stripes on a faint amber tint
+        for (int x = 0; x < TW; x++)
+            b_wt[fhd][y * TW + x] = argb(AX_YEL, 0.05f + 0.11f * stripe_cov(x, y, (float)P));
+    dsc_init(&d_wt[fhd], b_wt[fhd], TW, 4 * P);
+
+    // ---- state frame
+    for (int i = 0; i < 2; i++) {
+        u->wash[i] = mkimg(R, &d_wt[fhd], i ? xR - S(10) : 0, 0, u->BAR + (i ? S(10) : 0), u->SH);
+        u->glow_s[i] = mkimg(R, &d_gl[fhd][i], 0, 0, u->gl_w, u->SH);
+        u->glow_a[i] = mkimg(R, &d_gl[fhd][i], 0, 0, u->gl_w, u->SH);
+        lv_obj_set_style_img_recolor(u->glow_s[i], AX_CALM, 0), lv_obj_set_style_img_recolor_opa(u->glow_s[i], 255, 0);
+        lv_obj_set_style_img_recolor(u->glow_a[i], AX_RED, 0), lv_obj_set_style_img_recolor_opa(u->glow_a[i], 255, 0);
+        u->spill[i] = mkimg(R, &d_sp[fhd][i], 0, 0, 1, u->SH);
+        u->rail_s[i] = mkrect(R, 0, 0, S(2), 1, AX_CALM, 0);
+        u->rail_a[i] = mkrect(R, 0, 0, S(3), 1, AX_RED, 0);
+        u->rail_c[i] = mkrect(R, 0, 0, S(4), 1, AX_YEL, 0);
+    }
+    u->bd_h = S(10);
+    for (int i = 0; i < 4; i++)   // 0/1 left top/bottom, 2/3 right top/bottom
+        u->band[i] = mkimg(R, &d_bd[fhd], 0, (i & 1) ? u->SH - u->bd_h : 0, 1, u->bd_h);
+    u->brk_len = S(34), u->brk_th = S(4);
+    for (int i = 0; i < 4; i++)
+        for (int k = 0; k < 2; k++)
+            u->brk[i][k] = mkrect(R, 0, 0, k ? u->brk_th : u->brk_len, k ? u->brk_len : u->brk_th, AX_YEL, 0);
+
+    // ---- session report: a glass panel, the graph from 4.9 inside it
+    u->rp_x = rx - S(24), u->rp_y = S(66), u->rp_w = S(FG_W) + S(48);
+    u->rp_hh = S(RP_GRAPH_Y) + S(FG_H) + S(40) - u->rp_y;
+    u->rp = box(R);
+    lv_obj_set_pos(u->rp, u->rp_x, u->rp_y);
+    lv_obj_set_size(u->rp, u->rp_w, u->rp_hh);
+    lv_obj_set_style_radius(u->rp, S(8), 0);
+    lv_obj_set_style_bg_color(u->rp, lv_color_hex(0x0A0B0E), 0);
+    lv_obj_set_style_border_color(u->rp, lv_color_hex(0x2C3038), 0);
+    lv_obj_set_style_border_width(u->rp, 1, 0);
+    lv_obj_add_flag(u->rp, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(u->cfg);
+    for (int i = 0; i < u->fg_n; i++)
+        lv_obj_move_foreground(u->fg_l[i]);
+    const int y0 = S(84);
+    u->rp_dot = mkrect(R, rx, y0 + S(4), S(7), S(7), AX_RED, LV_RADIUS_CIRCLE);
+    u->rp_h = mklab(R, lb, AX_DIM, rx + S(14), y0, "SESSION REPORT");
+    u->rp_q = mklab(R, t12, AX_DIM, rx, y0 - S(2), "");
+    lv_obj_set_width(u->rp_q, S(FG_W)), lv_obj_set_style_text_align(u->rp_q, LV_TEXT_ALIGN_RIGHT, 0);
+    u->rp_div = mkrect(R, rx, y0 + S(22), 1, 1, lv_color_hex(0x2C3038), 0);
+    u->rp_tl = mklab(R, lb, AX_DIM, rx, S(120), "FLIGHT TIME");
+    u->rp_ty = S(132);
+    u->rp_time = mklab(R, i69, AX_INK, rx, u->rp_ty, "");
+    u->rp_pb = mkrect(R, rx, 0, S(30), S(17), AX_PUR, S(4));
+    u->rp_pbt = mklab(u->rp_pb, t11, AX_BG, 0, 0, "PB");
+    lv_obj_clear_flag(u->rp_pbt, LV_OBJ_FLAG_HIDDEN), lv_obj_center(u->rp_pbt);
+    u->rp_al = mklab(R, lb, AX_DIM, rx + S(360), S(120), "TOTAL AIRTIME");
+    u->rp_av = mklab(R, i39, AX_INK, rx + S(360), S(140), "");
+    u->rp_cw = S(FG_W) / 5, u->rp_sy = S(232);
+    for (int i = 0; i < 5; i++) {
+        const int x = rx + i * u->rp_cw;
+        u->rp_rule[i] = mkrect(R, x, u->rp_sy, 1, 1, lv_color_hex(0x2C3038), 0);
+        u->rp_sl[i] = mklab(R, lb, AX_DIM, x, u->rp_sy + S(10), "");
+        u->rp_sv[i] = mklab(R, i34, AX_INK, x, u->rp_sy + S(26), "");
+        u->rp_spb[i] = mkrect(R, x, 0, S(26), S(15), AX_PUR, S(4));
+        lv_obj_t *t = mklab(u->rp_spb[i], t11, AX_BG, 0, 0, "PB");
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN), lv_obj_center(t);
+    }
+    u->rp_cl = mklab(R, lb, AX_DIM, rx, S(318), "COMBOS");
+    u->rp_cv = mklab(R, t16, AX_INK, rx + S(80), S(314), "");
+    u->rp_head = mkrect(R, rx, S(RP_GRAPH_Y), S(2), S(FG_H), AX_INK, 0);
+
+    // ---- the island: one capsule at the top of the picture for mode changes, tricks, PBs and crash mode
+    u->f_isl = t16;
+    u->isl_h = S(30), u->isl_y = S(16);
+    u->isl = mkpill(R, u->isl_h);
+    u->isl_dot = mkrect(R, 0, 0, S(8), S(8), AX_GRN, LV_RADIUS_CIRCLE);
+    u->isl_t = mklab(R, t16, AX_INK, 0, 0, "");
+    u->isl_v = mklab(R, t16, AX_GRN, 0, 0, "");
+
+    // ---- battery capsule at the bottom of the picture: a little battery, what to do, the cell voltage
+    u->f_cap = t16;
+    u->bc_h = S(30), u->bc_y = u->SH - S(26) - u->bc_h;
+    u->bc = mkpill(R, u->bc_h);
+    u->bc_fw = S(18);
+    u->bc_bo = box(R);
+    lv_obj_set_size(u->bc_bo, u->bc_fw + S(4), S(11));
+    lv_obj_set_style_radius(u->bc_bo, S(2), 0);
+    lv_obj_set_style_border_width(u->bc_bo, (int)fmaxf(1, lrintf(1.5f * s)), 0);
+    lv_obj_set_style_border_color(u->bc_bo, AX_ORG, 0);
+    lv_obj_add_flag(u->bc_bo, LV_OBJ_FLAG_HIDDEN);
+    u->bc_bn = mkrect(R, 0, 0, S(2), S(5), AX_ORG, 0);
+    u->bc_bf = mkrect(R, 0, 0, 1, S(5), AX_ORG, S(1));
+    u->bc_t = mklab(R, t16, AX_INK, 0, 0, "");
+    u->bc_v = mklab(R, t16, AX_ORG, 0, 0, "");
+    (void)t13;
+#undef S
+}
+
+// ---- island and capsule geometry: width of their content, laid out left to right
+static int isl_width(ax_t *u, const char *t, const char *v) {
+    const float s = u->s;
+    return (int)lrintf(12 * s) + (int)lrintf(8 * s) + (int)lrintf(8 * s) + tw(u->f_isl, t) + (v[0] ? (int)lrintf(8 * s) + tw(u->f_isl, v) : 0) + (int)lrintf(14 * s);
+}
+static void set_opa_bg(lv_obj_t *o, float a) {
+    const lv_opa_t v = (lv_opa_t)lrintf(255 * clampf(a));
+    if (lv_obj_get_style_bg_opa(o, 0) != v)
+        lv_obj_set_style_bg_opa(o, v, 0);
+}
+static void set_opa_txt(lv_obj_t *o, float a) {
+    const lv_opa_t v = (lv_opa_t)lrintf(255 * clampf(a));
+    if (lv_obj_get_style_text_opa(o, 0) != v)
+        lv_obj_set_style_text_opa(o, v, 0);
+}
+static void set_opa_img(lv_obj_t *o, float a) {
+    const lv_opa_t v = (lv_opa_t)lrintf(255 * clampf(a));
+    if (lv_obj_get_style_img_opa(o, 0) != v)
+        lv_obj_set_style_img_opa(o, v, 0);
+}
+static void set_opa_border(lv_obj_t *o, float a) {
+    const lv_opa_t v = (lv_opa_t)lrintf(255 * clampf(a));
+    if (lv_obj_get_style_border_opa(o, 0) != v)
+        lv_obj_set_style_border_opa(o, v, 0);
+}
+static void set_border_col(lv_obj_t *o, lv_color_t c) {
+    if (lv_obj_get_style_border_color(o, 0).full != c.full)
+        lv_obj_set_style_border_color(o, c, 0);
+}
+static void set_xywh(lv_obj_t *o, int x, int y, int w, int h) {
+    if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y)
+        lv_obj_set_pos(o, x, y);
+    if (lv_obj_get_width(o) != w || lv_obj_get_height(o) != h)
+        lv_obj_set_size(o, w < 1 ? 1 : w, h < 1 ? 1 : h);
+}
+static void set_pos(lv_obj_t *o, int x, int y) {
+    if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y)
+        lv_obj_set_pos(o, x, y);
+}
+
+// count-up: the final string's first number, shown at p (0..1) of its value, same format
+static bool fmt_count(const char *fin, float p, char *out, size_t on) {
+    char f[32];
+    snprintf(f, sizeof(f), "%s", fin);
+    bool pb = false;
+    char *q = strstr(f, " PB");
+    if (q)
+        *q = '\0', pb = true;
+    const char *c = strchr(f, ':');
+    if (c && c > f && c[1] >= '0' && c[1] <= '9') {   // m:ss
+        const int tot = atoi(f) * 60 + atoi(c + 1), v = (int)lrintf(tot * p);
+        snprintf(out, on, "%d:%02d", v / 60, v % 60);
+        return pb;
+    }
+    int i = 0;
+    while (f[i] && !(f[i] >= '0' && f[i] <= '9'))
+        i++;
+    if (!f[i]) {
+        snprintf(out, on, "%s", f);
+        return pb;
+    }
+    char *end;
+    const double v = strtod(f + i, &end);
+    int dec = 0;
+    const char *dp = strchr(f + i, '.');
+    if (dp && dp < end)
+        dec = (int)(end - dp - 1);
+    char num[24];
+    snprintf(num, sizeof(num), "%.*f", dec, v * p);
+    snprintf(out, on, "%.*s%s%s", i, f, num, end);
+    return pb;
+}
+
+// ---- 5.3 slick layer state, shared by both resolutions (times in ms)
+typedef struct {
+    uint32_t c_on, c_off, s_on, s_off, arm;
+    bool c_was, s_was;
+    // island
+    char it[28], iv[24];
+    lv_color_t ic, ivc;
+    uint32_t i_on, i_end, i_sw, i_until;
+    bool i_vis, i_persist;
+    int i_seq;
+    // battery capsule
+    char bt[16], bv[12];
+    lv_color_t bcol;
+    uint32_t b_on, b_off, b_sw;
+    int b_lvl;
+    float b_fill;
+    // report
+    uint32_t r_on, r_off;
+    bool r_was;
+} sl_t;
+static sl_t SL = {.i_seq = -1};
+static void island_show(uint32_t ms, const char *t, const char *v, lv_color_t c, lv_color_t vc, uint32_t hold) {
+    const bool same = SL.i_vis && !SL.i_end && !strcmp(SL.it, t) && !strcmp(SL.iv, v);
+    if (!SL.i_vis || SL.i_end)   // a fresh arrival
+        SL.i_on = ms ? ms : 1, SL.i_sw = 0, SL.i_end = 0;
+    else if (!same)              // already up: morph to the new content
+        SL.i_sw = ms ? ms : 1;
+    snprintf(SL.it, sizeof(SL.it), "%s", t), snprintf(SL.iv, sizeof(SL.iv), "%s", v);
+    SL.ic = c, SL.ivc = vc, SL.i_vis = true;
+    SL.i_until = hold ? ms + hold : 0, SL.i_persist = hold == 0;
+}
+static void slick_state(uint32_t ms, bool armed, bool crash, uint32_t arm_ms, bool rc, bool bat_on, int bat_lvl) {
+    if (crash && !SL.c_was)
+        SL.c_on = ms ? ms : 1, SL.c_off = 0;
+    if (!crash && SL.c_was)
+        SL.c_off = ms ? ms : 1;
+    SL.c_was = crash;
+    const bool safe = !armed && !crash;
+    if (safe && !SL.s_was)
+        SL.s_on = ms ? ms : 1, SL.s_off = 0;
+    if (!safe && SL.s_was)
+        SL.s_off = ms ? ms : 1;
+    SL.s_was = safe;
+    SL.arm = arm_ms;
+    // island: crash mode holds it; otherwise each pop gets 1.7 s
+    if (crash)
+        island_show(ms, "CRASH MODE", "FLIP IT OVER", AX_YEL, AX_YEL, 0);
+    else if (SL.i_persist && SL.i_vis && !SL.i_end)
+        SL.i_end = ms ? ms : 1, SL.i_persist = false;
+    if (F3.pop_seq != SL.i_seq) {
+        if (SL.i_seq >= 0 && F3.pop_seq && !crash && !rc) {
+            char t[28], v[24];
+            lv_color_t c = AX_RED, vc = AX_DIM;
+            if (F3.pop_kind == F3_POP_ON || F3.pop_kind == F3_POP_OFF) {
+                snprintf(t, sizeof(t), "%s", F3.pop1), snprintf(v, sizeof(v), "%s", F3.pop2);
+                c = F3.pop_kind == F3_POP_ON ? AX_GRN : AX_DIM, vc = c;
+            } else if (F3.pop_kind == F3_POP_PB) {
+                snprintf(t, sizeof(t), "NEW PB  %s", F3.pop2), snprintf(v, sizeof(v), "%s", F3.pop3);
+                c = AX_PUR, vc = AX_PUR;
+            } else {
+                snprintf(t, sizeof(t), "%s%s%s", F3.pop1, F3.pop2[0] ? " " : "", F3.pop2), snprintf(v, sizeof(v), "%s", F3.pop3);
+                c = AX_RED, vc = AX_DIM;
+            }
+            island_show(ms, t, v, c, vc, 1700);
+        }
+        SL.i_seq = F3.pop_seq;
+    }
+    if (SL.i_vis && !SL.i_end && SL.i_until && (int32_t)(ms - SL.i_until) >= 0)
+        SL.i_end = ms ? ms : 1;
+    if (SL.i_vis && SL.i_end && ms - SL.i_end > 320)
+        SL.i_vis = false, SL.i_end = 0;
+    // battery capsule
+    if (bat_on) {
+        if (!SL.b_on || SL.b_off)
+            SL.b_on = ms ? ms : 1, SL.b_off = 0, SL.b_sw = 0, SL.b_lvl = bat_lvl;
+        else if (bat_lvl != SL.b_lvl)
+            SL.b_sw = ms ? ms : 1, SL.b_lvl = bat_lvl;
+        snprintf(SL.bt, sizeof(SL.bt), "%s", SL.b_lvl >= 2 ? "LAND NOW" : "BATTERY LOW");
+        const float cv = fr0g_batt_cv();
+        if (cv > 0)
+            snprintf(SL.bv, sizeof(SL.bv), "%.2fV", cv);
+        SL.bcol = SL.b_lvl >= 2 ? AX_RED : AX_ORG;
+        SL.b_fill = cv > 0 ? fmaxf(0.08f, clampf((cv - 3.30f) / (3.75f - 3.30f))) : 0.2f;
+    } else if (SL.b_on && !SL.b_off)
+        SL.b_off = ms ? ms : 1;
+    if (SL.b_off && ms - SL.b_off > 320)
+        SL.b_on = SL.b_off = 0;
+    // report
+    if (rc && !SL.r_was)
+        SL.r_on = ms ? ms : 1, SL.r_off = 0;
+    if (!rc && SL.r_was)
+        SL.r_off = ms ? ms : 1;
+    SL.r_was = rc;
+}
+
+// the state frame: crash mode floods the bars amber and spills hazard light into the picture; safe is a quiet
+// green edge with a little light; arming flashes red down the edges and pulls away
+static void frame_tick(ax_t *u, uint32_t ms, bool crash, bool safe, bool armed) {
+    const float s = u->s;
+    const int SH = u->SH, BAR = u->BAR, gap = u->gap_now < 0 ? 0 : u->gap_now, xRi = u->SW - BAR - gap;
+    // crash
+    float kr = 0, kw = 0, ksp = 0, kb = 0;
+    bool cin = false, cout = false;
+    float tc = 0;
+    if (crash && SL.c_on) {
+        tc = (float)(ms - SL.c_on), cin = true;
+        kr = expo_out(tc / 220), kw = clampf(tc / 160), ksp = expo_out((tc - 30) / 280), kb = expo_out((tc - 60) / 260);
+    } else if (SL.c_off && ms - SL.c_off < 400) {
+        tc = (float)(ms - SL.c_off), cout = true;
+        kr = 1 - ease_in3(tc / 200), kw = 1 - clampf(tc / 160), ksp = 1 - ease_in3(tc / 170), kb = 1 - ease_in3((tc - 20) / 170);
+    }
+    const bool con = cin || cout;
+    const int P = (int)lrintf(14 * s);
+    const int crawl = (int)((ms % 300) * P / 300);
+    for (int i = 0; i < 2; i++) {
+        set_hidden(u->wash[i], !con || kw <= 0.01f);
+        if (con) {
+            set_opa_img(u->wash[i], kw);
+            lv_img_set_offset_y(u->wash[i], crawl);
+            if (i)
+                set_xywh(u->wash[i], xRi, 0, BAR + gap, SH);
+        }
+        const int rw = (int)lrintf(4 * s), rh = (int)lrintf(SH * kr);
+        set_hidden(u->rail_c[i], !con || rh < 2);
+        if (con && rh >= 2)
+            set_xywh(u->rail_c[i], i ? xRi : BAR - rw, (SH - rh) / 2, rw, rh);
+        const int w = (int)lrintf(u->sp_w * ksp);
+        set_hidden(u->spill[i], !con || w < 1);
+        if (con && w >= 1) {
+            set_xywh(u->spill[i], i ? xRi - w : BAR, 0, w, SH);
+            lv_img_set_offset_x(u->spill[i], i ? w - u->sp_w : 0);
+            lv_img_set_offset_y(u->spill[i], crawl);
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        const int w = (int)lrintf(BAR * kb), right = i >= 2;
+        set_hidden(u->band[i], !con || w < 1);
+        if (con && w >= 1) {
+            set_xywh(u->band[i], right ? xRi : BAR - w, (i & 1) ? SH - u->bd_h : 0, w, u->bd_h);
+            lv_img_set_offset_x(u->band[i], right ? -crawl : crawl);
+        }
+    }
+    {   // corner brackets on the picture snap in from outside, one after another
+        const int in = (int)lrintf(18 * s), L = u->brk_len, T = u->brk_th;
+        static const int8_t DX[4] = {-1, 1, -1, 1}, DY[4] = {-1, -1, 1, 1};
+        for (int i = 0; i < 4; i++) {
+            float off = 0, a = 0;
+            if (cin) {
+                const float t = tc - 90 - i * 30;
+                off = (1 - back_out(t / 280, 1.3f)) * 30 * s, a = clampf(t / 120);
+            } else if (cout) {
+                const float q = clampf((tc - i * 15) / 150);
+                off = ease_in3(q) * 22 * s, a = 1 - q;
+            }
+            const bool on = con && a > 0.01f;
+            const int ox = (int)lrintf(DX[i] * off), oy = (int)lrintf(DY[i] * off);
+            const int x0 = DX[i] < 0 ? BAR + in : xRi - in - L, y0 = DY[i] < 0 ? in : SH - in - T;
+            const int vx = DX[i] < 0 ? BAR + in : xRi - in - T, vy = DY[i] < 0 ? in : SH - in - L;
+            for (int k = 0; k < 2; k++) {
+                set_hidden(u->brk[i][k], !on);
+                if (on) {
+                    set_pos(u->brk[i][k], (k ? vx : x0) + ox, (k ? vy : y0) + oy);
+                    set_opa_bg(u->brk[i][k], a);
+                }
+            }
+        }
+    }
+    // safe: a calm green edge grows out from the middle, a little light falls on the picture
+    float ks = 0, kg = 0;
+    if (safe && SL.s_on) {
+        const float t = (float)(ms - SL.s_on);
+        ks = expo_out(t / 300), kg = clampf((t - 60) / 260);
+    } else if (SL.s_off && ms - SL.s_off < 300) {
+        const float t = (float)(ms - SL.s_off);
+        ks = 1 - ease_in3(t / 160), kg = 1 - clampf(t / 120);
+    }
+    // arming: the edges flash red at full height, then pull away to the middle as the red light fades
+    float ka = 0, kga = 0;
+    const uint32_t sa = SL.arm ? ms - SL.arm : 99999;
+    if (armed && !crash && sa < 700) {
+        ka = sa < 80 ? 1 : 1 - ease_in3((sa - 80) / 260.0f);
+        kga = sa < 70 ? sa / 70.0f : 1 - clampf((sa - 70) / 330.0f);
+    }
+    for (int i = 0; i < 2; i++) {
+        const int rw = (int)lrintf(2 * s), rh = (int)lrintf(SH * ks);
+        set_hidden(u->rail_s[i], rh < 2 || con);
+        if (rh >= 2 && !con)
+            set_xywh(u->rail_s[i], i ? xRi : BAR - rw, (SH - rh) / 2, rw, rh);
+        set_hidden(u->glow_s[i], kg <= 0.01f || con);
+        if (kg > 0.01f && !con) {
+            set_xywh(u->glow_s[i], i ? xRi - u->gl_w : BAR, 0, u->gl_w, SH);
+            set_opa_img(u->glow_s[i], 0.75f * kg);
+        }
+        const int aw = (int)lrintf(3 * s), ah = (int)lrintf(SH * ka);
+        set_hidden(u->rail_a[i], ah < 2);
+        if (ah >= 2)
+            set_xywh(u->rail_a[i], i ? xRi : BAR - aw, (SH - ah) / 2, aw, ah);
+        set_hidden(u->glow_a[i], kga <= 0.01f);
+        if (kga > 0.01f) {
+            set_xywh(u->glow_a[i], i ? xRi - u->gl_w : BAR, 0, u->gl_w, SH);
+            set_opa_img(u->glow_a[i], kga);
+        }
+    }
+}
+
+// the island: grows out of a dot into a capsule (a spring), its parts arrive in a quick cascade; morphs when
+// the content changes while it's up; leaves faster than it came
+static void island_tick(ax_t *u, uint32_t ms, bool block) {
+    lv_obj_t *parts[4] = {u->isl, u->isl_dot, u->isl_t, u->isl_v};
+    if (!SL.i_vis || block) {
+        for (int i = 0; i < 4; i++)
+            set_hidden(parts[i], true);
+        return;
+    }
+    const float s = u->s, h = (float)u->isl_h;
+    const float W = (float)isl_width(u, SL.it, SL.iv);
+    const float tin = (float)(ms - SL.i_on);
+    if (u->isl_sw != SL.i_sw)
+        u->isl_wf = lv_obj_get_width(u->isl), u->isl_sw = SL.i_sw;
+    float w, tcn, bga = clampf(tin / 90), y = u->isl_y - 10 * s * (1 - expo_out(tin / 260));
+    if (SL.i_sw) {
+        const float ts = (float)(ms - SL.i_sw);
+        w = u->isl_wf + (W - u->isl_wf) * back_out(ts / 300, 1.2f), tcn = ts;
+    } else
+        w = h + (W - h) * back_out((tin - 20) / 320, 1.25f), tcn = tin;
+    float ad = clampf((tcn - 50) / 120), at = clampf((tcn - 80) / 140), av = clampf((tcn - 120) / 140);
+    const float slide = 6 * s * (1 - expo_out((tcn - 80) / 220));
+    if (SL.i_end) {
+        const float te = (float)(ms - SL.i_end);
+        av *= 1 - clampf(te / 70), at *= 1 - clampf((te - 20) / 80), ad *= 1 - clampf((te - 40) / 80);
+        w = W - (W - h) * ease_in3((te - 40) / 180);
+        bga *= 1 - clampf((te - 150) / 110), y -= 6 * s * ease_in3(te / 260);
+    }
+    const int iw = (int)lrintf(w), ix = u->SW / 2 - iw / 2, iy = (int)lrintf(y);
+    for (int i = 0; i < 4; i++)
+        set_hidden(parts[i], false);
+    set_xywh(u->isl, ix, iy, iw, u->isl_h);
+    set_opa_bg(u->isl, 0.90f * bga);
+    set_border_col(u->isl, SL.ic);
+    set_opa_border(u->isl, 0.55f * bga);
+    const int ds = (int)lrintf(8 * s), lh = lv_font_get_line_height(u->f_isl);
+    // the content is laid out for the full width and centred, so it doesn't shift as the capsule springs
+    const int cx = u->SW / 2 - (int)W / 2;
+    set_pos(u->isl_dot, cx + (int)lrintf(12 * s), iy + (u->isl_h - ds) / 2);
+    set_bg(u->isl_dot, SL.ic);
+    set_opa_bg(u->isl_dot, ad);
+    set_txt(u->isl_t, SL.it);
+    const int tx = cx + (int)lrintf(28 * s) + (int)lrintf(slide);
+    set_pos(u->isl_t, tx, iy + (u->isl_h - lh) / 2);
+    set_opa_txt(u->isl_t, at);
+    set_txt(u->isl_v, SL.iv);
+    set_tc(u->isl_v, SL.ivc);
+    set_pos(u->isl_v, tx + tw(u->f_isl, SL.it) + (int)lrintf(8 * s), iy + (u->isl_h - lh) / 2);
+    set_opa_txt(u->isl_v, av);
+    set_hidden(u->isl_v, !SL.iv[0]);
+}
+
+// battery capsule: rises into place, the little battery drains to the real level, then it just sits there.
+// Low -> critical: it turns red and morphs to LAND NOW with one small nudge; never flashes
+static void capsule_tick(ax_t *u, uint32_t ms, bool block) {
+    lv_obj_t *parts[6] = {u->bc, u->bc_bo, u->bc_bn, u->bc_bf, u->bc_t, u->bc_v};
+    if (!SL.b_on || block) {
+        for (int i = 0; i < 6; i++)
+            set_hidden(parts[i], true);
+        return;
+    }
+    const float s = u->s, h = (float)u->bc_h;
+    const int gw = u->bc_fw + (int)lrintf(4 * s), nub = (int)lrintf(2 * s);
+    const float W = (float)((int)lrintf(14 * s) + gw + nub + (int)lrintf(10 * s) + tw(u->f_cap, SL.bt) + (int)lrintf(10 * s) +
+                            tw(u->f_cap, SL.bv) + (int)lrintf(16 * s));
+    const float tin = (float)(ms - SL.b_on);
+    if (u->bc_sw != SL.b_sw)
+        u->bc_wf = lv_obj_get_width(u->bc), u->bc_sw = SL.b_sw;
+    float w, tcn, bga = clampf(tin / 100), y = u->bc_y + 12 * s * (1 - expo_out(tin / 280));
+    if (SL.b_sw) {
+        const float ts = (float)(ms - SL.b_sw);
+        w = u->bc_wf + (W - u->bc_wf) * back_out(ts / 320, 1.2f), tcn = ts;
+        y -= 4 * s * (ts < 240 ? sinf(3.1415927f * ts / 240) : 0);   // the nudge
+    } else
+        w = h + (W - h) * back_out((tin - 20) / 320, 1.2f), tcn = tin;
+    float ag = clampf((tin - 60) / 120), at = clampf((tcn - 100) / 140), av = clampf((tcn - 140) / 140);
+    const float fill = 1 - (1 - SL.b_fill) * expo_out((tin - 120) / 600);
+    if (SL.b_off) {
+        const float te = (float)(ms - SL.b_off);
+        av *= 1 - clampf(te / 70), at *= 1 - clampf((te - 20) / 80), ag *= 1 - clampf((te - 40) / 80);
+        w = W - (W - h) * ease_in3((te - 40) / 180);
+        bga *= 1 - clampf((te - 150) / 110), y += 10 * s * ease_in3(te / 260);
+    }
+    const int iw = (int)lrintf(w), ix = u->SW / 2 - iw / 2, iy = (int)lrintf(y);
+    for (int i = 0; i < 6; i++)
+        set_hidden(parts[i], false);
+    set_xywh(u->bc, ix, iy, iw, u->bc_h);
+    set_opa_bg(u->bc, 0.90f * bga);
+    set_border_col(u->bc, SL.bcol);
+    set_opa_border(u->bc, 0.55f * bga);
+    const int cx = u->SW / 2 - (int)W / 2, gx = cx + (int)lrintf(14 * s), gh = lv_obj_get_height(u->bc_bo);
+    const int gy = iy + (u->bc_h - gh) / 2;
+    set_pos(u->bc_bo, gx, gy);
+    set_border_col(u->bc_bo, SL.bcol);
+    set_opa_border(u->bc_bo, ag);
+    set_xywh(u->bc_bn, gx + gw, gy + (gh - (int)lrintf(5 * s)) / 2, nub, (int)lrintf(5 * s));
+    set_bg(u->bc_bn, SL.bcol), set_opa_bg(u->bc_bn, ag);
+    const int pad = (int)lrintf(2 * s), fw = (int)lrintf(u->bc_fw * fill);
+    set_xywh(u->bc_bf, gx + pad, gy + pad, fw < 1 ? 1 : fw, gh - 2 * pad);
+    set_bg(u->bc_bf, SL.bcol), set_opa_bg(u->bc_bf, ag);
+    const int lh = lv_font_get_line_height(u->f_cap), tx = gx + gw + nub + (int)lrintf(10 * s);
+    set_txt(u->bc_t, SL.bt);
+    set_pos(u->bc_t, tx, iy + (u->bc_h - lh) / 2);
+    set_opa_txt(u->bc_t, at);
+    set_txt(u->bc_v, SL.bv);
+    set_tc(u->bc_v, SL.bcol);
+    set_pos(u->bc_v, tx + tw(u->f_cap, SL.bt) + (int)lrintf(10 * s), iy + (u->bc_h - lh) / 2);
+    set_opa_txt(u->bc_v, av);
+}
+
+#define RP_GRAPH_T0 760   // the report graph starts drawing
+// the session report: a dark glass panel opens (a quick settle from 94 % height), the header and a rule draw in,
+// the flight time counts up to its value, the stats cascade in column by column (rule, label, count-up), PB
+// badges pop, then the graph lanes draw left to right behind a playhead. It all leaves in under 0.2 s.
+static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const lv_font_t *ftime, const lv_font_t *fval) {
+    lv_obj_t *all[] = {u->rp, u->rp_dot, u->rp_h, u->rp_q, u->rp_div, u->rp_tl, u->rp_time, u->rp_pb, u->rp_al, u->rp_av, u->rp_cl, u->rp_cv, u->rp_head};
+    const int NA = sizeof(all) / sizeof(all[0]);
+    float fo = 1;
+    bool on = rc && SL.r_on;
+    if (!rc && SL.r_off && ms - SL.r_off < 200)
+        fo = 1 - clampf((ms - SL.r_off) / 180.0f), on = SL.r_on != 0;
+    if (!on || fo <= 0) {
+        for (int i = 0; i < NA; i++)
+            set_hidden(all[i], true);
+        for (int i = 0; i < 5; i++)
+            set_hidden(u->rp_sl[i], true), set_hidden(u->rp_sv[i], true), set_hidden(u->rp_spb[i], true), set_hidden(u->rp_rule[i], true);
+        return;
+    }
+    const float s = u->s, tin = (float)(ms - SL.r_on);
+    const int rx = u->rp_x + (int)lrintf(24 * s), fw = (int)lrintf(FG_W * s);
+    // panel
+    const float kp = expo_out(tin / 280), hh = u->rp_hh * (fo < 1 ? 0.97f + 0.03f * fo : 0.94f + 0.06f * kp);
+    set_hidden(u->rp, false);
+    set_xywh(u->rp, u->rp_x, u->rp_y + (int)lrintf((u->rp_hh - hh) / 2), u->rp_w, (int)lrintf(hh));
+    set_opa_bg(u->rp, 0.80f * expo_out(tin / 200) * fo);
+    set_opa_border(u->rp, expo_out(tin / 200) * fo);
+    // header
+    set_hidden(u->rp_dot, false), set_opa_bg(u->rp_dot, clampf((tin - 60) / 120) * fo);
+    set_hidden(u->rp_h, false), set_opa_txt(u->rp_h, clampf((tin - 80) / 140) * fo);
+    set_pos(u->rp_h, rx + (int)lrintf(14 * s + 6 * s * (1 - expo_out((tin - 80) / 220))), lv_obj_get_y(u->rp_h));
+    {
+        char q[40];
+        snprintf(q, sizeof(q), "%s   %s", craft, FG.clock);
+        set_txt(u->rp_q, q);
+    }
+    set_hidden(u->rp_q, false), set_opa_txt(u->rp_q, clampf((tin - 120) / 140) * fo);
+    const int dw = (int)lrintf(fw * expo_out((tin - 100) / 420));
+    set_hidden(u->rp_div, dw < 1);
+    if (dw >= 1)
+        set_xywh(u->rp_div, rx, lv_obj_get_y(u->rp_div), dw, 1), set_opa_bg(u->rp_div, fo);
+    // hero: flight time
+    char b[32];
+    const bool pb0 = fmt_count(F3.rc_n > 0 ? F3.rc_v[0] : "0:00", 1 - powf(1 - clampf((tin - 180) / 700), 3), b, sizeof(b));
+    set_hidden(u->rp_tl, false), set_opa_txt(u->rp_tl, clampf((tin - 140) / 140) * fo);
+    set_hidden(u->rp_time, false), set_txt(u->rp_time, b), set_opa_txt(u->rp_time, clampf((tin - 180) / 120) * fo);
+    {
+        char fin[32];
+        fmt_count(F3.rc_n > 0 ? F3.rc_v[0] : "0:00", 1, fin, sizeof(fin));
+        const float t = tin - 900;
+        set_hidden(u->rp_pb, !pb0 || t < 0);
+        if (pb0 && t >= 0) {
+            const int py = u->rp_ty + (int)lrintf(lv_font_get_line_height(ftime) * 0.30f + 8 * s * (1 - back_out(t / 260, 1.6f)));
+            set_pos(u->rp_pb, rx + tw(ftime, fin) + (int)lrintf(14 * s), py);
+            set_opa_bg(u->rp_pb, clampf(t / 100) * fo);
+        }
+    }
+    // total airtime beside it, the rest as columns
+    int air = -1, idx[5], n = 0;
+    for (int i = 1; i < F3.rc_n && i < 8; i++) {
+        if (!strcmp(F3.rc_l[i], "TOTAL AIRTIME"))
+            air = i;
+        else if (n < 5)
+            idx[n++] = i;
+    }
+    set_hidden(u->rp_al, air < 0), set_hidden(u->rp_av, air < 0);
+    if (air >= 0) {
+        set_opa_txt(u->rp_al, clampf((tin - 200) / 140) * fo);
+        fmt_count(F3.rc_v[air], 1 - powf(1 - clampf((tin - 240) / 650), 3), b, sizeof(b));
+        set_txt(u->rp_av, b), set_opa_txt(u->rp_av, clampf((tin - 240) / 120) * fo);
+    }
+    for (int k = 0; k < 5; k++) {
+        const bool used = k < n;
+        const float t0 = 300 + 55.0f * k;
+        set_hidden(u->rp_rule[k], !used), set_hidden(u->rp_sl[k], !used), set_hidden(u->rp_sv[k], !used);
+        if (!used) {
+            set_hidden(u->rp_spb[k], true);
+            continue;
+        }
+        const int x = rx + k * u->rp_cw;
+        const int rw = (int)lrintf((u->rp_cw - 16 * s) * expo_out((tin - t0) / 380));
+        set_xywh(u->rp_rule[k], x, u->rp_sy, rw < 1 ? 1 : rw, (int)fmaxf(1, lrintf(1.5f * s)));
+        set_opa_bg(u->rp_rule[k], fo);
+        set_txt(u->rp_sl[k], F3.rc_l[idx[k]]);
+        set_pos(u->rp_sl[k], x, u->rp_sy + (int)lrintf(10 * s + 6 * s * (1 - expo_out((tin - t0 - 30) / 220))));
+        set_opa_txt(u->rp_sl[k], clampf((tin - t0 - 30) / 140) * fo);
+        const bool pb = fmt_count(F3.rc_v[idx[k]], 1 - powf(1 - clampf((tin - t0 - 60) / 600), 3), b, sizeof(b));
+        set_txt(u->rp_sv[k], b);
+        set_tc(u->rp_sv[k], pb ? AX_PUR : AX_INK);
+        set_opa_txt(u->rp_sv[k], clampf((tin - t0 - 60) / 120) * fo);
+        const float tp = tin - t0 - 700;
+        set_hidden(u->rp_spb[k], !pb || tp < 0);
+        if (pb && tp >= 0) {
+            char fin[32];
+            fmt_count(F3.rc_v[idx[k]], 1, fin, sizeof(fin));
+            set_pos(u->rp_spb[k], x + tw(fval, fin) + (int)lrintf(10 * s),
+                    u->rp_sy + (int)lrintf(34 * s + 8 * s * (1 - back_out(tp / 260, 1.6f))));
+            set_opa_bg(u->rp_spb[k], clampf(tp / 100) * fo);
+        }
+    }
+    // combos
+    const bool cb = F3.rc_combo[0] != 0;
+    set_hidden(u->rp_cl, !cb), set_hidden(u->rp_cv, !cb);
+    if (cb) {
+        set_opa_txt(u->rp_cl, clampf((tin - 650) / 140) * fo);
+        set_txt(u->rp_cv, F3.rc_combo[0] == ' ' ? F3.rc_combo + 2 : F3.rc_combo);
+        set_pos(u->rp_cv, rx + (int)lrintf(80 * s + 8 * s * (1 - expo_out((tin - 690) / 240))), lv_obj_get_y(u->rp_cv));
+        set_opa_txt(u->rp_cv, clampf((tin - 690) / 160) * fo);
+    }
+    // the graph's playhead: rides the first lane's reveal, fades as it lands
+    const float q = clampf((tin - RP_GRAPH_T0) / 1100.0f), pp = 1 - (1 - q) * (1 - q);
+    const bool ph = q > 0 && q < 1 && fo >= 1;
+    set_hidden(u->rp_head, !ph);
+    if (ph) {
+        set_pos(u->rp_head, rx + (int)lrintf(fw * pp) - (int)lrintf(1 * s), lv_obj_get_y(u->rp_head));
+        set_opa_bg(u->rp_head, 0.85f * (1 - clampf((q - 0.85f) / 0.15f)));
+    }
+    lv_obj_set_style_img_opa(u->cfg, (lv_opa_t)lrintf(255 * fo), 0);
+}
+
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ax_t *u = &A[fhd];
     const float s = fhd ? 1.5f : 1.0f;
@@ -1108,7 +1832,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         lv_obj_set_y(u->bat_pill, lv_obj_get_y(u->bat_t.box) - S(4));
         lv_obj_set_height(u->bat_pill, u->bat_t.ch + S(8));
     }
-    const int rx = u->BAR + S(40);
+    const int rx = (u->SW - S(FG_W)) / 2;   // 5.3: the report is centred on the picture
     u->rc_bar = flashbar(R, rx, S(104), S(22), S(6), AX_RED);
     lv_obj_add_flag(u->rc_bar, LV_OBJ_FLAG_HIDDEN);
     ot_make(&u->rc_h, R, i20, AX_INK, rx + S(36), S(92), S(1));
@@ -1121,7 +1845,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     ot_make(&u->rc_c, R, i20, AX_INK, rx, S(410), S(1));
     {   // 4.9 flight graph: three lanes, each with a legend row under it (solid swatches + white words)
-        const int gy = S(436);
+        const int gy = S(RP_GRAPH_Y);
         u->cfg = lv_canvas_create(R);
         u->fg.b = b_fg[fhd], u->fg.w = S(FG_W), u->fg.h = S(FG_H);
         lv_canvas_set_buffer(u->cfg, b_fg[fhd], u->fg.w, u->fg.h, LV_IMG_CF_TRUE_COLOR_ALPHA);
@@ -1157,6 +1881,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         }
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
+    slick_make(u, fhd, R, lb, t11, t12, t13, i16, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
@@ -1660,6 +2385,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     for (int k = 0; k < 4; k++)
         rsig += rot_f[k] * (k + 1) * 10 + rot_lag[k] * (k + 1) * 100 + rot_ang[k] * (k + 2);
 
+    slick_state(ms, armed, crash, arm_ms, rc, bat_on_ms && !rc, bat_lvl > lbat ? bat_lvl : lbat);
     for (int f = 0; f < 2; f++) {
         if (!a_made[f])
             continue;
@@ -1673,7 +2399,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         // the tally: dim when safe, red when live, a double flash as it goes live
         bar_col(u->tally, !armed ? lv_color_mix(AX_RED, AX_BG, 70) : (since_arm < 70 || (since_arm >= 140 && since_arm < 210) || since_arm >= 280) ? AX_RED : lv_color_mix(AX_RED, AX_BG, 70));
         for (int i = 0; i < 2; i++) {
-            const bool on = since_arm < 520;
+            const bool on = false;   // 5.3: the state frame's arming flash replaced the running light
             set_hidden(u->scan[i], !on);
             if (on)
                 set_y(u->scan[i], -(int)(90 * s) + (int)lrintf((u->SH + 90 * s) * ease_io(since_arm / 520.0f)));
@@ -1727,13 +2453,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             const int ph = sk == 2 ? (int)(ms / 40) : sk == 1 ? (int)(ms / 125) : 0;
             if (sk != u->skin) {
                 for (int i = 0; i < 4; i++)
-                    set_hidden(u->hz[i], sk == 0), set_hidden(u->col[i], sk == 0 || (i >= 2 && sk != 2));
+                    set_hidden(u->hz[i], true), set_hidden(u->col[i], true);   // 5.3: the state frame draws the states
                 const lv_color_t lc = sk == 2 ? lv_color_mix(AX_YEL, AX_DIM, 215) : AX_DIM;
                 for (int i = 0; i < u->nlab; i++)
                     set_tc(u->labs[i], lc);
                 u->skin_ph = -1;
             }
-            if (sk && ph != u->skin_ph) {
+            if (0 && sk && ph != u->skin_ph) {
                 const lv_color_t a = sk == 2 ? AX_YEL : AX_CALM, b = sk == 2 ? AX_BG : lv_color_mix(AX_CALM, AX_BG, 70);
                 const int w = (int)((sk == 2 ? 8 : 10) * s), per = 2 * w, p = ph % per;
                 for (int i = 0; i < 8; i++) {
@@ -1900,9 +2626,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_col(&u->pop_s, AX_INK);
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
-        const bool ph = rc || bt_on || (popa == 0 && pop_w <= 0);
         const bool rs_on = rec_ms && ms - rec_ms < 4200 && !rc && !bt_on;
-        ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
+        ot_hide(&u->pop, true), ot_hide(&u->pop_s, true);   // 5.3: pops live in the island
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
             ot_delay(&u->pop, 60), ot_delay(&u->pop_s, 220);
@@ -1934,12 +2659,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (rs_on)
                 set_w(u->rec_bar, 1 + (int)lrintf((60 * s) * (a < 200 ? ease_out(a / 200.0f) : a < 3300 ? 1 : 1 - ease_io((a - 3300) / 400.0f))));
         }
-        set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
+        set_hidden(u->pop_bar, true);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
         subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
-            const bool on = bat_on_ms && !rc && !bt_on;
+            const bool on = false;   // 5.3: the battery capsule replaced BAT LOW and its countdown
             ot_hide(&u->bat_big, !on);
             set_hidden(u->bat_bar, !on);
             const bool tm_on = on && bat_tm[0] && bat_a >= 450;
@@ -1970,9 +2695,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 }
             }
         }
-        alert_tick(&u->al, ms, rc || bt_on || (bat_on_ms && !rc), AX_RED, AX_YEL, AX_INK);
-        ot_hide(&u->rc_h, !rc), ot_hide(&u->rc_t, !rc), ot_hide(&u->rc_c, !rc);
-        set_hidden(u->rc_bar, !rc);
+        alert_tick(&u->al, ms, rc || bt_on || crash, AX_RED, AX_YEL, AX_INK);
+        ot_hide(&u->rc_h, true), ot_hide(&u->rc_t, true), ot_hide(&u->rc_c, true);   // 5.3: the glass report
+        set_hidden(u->rc_bar, true);
         if (rc) {
             ot_set(&u->rc_t, rct);
             ot_set(&u->rc_c, F3.rc_combo);
@@ -1981,7 +2706,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         u->rc_was = rc;
         for (int i = 0; i < 6; i++) {
             const int j = i + 1;
-            const bool on = rc && j < F3.rc_n;
+            const bool on = false && j < F3.rc_n;
             ot_hide(&u->rc_l[i], !on), ot_hide(&u->rc_v[i], !on);
             if (on) {
                 ot_set(&u->rc_l[i], F3.rc_l[j]);
@@ -1989,13 +2714,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 ot_col(&u->rc_v[i], AX_INK);
             }
         }
-        set_hidden(u->cfg, !rc || fg_n < 2);
+        const bool rp_vis = rc || (SL.r_off && ms - SL.r_off < 200);
+        set_hidden(u->cfg, !rp_vis || fg_n < 2);
         {
             const bool an_v = fg_n >= 1 && fg_vq[0] < 0;   // analog: no video signal lane data
             for (int i = 0; i < u->fg_n; i++) {
                 const int lane = i < 4 ? 0 : i < 10 ? 1 : 2;
                 const bool vid = i == 4 || i == 5;
-                set_hidden(u->fg_l[i], !rc || fg_n < 2 || ms - u->rc_ms0 < 1900u + lane * 250u || (vid && an_v));
+                set_hidden(u->fg_l[i], !rc || fg_n < 2 || ms - u->rc_ms0 < RP_GRAPH_T0 + lane * 250u || (vid && an_v));
             }
             const int sh = an_v ? u->fg_vw : 0;
             if (sh != u->fg_shift) {
@@ -2016,7 +2742,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         if (rc && fg_n >= 2) {   // each lane draws in left to right, a beat after the one above
             float pp[3];
             for (int k = 0; k < 3; k++) {
-                const float q = clampf((ms - u->rc_ms0 - 1900 - k * 250.0f) / 1400.0f);
+                const float q = clampf((ms - u->rc_ms0 - RP_GRAPH_T0 - k * 250.0f) / 1100.0f);
                 pp[k] = 1 - (1 - q) * (1 - q);
             }
             const float sig = pp[0] + pp[1] * 2 + pp[2] * 4;
@@ -2029,5 +2755,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 ot_delay(&u->rc_l[i], 700 + i * 160), ot_delay(&u->rc_v[i], 760 + i * 160);
             ot_delay(&u->rc_c, 1800);
         }
+        // 5.3 slick layer
+        frame_tick(u, ms, crash, !armed && !crash, armed);
+        island_tick(u, ms, bt_on || rc);
+        capsule_tick(u, ms, bt_on || rc);
+        report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
 }

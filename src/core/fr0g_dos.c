@@ -18,7 +18,7 @@ LV_FONT_DECLARE(fr0g_dos_32);
 // VGA palette
 #define C_W "FFFFFF"
 #define C_G "AAAAAA"
-#define C_D "555555"
+#define C_D "6A7078"
 #define C_OK "55FF55"
 #define C_Y "FFFF55"
 #define C_R "FF5555"
@@ -120,6 +120,8 @@ void dos_make(dos_t *d, lv_obj_t *parent, uint8_t fhd, int sw, int sh) {
     lv_obj_clear_flag(d->p, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(d->p, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(d->p, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(d->p, lv_color_hex(0x2C3038), 0);
+    lv_obj_set_style_border_width(d->p, 0, 0);
     for (int i = 0; i < DOS_ROWS; i++) {
         d->row[i] = lv_label_create(d->p);
         lv_obj_set_style_text_font(d->row[i], f, 0);
@@ -131,7 +133,12 @@ void dos_make(dos_t *d, lv_obj_t *parent, uint8_t fhd, int sw, int sh) {
 }
 
 // panel geometry: width w, height h around the centre; rows stay put on the screen while it squeezes
-static void dos_geom(dos_t *d, int w, int h, lv_color_t bg) {
+// 5.3: the console is glass: the picture shows through (about 20 %), the text stays crisp and readable
+#define DOS_BG lv_color_hex(0x07080A)
+#define DOS_OPA 186
+static void dos_geom_a(dos_t *d, int w, int h, lv_color_t bg, lv_opa_t opa);
+static void dos_geom(dos_t *d, int w, int h, lv_color_t bg) { dos_geom_a(d, w, h, bg, LV_OPA_COVER); }
+static void dos_geom_a(dos_t *d, int w, int h, lv_color_t bg, lv_opa_t opa) {
     w = w < 1 ? 1 : w, h = h < 1 ? 1 : h;
     const int x = d->cx - w / 2, y = d->cy - h / 2;
     if (lv_obj_get_width(d->p) != w || lv_obj_get_height(d->p) != h)
@@ -144,6 +151,11 @@ static void dos_geom(dos_t *d, int w, int h, lv_color_t bg) {
     }
     if (lv_obj_get_style_bg_color(d->p, 0).full != bg.full)
         lv_obj_set_style_bg_color(d->p, bg, 0);
+    if (lv_obj_get_style_bg_opa(d->p, 0) != opa)
+        lv_obj_set_style_bg_opa(d->p, opa, 0);
+    const int bw = w > 40 && h > 40 ? 1 : 0;   // a fine edge once it's open
+    if (lv_obj_get_style_border_width(d->p, 0) != bw)
+        lv_obj_set_style_border_width(d->p, bw, 0);
 }
 static void row_set(dos_t *d, int i, const char *s) {
     if (strcmp(lv_label_get_text(d->row[i]), s))
@@ -198,7 +210,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         }
         if (a < 160) {
             const float p = a / 160.0f, e = p * p;
-            dos_geom(d, d->W, (int)lrintf(d->H * (1 - e)) + 2, lv_color_mix(lv_color_hex(0xDDEBFF), lv_color_hex(0x000000), (uint8_t)(255 * e)));
+            dos_geom_a(d, d->W, (int)lrintf(d->H * (1 - e)) + 2, lv_color_mix(lv_color_hex(0xDDEBFF), DOS_BG, (uint8_t)(255 * e)), (lv_opa_t)(DOS_OPA + (255 - DOS_OPA) * e));
         } else {
             const float p = (a - 160) / 120.0f;
             dos_geom(d, (int)lrintf(d->W * (1 - p) * (1 - p)) + 2, 2, lv_color_hex(0xDDEBFF));
@@ -213,13 +225,13 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             dos_geom(d, (int)lrintf(d->W * (t / 90.0f)), 2, lv_color_hex(0xDDEBFF));
         else {
             const float p = (t - 90) / (float)(T_ON - 90), e = 1 - (1 - p) * (1 - p);
-            dos_geom(d, d->W, (int)lrintf(d->H * e) + 2, lv_color_mix(lv_color_hex(0x000000), lv_color_hex(0xDDEBFF), (uint8_t)(255 * e)));
+            dos_geom_a(d, d->W, (int)lrintf(d->H * e) + 2, lv_color_mix(DOS_BG, lv_color_hex(0xDDEBFF), (uint8_t)(255 * e)), (lv_opa_t)(255 - (255 - DOS_OPA) * e));
         }
         for (int i = 0; i < DOS_ROWS; i++)
             row_set(d, i, "");
         return true;
     }
-    dos_geom(d, d->W, d->H, lv_color_hex(0x000000));
+    dos_geom_a(d, d->W, d->H, DOS_BG, DOS_OPA);
 
     const char *cn = D.name;
     if (cn[0] == 'M' && cn[1] == 'K')
