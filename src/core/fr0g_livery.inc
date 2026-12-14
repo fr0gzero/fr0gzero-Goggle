@@ -382,6 +382,7 @@ typedef struct {
     const char *tim, *cell, *mode;
     int lq, vlq, temp;
     float beat, beat_k;   // low-cell heartbeat: pulse 0..1, presence 0..1
+    bool hide_apex;       // another skin owns the bars (5-1's Arcade)
 } liv_in_t;
 
 static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
@@ -391,8 +392,8 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
     const float s = v->s;
     const bool on = in->on;
     set_hidden(v->bg[0], !on), set_hidden(v->bg[1], !on);
-    set_hidden(v->lc, on), set_hidden(v->rc, on);
-    set_hidden(u->cg, on);
+    set_hidden(v->lc, on || in->hide_apex), set_hidden(v->rc, on || in->hide_apex);
+    set_hidden(u->cg, on || in->hide_apex);
     lv_obj_t *own[] = {v->arrow, v->chev[0], v->chev[1], v->thr, v->pct, v->thr_l, v->gv, v->gsl[0], v->gsl[1], v->gsl[2], v->wm, v->wm2,
                        v->tim, v->sq, v->cell_l[0], v->cell_l[1], v->cell_l[2], v->cell_l[3], v->cl[0], v->cl[1], v->cl[2], v->cl[3], v->cv, v->sl[0], v->sl[1], v->msl[0], v->msl[1],
                        v->msl[2], v->logo[0], v->logo[1], v->logo[2], v->logo[3]};

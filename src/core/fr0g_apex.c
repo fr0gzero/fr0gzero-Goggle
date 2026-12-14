@@ -1781,6 +1781,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 }
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
+#include "zero_arcade.h"      // 6.1: 5-1's Arcade bars
 
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ax_t *u = &A[fhd];
@@ -2101,6 +2102,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
     liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
+    zero_create(fhd, R), zero_show(fhd, false);   // 6.1: the same for 5-1's Arcade bars
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2279,6 +2281,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = strstr(D.name, "4-2") != NULL;   // 6.0: 4-2 wears the livery
+    const bool arc_on = strstr(D.name, "5-1") != NULL;   // 6.1: 5-1 runs the Arcade bars
+    const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
         // 4.8: 5 px on HDZero, 10 on analog (the analog overlay sits ~4 px right of the picture and its edge
@@ -2641,7 +2645,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         if (rot_moving || fabsf(rsig - u->rot_sig) > 0.001f) {
             u->rot_sig = rsig;
-            if (!liv_on)
+            if (!own_bars)
                 draw_rotors(u, armed, crash);
         }
         set_txt(u->gval, gv);
@@ -2759,7 +2763,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
-        if (!liv_on)
+        if (!own_bars)
             gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
         if (false && an && redraw) {
             f3cv_t *c = &u->tr2;
@@ -2794,12 +2798,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 sig += led_t[j] * (j + 1) * 7;
             for (int j = 0; j < NG; j++)
                 sig += led_g[j] * (j + 1) * 13;
-            if (fabsf(sig - u->g_sig) > 0.05f && !liv_on) {
+            if (fabsf(sig - u->g_sig) > 0.05f && !own_bars) {
                 u->g_sig = sig;
                 draw_gauge(u, f);
             }
         }
-        if (redraw && hist_due && !liv_on) {
+        if (redraw && hist_due && !own_bars) {
             f3_clear(&u->hg, AX_BG);
             // 4.7: centred on 1 G and scaled to what the flight is doing (hovering wiggles, punches fill it)
             static float g_span = 0.6f;
@@ -3010,7 +3014,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             }
         }
         {   // 6.0: 4-2's livery
-            liv_in_t li = {liv_on, armed, crash, air, bt_on, rc, thr_s, g_s, {0, 0, 0, 0}, tim, cell, mode, D.lq, an ? -1 : FG.vlq, core_c, hb_a, hb_k};
+            liv_in_t li = {liv_on, armed, crash, air, bt_on, rc, thr_s, g_s, {0, 0, 0, 0}, tim, cell, mode, D.lq, an ? -1 : FG.vlq, core_c, hb_a, hb_k, own_bars};
             bool rpm = false;   // M1..M4 are Betaflight's motor numbers; no RPM telemetry: they follow the throttle
             for (int k = 0; k < 4; k++)
                 rpm |= D.mot[k] > 0;
@@ -3019,6 +3023,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             liv_tick(f, u, ms, &li);
             set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
             set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
+        }
+        {   // 6.1: 5-1's Arcade bars (the kit draws its own panels; Apex keeps the overlays, boot and report)
+            zero_show(f, arc_on);
+            if (arc_on) {
+                const int bl = bat_lvl > lbat ? bat_lvl : lbat;
+                zero_tick(f, ms, core_c, bl, rec_ms, (int)lrintf(15 * hb_a * hb_k));
+            }
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
