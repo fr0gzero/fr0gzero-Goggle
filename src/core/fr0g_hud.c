@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/time.h>
 
+#define FR0G_PARKED 0   // 6.0: Gouache, Amber, Arcade, Swiss, Pit, the analog themes, Pinball, Old Navy, Scope
+
 /*
  * fr0gOS 2.2 goggle HUD - "Science Teal" LCARS.
  * Packet (OSD row 17, font page 1; each value cell 0x30 + v, v = 0..199; two-cell values hi * 200 + lo):
@@ -569,6 +571,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
 
     lv_obj_add_flag(u->root, LV_OBJ_FLAG_HIDDEN);
     created[fhd] = true;
+#if FR0G_PARKED   // 6.0: the parked themes are no longer built into the HUD (the app image has an 8 MB ceiling)
     fr0g_gouache_create(fhd, parent);
     fr0g_amber_create(fhd, parent);
     fr0g_arcade_create(fhd, parent);
@@ -577,8 +580,9 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     fr0g_an_create(fhd, parent);
     fr0g_pinball_create(fhd, parent);
     fr0g_navy_create(fhd, parent);
-    fr0g_apex_create(fhd, parent);
     fr0g_scope_create(fhd, parent);
+#endif
+    fr0g_apex_create(fhd, parent);
     {   // analog with no ELRS telemetry yet: say so, with counters, instead of blank bars
         LV_FONT_DECLARE(fr0g_dvb_13);
         LV_FONT_DECLARE(fr0g_dvb_20);
@@ -1159,6 +1163,7 @@ static void tick(lv_timer_t *tm) {
             }
     }
     if (!live) {
+#if FR0G_PARKED
         fr0g_gouache_tick(ms, -1, false);
         fr0g_amber_tick(ms, -1, false);
         fr0g_arcade_tick(ms, -1, false);
@@ -1167,8 +1172,9 @@ static void tick(lv_timer_t *tm) {
         fr0g_an_tick(ms, -1, -1);
         fr0g_pinball_tick(ms, -1, false);
         fr0g_navy_tick(ms, -1, false);
-        fr0g_apex_tick(ms, -1, false);
         fr0g_scope_tick(ms, -1, false);
+#endif
+        fr0g_apex_tick(ms, -1, false);
         fr0g3_tick(ms, false);
         return;
     }
@@ -1180,17 +1186,21 @@ static void tick(lv_timer_t *tm) {
     const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 10000;   // 4.1: ten seconds after the first arm
     log_events(ms);
     fr0g_batt_update(ms);
+#if FR0G_PARKED
     fr0g_gouache_tick(ms, card_t, gouache);
     fr0g_amber_tick(ms, card_t, amber);
     fr0g_arcade_tick(ms, card_t, arcade);
     fr0g_swiss_tick(ms, card_t, swiss);
     fr0g_pit_tick(ms, card_t, pit);
     fr0g_an_tick(ms, card_t, an_theme);
+#endif
     fr0g3_tick(ms, true);
+#if FR0G_PARKED
     fr0g_pinball_tick(ms, card_t, pinball);
     fr0g_navy_tick(ms, card_t, navy);
-    fr0g_apex_tick(ms, card_t, apex);
     fr0g_scope_tick(ms, card_t, scope);
+#endif
+    fr0g_apex_tick(ms, card_t, apex);
     if (gouache || amber || arcade || swiss || pit || an || pinball || navy || scope || apex)
         return;
 
