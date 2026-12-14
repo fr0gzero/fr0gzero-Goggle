@@ -148,6 +148,10 @@ typedef struct {
     lv_obj_t *rp_sl[5], *rp_sv[5], *rp_spb[5], *rp_rule[5], *rp_cl, *rp_cv, *rp_head;
     int rp_x, rp_y, rp_w, rp_hh, rp_tw, rp_ty, rp_sy, rp_cw;
     const lv_font_t *f_isl, *f_cap;
+    // 5.4: every message glyphs in (the refined decode in fr0g_otxt.c)
+    otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
+    uint32_t isl_seen, bc_seen, rp_seen;
+    lv_obj_t *xhair;   // 5.4: a tiny dot at the centre of the picture
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
@@ -948,6 +952,15 @@ static lv_obj_t *mklab(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int
     lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
     return l;
 }
+// a label that glyphs in (shared decode), hidden until used
+static lv_obj_t *mkot(otxt_t *t, lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, const char *txt0) {
+    ot_make(t, p, f, c, x, y, 0);
+    ot_mode(t, OT_DECODE, c);
+    t->tgt[0] = '\0';
+    (void)txt0;
+    lv_obj_add_flag(t->l, LV_OBJ_FLAG_HIDDEN);
+    return t->l;
+}
 // a capsule: dark, slightly see-through, 1 px edge in its colour
 static lv_obj_t *mkpill(lv_obj_t *p, int h) {
     lv_obj_t *o = box(p);
@@ -1017,6 +1030,14 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
         for (int k = 0; k < 2; k++)
             u->brk[i][k] = mkrect(R, 0, 0, k ? u->brk_th : u->brk_len, k ? u->brk_len : u->brk_th, AX_YEL, 0);
 
+    {   // the centre dot: white, with a hairline dark rim so it reads on sky and on snow
+        const int d = S(4);
+        u->xhair = mkrect(R, u->SW / 2 - d / 2, u->SH / 2 - d / 2, d, d, AX_INK, LV_RADIUS_CIRCLE);
+        lv_obj_set_style_border_width(u->xhair, 1, 0);
+        lv_obj_set_style_border_color(u->xhair, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_border_opa(u->xhair, LV_OPA_50, 0);
+        lv_obj_set_style_bg_opa(u->xhair, LV_OPA_90, 0);
+    }
     // ---- session report: a glass panel, the graph from 4.9 inside it
     u->rp_x = rx - S(24), u->rp_y = S(66), u->rp_w = S(FG_W) + S(48);
     u->rp_hh = S(RP_GRAPH_Y) + S(FG_H) + S(40) - u->rp_y;
@@ -1033,29 +1054,29 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
         lv_obj_move_foreground(u->fg_l[i]);
     const int y0 = S(84);
     u->rp_dot = mkrect(R, rx, y0 + S(4), S(7), S(7), AX_RED, LV_RADIUS_CIRCLE);
-    u->rp_h = mklab(R, lb, AX_DIM, rx + S(14), y0, "SESSION REPORT");
-    u->rp_q = mklab(R, t12, AX_DIM, rx, y0 - S(2), "");
+    u->rp_h = mkot(&u->rp_oh, R, lb, AX_DIM, rx + S(14), y0, "");
+    u->rp_q = mkot(&u->rp_oq, R, t12, AX_DIM, rx, y0 - S(2), "");
     lv_obj_set_width(u->rp_q, S(FG_W)), lv_obj_set_style_text_align(u->rp_q, LV_TEXT_ALIGN_RIGHT, 0);
     u->rp_div = mkrect(R, rx, y0 + S(22), 1, 1, lv_color_hex(0x2C3038), 0);
-    u->rp_tl = mklab(R, lb, AX_DIM, rx, S(120), "FLIGHT TIME");
+    u->rp_tl = mkot(&u->rp_otl, R, lb, AX_DIM, rx, S(120), "");
     u->rp_ty = S(132);
     u->rp_time = mklab(R, i69, AX_INK, rx, u->rp_ty, "");
     u->rp_pb = mkrect(R, rx, 0, S(30), S(17), AX_PUR, S(4));
     u->rp_pbt = mklab(u->rp_pb, t11, AX_BG, 0, 0, "PB");
     lv_obj_clear_flag(u->rp_pbt, LV_OBJ_FLAG_HIDDEN), lv_obj_center(u->rp_pbt);
-    u->rp_al = mklab(R, lb, AX_DIM, rx + S(360), S(120), "TOTAL AIRTIME");
+    u->rp_al = mkot(&u->rp_oal, R, lb, AX_DIM, rx + S(360), S(120), "");
     u->rp_av = mklab(R, i39, AX_INK, rx + S(360), S(140), "");
     u->rp_cw = S(FG_W) / 5, u->rp_sy = S(232);
     for (int i = 0; i < 5; i++) {
         const int x = rx + i * u->rp_cw;
         u->rp_rule[i] = mkrect(R, x, u->rp_sy, 1, 1, lv_color_hex(0x2C3038), 0);
-        u->rp_sl[i] = mklab(R, lb, AX_DIM, x, u->rp_sy + S(10), "");
+        u->rp_sl[i] = mkot(&u->rp_osl[i], R, lb, AX_DIM, x, u->rp_sy + S(10), "");
         u->rp_sv[i] = mklab(R, i34, AX_INK, x, u->rp_sy + S(26), "");
         u->rp_spb[i] = mkrect(R, x, 0, S(26), S(15), AX_PUR, S(4));
         lv_obj_t *t = mklab(u->rp_spb[i], t11, AX_BG, 0, 0, "PB");
         lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN), lv_obj_center(t);
     }
-    u->rp_cl = mklab(R, lb, AX_DIM, rx, S(318), "COMBOS");
+    u->rp_cl = mkot(&u->rp_ocl, R, lb, AX_DIM, rx, S(318), "");
     u->rp_cv = mklab(R, t16, AX_INK, rx + S(80), S(314), "");
     u->rp_head = mkrect(R, rx, S(RP_GRAPH_Y), S(2), S(FG_H), AX_INK, 0);
 
@@ -1064,8 +1085,8 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
     u->isl_h = S(36), u->isl_y = S(16);   // 5.4: a size up, easier to read in the goggles
     u->isl = mkpill(R, u->isl_h);
     u->isl_dot = mkrect(R, 0, 0, S(9), S(9), AX_GRN, LV_RADIUS_CIRCLE);
-    u->isl_t = mklab(R, t16, AX_INK, 0, 0, "");
-    u->isl_v = mklab(R, t16, AX_GRN, 0, 0, "");
+    u->isl_t = mkot(&u->isl_ot, R, t16, AX_INK, 0, 0, "");
+    u->isl_v = mkot(&u->isl_ov, R, t16, AX_GRN, 0, 0, "");
 
     // ---- battery capsule at the bottom of the picture: a little battery, what to do, the cell voltage
     u->f_cap = t16;
@@ -1080,8 +1101,8 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
     lv_obj_add_flag(u->bc_bo, LV_OBJ_FLAG_HIDDEN);
     u->bc_bn = mkrect(R, 0, 0, S(2), S(6), AX_ORG, 0);
     u->bc_bf = mkrect(R, 0, 0, 1, S(7), AX_ORG, S(1));
-    u->bc_t = mklab(R, t16, AX_INK, 0, 0, "");
-    u->bc_v = mklab(R, t16, AX_ORG, 0, 0, "");
+    u->bc_t = mkot(&u->bc_ot, R, t16, AX_INK, 0, 0, "");
+    u->bc_v = mkot(&u->bc_ov, R, t16, AX_ORG, 0, 0, "");
     (void)t13;
 #undef S
 }
@@ -1258,6 +1279,7 @@ static void slick_state(uint32_t ms, bool armed, bool crash, uint32_t arm_ms, bo
 // green edge with a little light; arming flashes red down the edges and pulls away
 static void frame_tick(ax_t *u, uint32_t ms, bool crash, bool safe, bool armed) {
     const float s = u->s;
+    set_hidden(u->xhair, false);
     const int SH = u->SH, BAR = u->BAR, gap = u->gap_now < 0 ? 0 : u->gap_now, xRi = u->SW - BAR - gap;
     // crash
     float kr = 0, kw = 0, ksp = 0, kb = 0;
@@ -1384,8 +1406,16 @@ static void island_tick(ax_t *u, uint32_t ms, bool block) {
         w = u->isl_wf + (W - u->isl_wf) * back_out(ts / 300, 1.2f), tcn = ts;
     } else
         w = h + (W - h) * back_out((tin - 20) / 320, 1.25f), tcn = tin;
-    float ad = clampf((tcn - 50) / 120), at = clampf((tcn - 80) / 140), av = clampf((tcn - 120) / 140);
-    const float slide = 6 * s * (1 - expo_out((tcn - 80) / 220));
+    {   // the words glyph in: on arrival and on every morph to new content
+        const uint32_t key = SL.i_sw ? SL.i_sw : SL.i_on;
+        if (u->isl_seen != key) {
+            u->isl_seen = key;
+            ot_set(&u->isl_ot, SL.it), ot_set(&u->isl_ov, SL.iv);
+            ot_delay(&u->isl_ot, 70), ot_delay(&u->isl_ov, 150);
+        }
+    }
+    float ad = clampf((tcn - 100) / 100), at = clampf((tcn - 60) / 60), av = clampf((tcn - 140) / 60);
+    const float slide = 6 * s * (1 - expo_out((tcn - 70) / 220));
     if (SL.i_end) {
         const float te = (float)(ms - SL.i_end);
         av *= 1 - clampf(te / 70), at *= 1 - clampf((te - 20) / 80), ad *= 1 - clampf((te - 40) / 80);
@@ -1405,11 +1435,9 @@ static void island_tick(ax_t *u, uint32_t ms, bool block) {
     set_pos(u->isl_dot, cx + (int)lrintf(12 * s), iy + (u->isl_h - ds) / 2);
     set_bg(u->isl_dot, SL.ic);
     set_opa_bg(u->isl_dot, ad);
-    set_txt(u->isl_t, SL.it);
     const int tx = cx + (int)lrintf(28 * s) + (int)lrintf(slide);
     set_pos(u->isl_t, tx, iy + (u->isl_h - lh) / 2);
     set_opa_txt(u->isl_t, at);
-    set_txt(u->isl_v, SL.iv);
     set_tc(u->isl_v, SL.ivc);
     set_pos(u->isl_v, tx + tw(u->f_isl, SL.it) + (int)lrintf(8 * s), iy + (u->isl_h - lh) / 2);
     set_opa_txt(u->isl_v, av);
@@ -1439,7 +1467,16 @@ static void capsule_tick(ax_t *u, uint32_t ms, bool block) {
         y -= 4 * s * (ts < 240 ? sinf(3.1415927f * ts / 240) : 0);   // the nudge
     } else
         w = h + (W - h) * back_out((tin - 20) / 320, 1.2f), tcn = tin;
-    float ag = clampf((tin - 60) / 120), at = clampf((tcn - 100) / 140), av = clampf((tcn - 140) / 140);
+    {   // its words glyph in when it arrives and when it escalates; the voltage then just ticks over
+        const uint32_t key = SL.b_sw ? SL.b_sw : SL.b_on;
+        if (u->bc_seen != key) {
+            u->bc_seen = key;
+            ot_set(&u->bc_ot, SL.bt), ot_set(&u->bc_ov, SL.bv);
+            ot_delay(&u->bc_ot, 100), ot_delay(&u->bc_ov, 170);
+        }
+        ot_set(&u->bc_ov, SL.bv);
+    }
+    float ag = clampf((tin - 140) / 100), at = clampf((tcn - 90) / 60), av = clampf((tcn - 160) / 60);   // icon once the capsule is open
     const float fill = 1 - (1 - SL.b_fill) * expo_out((tin - 120) / 600);
     if (SL.b_off) {
         const float te = (float)(ms - SL.b_off);
@@ -1465,10 +1502,8 @@ static void capsule_tick(ax_t *u, uint32_t ms, bool block) {
     set_xywh(u->bc_bf, gx + pad, gy + pad, fw < 1 ? 1 : fw, gh - 2 * pad);
     set_bg(u->bc_bf, SL.bcol), set_opa_bg(u->bc_bf, ag);
     const int lh = lv_font_get_line_height(u->f_cap), tx = gx + gw + nub + (int)lrintf(10 * s);
-    set_txt(u->bc_t, SL.bt);
     set_pos(u->bc_t, tx, iy + (u->bc_h - lh) / 2);
     set_opa_txt(u->bc_t, at);
-    set_txt(u->bc_v, SL.bv);
     set_tc(u->bc_v, SL.bcol);
     set_pos(u->bc_v, tx + tw(u->f_cap, SL.bt) + (int)lrintf(10 * s), iy + (u->bc_h - lh) / 2);
     set_opa_txt(u->bc_v, av);
@@ -1494,6 +1529,20 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     }
     const float s = u->s, tin = (float)(ms - SL.r_on);
     const int rx = u->rp_x + (int)lrintf(24 * s), fw = (int)lrintf(FG_W * s);
+    if (u->rp_seen != SL.r_on) {   // the words glyph in, in the same cascade as everything else
+        u->rp_seen = SL.r_on;
+        char q[40];
+        snprintf(q, sizeof(q), "%s   %s", craft, FG.clock);
+        ot_set(&u->rp_oh, "SESSION REPORT"), ot_delay(&u->rp_oh, 80);
+        ot_set(&u->rp_oq, q), ot_delay(&u->rp_oq, 140);
+        ot_set(&u->rp_otl, "FLIGHT TIME"), ot_delay(&u->rp_otl, 150);
+        ot_set(&u->rp_oal, "TOTAL AIRTIME"), ot_delay(&u->rp_oal, 210);
+        ot_set(&u->rp_ocl, "COMBOS"), ot_delay(&u->rp_ocl, 650);
+        int n2 = 0;
+        for (int i = 1; i < F3.rc_n && i < 8 && n2 < 5; i++)
+            if (strcmp(F3.rc_l[i], "TOTAL AIRTIME"))
+                ot_set(&u->rp_osl[n2], F3.rc_l[i]), ot_delay(&u->rp_osl[n2], 330 + 55 * n2), n2++;
+    }
     // panel
     const float kp = expo_out(tin / 280), hh = u->rp_hh * (fo < 1 ? 0.97f + 0.03f * fo : 0.94f + 0.06f * kp);
     set_hidden(u->rp, false);
@@ -1502,14 +1551,9 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     set_opa_border(u->rp, expo_out(tin / 200) * fo);
     // header
     set_hidden(u->rp_dot, false), set_opa_bg(u->rp_dot, clampf((tin - 60) / 120) * fo);
-    set_hidden(u->rp_h, false), set_opa_txt(u->rp_h, clampf((tin - 80) / 140) * fo);
+    set_hidden(u->rp_h, false), set_opa_txt(u->rp_h, fo);
     set_pos(u->rp_h, rx + (int)lrintf(14 * s + 6 * s * (1 - expo_out((tin - 80) / 220))), lv_obj_get_y(u->rp_h));
-    {
-        char q[40];
-        snprintf(q, sizeof(q), "%s   %s", craft, FG.clock);
-        set_txt(u->rp_q, q);
-    }
-    set_hidden(u->rp_q, false), set_opa_txt(u->rp_q, clampf((tin - 120) / 140) * fo);
+    set_hidden(u->rp_q, false), set_opa_txt(u->rp_q, fo);
     const int dw = (int)lrintf(fw * expo_out((tin - 100) / 420));
     set_hidden(u->rp_div, dw < 1);
     if (dw >= 1)
@@ -1517,7 +1561,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     // hero: flight time
     char b[32];
     const bool pb0 = fmt_count(F3.rc_n > 0 ? F3.rc_v[0] : "0:00", 1 - powf(1 - clampf((tin - 180) / 700), 3), b, sizeof(b));
-    set_hidden(u->rp_tl, false), set_opa_txt(u->rp_tl, clampf((tin - 140) / 140) * fo);
+    set_hidden(u->rp_tl, false), set_opa_txt(u->rp_tl, fo);
     set_hidden(u->rp_time, false), set_txt(u->rp_time, b), set_opa_txt(u->rp_time, clampf((tin - 180) / 120) * fo);
     {
         char fin[32];
@@ -1540,7 +1584,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     }
     set_hidden(u->rp_al, air < 0), set_hidden(u->rp_av, air < 0);
     if (air >= 0) {
-        set_opa_txt(u->rp_al, clampf((tin - 200) / 140) * fo);
+        set_opa_txt(u->rp_al, fo);
         fmt_count(F3.rc_v[air], 1 - powf(1 - clampf((tin - 240) / 650), 3), b, sizeof(b));
         set_txt(u->rp_av, b), set_opa_txt(u->rp_av, clampf((tin - 240) / 120) * fo);
     }
@@ -1556,9 +1600,8 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
         const int rw = (int)lrintf((u->rp_cw - 16 * s) * expo_out((tin - t0) / 380));
         set_xywh(u->rp_rule[k], x, u->rp_sy, rw < 1 ? 1 : rw, (int)fmaxf(1, lrintf(1.5f * s)));
         set_opa_bg(u->rp_rule[k], fo);
-        set_txt(u->rp_sl[k], F3.rc_l[idx[k]]);
-        set_pos(u->rp_sl[k], x, u->rp_sy + (int)lrintf(10 * s + 6 * s * (1 - expo_out((tin - t0 - 30) / 220))));
-        set_opa_txt(u->rp_sl[k], clampf((tin - t0 - 30) / 140) * fo);
+        set_pos(u->rp_sl[k], x, u->rp_sy + (int)lrintf(10 * s));
+        set_opa_txt(u->rp_sl[k], fo);
         const bool pb = fmt_count(F3.rc_v[idx[k]], 1 - powf(1 - clampf((tin - t0 - 60) / 600), 3), b, sizeof(b));
         set_txt(u->rp_sv[k], b);
         set_tc(u->rp_sv[k], pb ? AX_PUR : AX_INK);
@@ -1577,7 +1620,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
     const bool cb = F3.rc_combo[0] != 0;
     set_hidden(u->rp_cl, !cb), set_hidden(u->rp_cv, !cb);
     if (cb) {
-        set_opa_txt(u->rp_cl, clampf((tin - 650) / 140) * fo);
+        set_opa_txt(u->rp_cl, fo);
         set_txt(u->rp_cv, F3.rc_combo[0] == ' ' ? F3.rc_combo + 2 : F3.rc_combo);
         set_pos(u->rp_cv, rx + (int)lrintf(80 * s + 8 * s * (1 - expo_out((tin - 690) / 240))), lv_obj_get_y(u->rp_cv));
         set_opa_txt(u->rp_cv, clampf((tin - 690) / 160) * fo);

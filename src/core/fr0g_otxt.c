@@ -131,34 +131,56 @@ static void ot_frame(otxt_t *t) {
             return;
         }
     } else {
-        const int step = 22, lock = 140;
-        bool open = false;
-        for (int i = 0; i < L && n < (int)sizeof(out) - 12; i++) {
-            const int64_t a = (int64_t)el - i * step;
-            if (a < 0)
+        // 5.4 refined decode. Each character arrives a little out of step with its neighbours (a few ms of jitter, so
+        // it reads as a signal locking on, not a wipe), scrambles through symbols first, then homes in through letters
+        // near its own (+-3), dim grey brightening as it closes on the lock. Digits still count up into place.
+        const int step = 22;
+        int cls_open = 0;   // 0 none, 1 dim, 2 bright
+        int last_end = 0;
+        bool all_done = true;
+        for (int i = 0; i < L && n < (int)sizeof(out) - 16; i++) {
+            const uint32_t h = ((uint32_t)i * 2654435761u) ^ (t->t0 * 40503u);
+            const int start = i * step + (int)(h % 21), lock = 120 + (int)((h >> 8) % 60);
+            const int64_t a = (int64_t)el - start;
+            if (a < 0) {
+                all_done = false;
                 break;
+            }
             const char c = t->tgt[i];
-            if (a >= lock || c == ' ') {
-                if (open)
-                    out[n++] = '#', open = false;
-                out[n++] = c;
-            } else {
-                if (!open)
-                    n += snprintf(out + n, sizeof(out) - n, "#%s ", hex), open = true;
-                const uint32_t r = (ot_now / 45 + (uint32_t)i * 7919u) * 2654435761u;
+            int cls = 0;
+            char g = c;
+            if (a < lock && c != ' ') {
+                all_done = false;
+                const uint32_t r = ((ot_now + (uint32_t)i * 13u) / 33u + (uint32_t)i * 7919u) * 2654435761u;
+                const bool late = a >= lock * 6 / 10;
+                cls = late ? 2 : 1;
                 if (c >= '0' && c <= '9') {
                     const int left = (int)((lock - a + 34) / 35);
-                    out[n++] = (char)('0' + ((c - '0') - left % 10 + 20) % 10);
-                } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
-                    out[n++] = GA[(r >> 16) % (sizeof(GA) - 1)];
-                else
-                    out[n++] = GS[(r >> 16) % (sizeof(GS) - 1)];
+                    g = (char)('0' + ((c - '0') - left % 10 + 20) % 10);
+                } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                    if (late) {   // homing in: a letter a few steps either side of its own
+                        const int d = (int)((r >> 16) % 7) - 3, base = c >= 'a' ? 'a' : 'A';
+                        g = (char)(base + ((c - base) + d + 26) % 26);
+                    } else
+                        g = ((r >> 12) & 1) ? GS[(r >> 16) % (sizeof(GS) - 1)] : GA[(r >> 16) % (sizeof(GA) - 1)];
+                } else
+                    g = GS[(r >> 16) % (sizeof(GS) - 1)];
             }
+            if (cls != cls_open) {
+                if (cls_open)
+                    out[n++] = '#';
+                if (cls)
+                    n += snprintf(out + n, sizeof(out) - n, "#%s ", cls == 1 ? "6E7682" : "C9D2DE");
+                cls_open = cls;
+            }
+            out[n++] = g;
+            last_end = i + 1;
         }
-        if (open)
+        if (cls_open)
             out[n++] = '#';
         out[n] = '\0';
-        if ((int64_t)el >= (int64_t)(L - 1) * step + lock) {
+        (void)hex, (void)last_end;
+        if (all_done && last_end == L) {
             lv_label_set_text(t->l, t->tgt);
             t->anim = false;
             return;
