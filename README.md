@@ -4,7 +4,7 @@
 
 fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
 
-**Current version: 6.2** (`fr0gos2` @ `d209ca5`). The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
+**Current version: 6.4**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
 
 ![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
 
@@ -25,6 +25,9 @@ To go back to stock, delete those two files. The goggle then boots its flashed f
 | **4-1, 6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
 
 ### On every quad
+
+- **Power cluster (6.4):** the quad's cell is the big readout, with draw and mAh on its label row. The radio's and the goggle's own packs sit under it as five pips each, and a low one turns red and beats. The radio battery needs `misc/fr0g/edgetx/SCRIPTS/FUNCTIONS/fr0gbt.lua` on the Pocket (run from a Global Function) and the fr0g ELRS build.
+- **Goggles follow the radio (6.3):** picking a model on the Pocket switches the goggle to that quad's video system. Set each model's receiver number to the Mark name without the dash (41, 42, 51, 61, 62, 7) and keep Model Match off.
 
 - **Glyph-decode pops** for AIR MODE, ACRO MODE ON (when angle or horizon switches off), ANGLE / HORIZON, tricks and records.
 - **Side-bar washes:** green stripes while disarmed, amber hazard stripes in crash (turtle) mode.

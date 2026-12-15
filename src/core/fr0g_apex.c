@@ -154,6 +154,9 @@ typedef struct {
     lv_obj_t *bw_u, *bw_p[8], *bw_c;
     lv_obj_t *hb_tab, *hb_gl;   // 5.9 heartbeat on the CELL row
     int hb_y, hb_h;
+    // 6.4 power cluster: quad draw/mAh, the quad's charge bar, and the radio's and goggle's rows
+    lv_obj_t *pw_draw, *pw_trk, *pw_fil, *pw_ic[2], *pw_lab[2], *pw_pip[2][5], *pw_v[2], *pw_low[2], *pw_gl[2], *pw_tab[2];
+    int pw_gy[2], pw_gh;
     int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
     uint32_t isl_seen, bc_seen, rp_seen;
@@ -948,6 +951,51 @@ static lv_obj_t *mkrect(lv_obj_t *p, int x, int y, int w, int h, lv_color_t c, i
         lv_obj_set_style_radius(o, radius, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     return o;
+}
+// 6.4: the radio and goggle icons for the power cluster, white ARGB (recoloured), drawn from shapes at 4x4 samples
+static lv_color_t b_pwi[2][2][18 * 18];
+static lv_img_dsc_t d_pwi[2][2];
+static float pw_rr(float x, float y, float x0, float y0, float x1, float y1, float r) {   // rounded box distance
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2 - r, hy = (y1 - y0) / 2 - r;
+    const float qx = fabsf(x - cx) - hx, qy = fabsf(y - cy) - hy;
+    return sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) + fmaxf(qy, 0) * fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
+}
+static bool pw_in(int k, float x, float y) {   // x, y 0..1
+    const float lw = 0.12f;
+    if (k == 0) {   // radio: body, an aerial, two sticks
+        if (fabsf(pw_rr(x, y, 0.06f, 0.36f, 0.94f, 0.96f, 0.14f)) < lw / 2)
+            return true;
+        if (fabsf(x - 0.5f) < lw / 2 && y > 0.02f && y < 0.38f)
+            return true;
+        return hypotf(x - 0.3f, y - 0.66f) < 0.1f || hypotf(x - 0.7f, y - 0.66f) < 0.1f;
+    }
+    if (fabsf(pw_rr(x, y, 0.02f, 0.26f, 0.98f, 0.80f, 0.18f)) < lw / 2)   // goggles: the strap-less front, two lenses
+        return true;
+    return hypotf(x - 0.28f, y - 0.53f) < 0.14f || hypotf(x - 0.72f, y - 0.53f) < 0.14f;
+}
+// 6.4: lub-dub for a low radio or goggle pack (the 5.9 cell heartbeat's shape, a steady 1.4 s)
+static float pw_beat(uint32_t ms) {
+    const float ph = fmodf((float)ms, 1400) / 1400;
+    const float b1 = expf(-(ph - 0.06f) * (ph - 0.06f) / 0.0011f), b2 = 0.75f * expf(-(ph - 0.22f) * (ph - 0.22f) / 0.0011f);
+    return clampf(b1 + b2);
+}
+static void pw_recol(lv_obj_t *o, lv_color_t c) {
+    if (lv_obj_get_style_img_recolor(o, 0).full != c.full)
+        lv_obj_set_style_img_recolor(o, c, 0);
+}
+static void pw_icons(int fhd, float s) {
+    const int n = (int)lrintf(11 * s);
+    for (int k = 0; k < 2; k++) {
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                int c = 0;
+                for (int j = 0; j < 4; j++)
+                    for (int i = 0; i < 4; i++)
+                        c += pw_in(k, (x + (i + 0.5f) / 4) / n, (y + (j + 0.5f) / 4) / n);
+                b_pwi[fhd][k][y * n + x] = argb(lv_color_white(), c / 16.0f);
+            }
+        dsc_init(&d_pwi[fhd][k], b_pwi[fhd][k], n, n);
+    }
 }
 static lv_obj_t *mklab(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int x, int y, const char *t) {
     lv_obj_t *l = lv_label_create(p);
@@ -1892,15 +1940,40 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     chip_make(&u->chip[1], Rc, S(58), S(64), S(40), S(16), t11);
     // values end a few pixels before their unit (the italic's lean needs the room)
 #define UNIT_X(str) (iw - tw(t12, str) - S(4))
-    // cell
-    txt(Rc, lb, AX_DIM, 0, by(lb, S(112)), "CELL");
-    odo_make(&u->cell, Rc, i26, AX_INK, 0, S(112), UNIT_X("V"), true, true);
-    u->cell_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(112)), S(20));
+    // 6.4 power cluster (Tom's pick, C "hero + pips"): the quad's cell stays the big readout with its draw and mAh on
+    // the label row; the radio's and the goggle's own packs ride underneath as five pips each, red and beating when low
+    txt(Rc, lb, AX_DIM, 0, by(lb, S(104)), "QUAD");
+    u->pw_draw = rlab(Rc, t11, AX_DIM, iw, by(t11, S(104)), S(110));
+    odo_make(&u->cell, Rc, i34, AX_INK, 0, S(137), UNIT_X("V"), true, true);
+    u->cell_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(137)), S(20));
     lv_label_set_text(u->cell_u, "V");
+    {
+        const int bh = S(3) < 2 ? 2 : S(3);
+        u->pw_trk = fill(Rc, 0, S(143), iw, bh, AX_TRK);
+        u->pw_fil = fill(Rc, 0, S(143), 1, bh, AX_GRN);
+    }
+    pw_icons(fhd, s);
+    for (int k = 0; k < 2; k++) {
+        const int yb = S(165 + 21 * k);
+        u->pw_ic[k] = mkimg(Rc, &d_pwi[fhd][k], 0, yb - S(10), S(11), S(11));
+        lv_obj_set_style_img_recolor(u->pw_ic[k], AX_DIM, 0), lv_obj_set_style_img_recolor_opa(u->pw_ic[k], 255, 0);
+        lv_obj_clear_flag(u->pw_ic[k], LV_OBJ_FLAG_HIDDEN);
+        u->pw_lab[k] = txt(Rc, lb, AX_DIM, S(16), by(lb, yb), k ? "GOG" : "RAD");
+        for (int i = 0; i < 5; i++) {
+            u->pw_pip[k][i] = fill(Rc, S(44) + i * S(11), yb - S(7), S(9), S(6), AX_TRK);
+            lv_obj_set_style_radius(u->pw_pip[k][i], S(1), 0);
+        }
+        u->pw_low[k] = txt(Rc, t11, AX_RED, S(44), by(t11, yb), "");
+        u->pw_v[k] = rlab(Rc, i20, AX_INK, iw, by(i20, yb + S(1)), S(56));
+        u->pw_gy[k] = yb - S(15);
+    }
+    u->pw_gh = S(20);
+    // the old CELL trend, CELL extras and DRAW row stay built but out of sight (their histories still feed the report)
     u->ccell = canvas(Rc, &u->hcell, b_cell[fhd], 0, S(120), iw, S(26));
-    u->cell2 = txt(Rc, t11, AX_ORG, tw(lb, "CELL") + S(6), by(t11, S(112)), "");
+    u->cell2 = txt(Rc, t11, AX_ORG, 0, 0, "");
     u->cell_tab = fill(Rb, x0 - S(7), S(112) - S(10), S(2), S(10), AX_ORG);
-    {   // 5.9 low cell heartbeat: a red tab on the bar's edge beside CELL and a red light it throws across the row
+    {   // 5.9 low cell heartbeat: a red tab on the bar's edge beside the cell and a red light it throws across it;
+        // 6.4: the radio and goggle rows get the same when their packs run low
         static lv_color_t b_hb[2][170 * GL_H];
         static lv_img_dsc_t d_hb[2];
         const int gw = S(110);
@@ -1908,19 +1981,26 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
             for (int x = 0; x < gw; x++)
                 b_hb[fhd][y * gw + x] = argb(lv_color_white(), 0.55f * powf(1 - (float)x / gw, 1.7f));
         dsc_init(&d_hb[fhd], b_hb[fhd], gw, GL_H);
-        u->hb_y = S(90), u->hb_h = S(58);
+        u->hb_y = S(90), u->hb_h = S(60);
         u->hb_gl = mkimg(Rb, &d_hb[fhd], S(4), u->hb_y, gw, u->hb_h);
         lv_obj_set_style_img_recolor(u->hb_gl, AX_RED, 0), lv_obj_set_style_img_recolor_opa(u->hb_gl, 255, 0);
         u->hb_tab = mkrect(Rb, S(3), u->hb_y, S(4), u->hb_h, AX_RED, 0);
+        for (int k = 0; k < 2; k++) {
+            u->pw_gl[k] = mkimg(Rb, &d_hb[fhd], S(4), u->pw_gy[k], gw, u->pw_gh);
+            lv_obj_set_style_img_recolor(u->pw_gl[k], AX_RED, 0), lv_obj_set_style_img_recolor_opa(u->pw_gl[k], 255, 0);
+            u->pw_tab[k] = mkrect(Rb, S(3), u->pw_gy[k], S(4), u->pw_gh, AX_RED, 0);
+        }
     }
     lv_obj_add_flag(u->cell_tab, LV_OBJ_FLAG_HIDDEN);
-    // draw: amps right, mAh used as the secondary value after the label
-    txt(Rc, lb, AX_DIM, 0, by(lb, S(166)), "DRAW");
-    odo_make(&u->mah, Rc, t11, AX_DIM, tw(lb, "DRAW") + S(6), S(166), S(84), false, false);
-    u->mah_u = txt(Rc, lb, AX_DIM, 0, by(lb, S(166)), "mAh");
-    u->draw = rlab(Rc, i20, AX_INK, UNIT_X("A"), by(i20, S(166)), S(60));
-    lv_label_set_text(rlab(Rc, t12, AX_DIM, iw, by(t12, S(166)), S(20)), "A");
+    odo_make(&u->mah, Rc, t11, AX_DIM, 0, S(166), S(84), false, false);
+    u->mah_u = txt(Rc, lb, AX_DIM, 0, 0, "");
+    u->draw = rlab(Rc, i20, AX_INK, iw, 0, S(60));
     u->cdraw = canvas(Rc, &u->hdraw, b_draw[fhd], 0, S(174), iw, S(26));
+    {
+        lv_obj_t *const off[] = {u->ccell, u->cell2, u->mah.box, u->mah_u, u->draw, u->cdraw};
+        for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); i++)
+            lv_obj_add_flag(off[i], LV_OBJ_FLAG_HIDDEN);
+    }
     // video link
     // the two links, named in parallel: VIDEO (HDZero quality 0-8, or the analog channel) and RADIO (ELRS)
     u->hdl = txt(Rc, lb, AX_DIM, 0, by(lb, S(220)), "VIDEO");
@@ -2710,6 +2790,50 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_tc(u->cell2, bcol);
         set_hidden(u->cell_tab, true);   // 5.9: the heartbeat tab took its place
         set_bg(u->cell_tab, bcol);
+        {   // 6.4 power cluster: quad draw/mAh and charge bar; the radio's and the goggle's rows
+            char pd[28];
+            snprintf(pd, sizeof(pd), "%sA  %s %s", draw, mah, D.mah >= 1000 ? "Ah" : "mAh");
+            set_txt(u->pw_draw, pd);
+            const float cvq = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f;
+            const int fw = (int)lrintf(lv_obj_get_width(u->pw_trk) * clampf((cvq - 3.30f) / 0.90f));
+            set_w(u->pw_fil, fw < 1 ? 1 : fw);
+            set_bg(u->pw_fil, ccol.full == AX_INK.full ? AX_GRN : ccol);
+            fr0g_pack_t pk[2];
+            fr0g_packs(&pk[0], &pk[1]);
+            const float pb = pw_beat(ms);
+            const lv_color_t lc = crash ? lv_color_mix(AX_YEL, AX_DIM, 215) : AX_DIM;
+            for (int k = 0; k < 2; k++) {
+                const fr0g_pack_t *p = &pk[k];
+                const bool low = p->have && p->low;
+                set_tc(u->pw_lab[k], low ? lv_color_mix(AX_RED, lc, (uint8_t)(255 * (0.55f + 0.45f * pb))) : lc);
+                pw_recol(u->pw_ic[k], low ? AX_RED : lc);
+                char vb[12];
+                if (p->have)
+                    snprintf(vb, sizeof(vb), "%.1f", p->v);
+                else
+                    snprintf(vb, sizeof(vb), "--");
+                set_txt(u->pw_v[k], vb);
+                set_tc(u->pw_v[k], low ? AX_RED : p->have ? AX_INK : AX_LINE);
+                const int lit = p->have ? (int)(p->pct * 5 + 0.5f) : 0;
+                const lv_color_t pc = p->pct <= 0.25f ? AX_ORG : AX_GRN;
+                for (int i = 0; i < 5; i++) {
+                    set_hidden(u->pw_pip[k][i], low);
+                    set_bg(u->pw_pip[k][i], i < lit ? pc : AX_TRK);
+                }
+                char lw[16];
+                if (low)
+                    snprintf(lw, sizeof(lw), "LOW %d%%", (int)lrintf(p->pct * 100));
+                else
+                    lw[0] = 0;
+                set_txt(u->pw_low[k], lw);
+                set_hidden(u->pw_tab[k], !low), set_hidden(u->pw_gl[k], !low);
+                if (low) {
+                    set_opa_txt(u->pw_low[k], 0.55f + 0.45f * pb);
+                    set_opa_bg(u->pw_tab[k], 0.45f + 0.55f * pb);
+                    set_opa_img(u->pw_gl[k], 0.15f + 0.75f * pb);
+                }
+            }
+        }
         set_txt(u->draw, draw);
         odo_set(&u->mah, mah, ms);
         set_txt(u->mah_u, D.mah >= 1000 ? "Ah" : "mAh");
@@ -3035,6 +3159,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                            .gpk10 = F3.peak_g10, .da10 = (int)lrintf(da_s), .mah = D.mah, .dbm = D.rssi_dbm, .vtx8 = an ? 0 : FG.vtx_temp,
                            .ch = FG.ch, .gbat = FG.gbat, .clock = FG.clock, .model = model, .spec1 = spec1,
                            .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}, .hg = h_g, .hc = h_cell};
+            fr0g_packs(&li.radio, &li.gog);   // 6.4
+            li.pbeat = pw_beat(ms);
             bool rpm = false;   // M1..M4 are Betaflight's motor numbers; no RPM telemetry: they follow the throttle
             for (int k = 0; k < 4; k++)
                 rpm |= D.mot[k] > 0;
@@ -3053,7 +3179,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                     if (!strcmp(sl[i], "VTX"))
                         vt = sv[i];
                 snprintf(spec2, sizeof(spec2), "%s%s%s", vt, *vt ? "  " : "", FG.ch);
-                const zero_in_t zi = {.core = core_c, .battery = bat_lvl > lbat ? bat_lvl : lbat, .beat = (int)lrintf(15 * hb_a * hb_k),
+                fr0g_pack_t pr, pg;   // 6.4: a low radio or goggle pack beats the pack panel's frame too
+                fr0g_packs(&pr, &pg);
+                const float pkb = (pr.have && pr.low) || (pg.have && pg.low) ? pw_beat(ms) : 0;
+                const zero_in_t zi = {.core = core_c, .battery = bat_lvl > lbat ? bat_lvl : lbat, .beat = (int)lrintf(15 * fmaxf(hb_a * hb_k, pkb)),
+                                      .radio = pr, .gog = pg,
                                       .da10 = (int)lrintf(da_s), .vtx8 = an ? 0 : FG.vtx_temp, .recovered = rec_ms,
                                       .hg = h_g, .hc = h_cell, .hl = h_lq, .hn = HN, .seq = h8n, .seq2 = h2n,
                                       .model = model, .spec1 = spec1, .spec2 = spec2,

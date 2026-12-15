@@ -15,7 +15,19 @@ typedef struct {
     bool vrx_hot;       // goggle receiver overheating
     char ch[8];         // "R1"
     int arssi;          // analog receiver signal 0..100, -1 = not analog / uncalibrated
+    int gmv, gcells;    // 6.4: goggle battery, total millivolts and cell count
+    int rcv;            // 6.4: the radio's own battery in centivolts (fr0gbt Lua -> fr0g ELRS -> backpack); 0 = none yet
+    uint32_t r_ms;      //      when that last arrived (wall ms)
 } fr0g_gog_t;
+
+// 6.4: one battery for the power cluster. have = a reading is fresh; pct 0..1 on a 3.30-4.20 V/cell scale
+typedef struct {
+    bool have, low;
+    float v;
+    int cells;
+    float pct;
+} fr0g_pack_t;
+void fr0g_packs(fr0g_pack_t *radio, fr0g_pack_t *gog);   // fr0g_tlm.c
 
 extern fr0g_gog_t FG;
 extern bool fr0g_own_osd;   // set by the HUD while a theme draws these itself; the stock goggle elements hide

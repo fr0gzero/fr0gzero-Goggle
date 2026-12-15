@@ -105,12 +105,6 @@ static int txt(int x,int y,int sx,int sy,int color,const char *str,bool right){ 
     while(*str)x+=glyph(x,y,(unsigned char)*str++,sx,sy,color,true);
     return x;
 }
-static void cell_small(int x,int y,int level,int color){
-    rect(x+1,y,24,16,INK);rect(x,y+1,26,14,INK);rect(x+26,y+5,2,6,INK);
-    rect(x+2,y+2,22,12,BG);
-    int w=limit((level*20+50)/100,0,20);
-    rect(x+3,y+3,w,10,color);
-}
 static void cpu_s(int x,int y,int n){
     rect(x,y,n,n,INK);rect(x+3,y+3,n-6,n-6,BG);
     for(int i=5;i<n;i+=6){rect(x+i,y-4,2,5,INK);rect(x+i,y+n-1,2,5,INK);
@@ -220,17 +214,28 @@ static void draw(int k,const int *v){
         snprintf(b,sizeof b,".%d",v[2]);txt(146,38,1,2,GREY,b,true);
         snprintf(b,sizeof b,"%d:%02d",z/60,z%60);
         label(80,58,136,6,6,INK,b);break;
-    case PACK:{
+    case PACK:{   /* 6.4 power cluster (Tom's pick C): the quad's cell is the hero, radio and goggle ride below as pips */
         int col=v[2]==2?RED:v[2]==1?AMBER:a<=350?AMBER:GREEN;
-        int amount=limit((a-330)*400/90,0,400);
-        for(int i=0;i<4;i++)cell_small(13,12+i*22,limit(amount-(3-i)*100,0,100),col);
+        txt(14,12,1,2,GREY,"QUAD",false);
+        snprintf(b,sizeof b,"%d.%dA  %d mAh",v[4]/10,v[4]%10,z);txt(147,19,1,1,GREY,b,true);
         if(a>0)snprintf(b,sizeof b,"%d.%02dV",a/100,a%100);
         else strcpy(b,"--V");
-        txt(147,13,3,3,v[2]?col:INK,b,true);
-        rect(50,40,97,2,INK);
-        snprintf(b,sizeof b,"%d.%dA",v[4]/10,v[4]%10);txt(147,50,2,2,INK,b,true);
-        snprintf(b,sizeof b,"%d",z);txt(110,74,2,3,INK,b,true);txt(147,80,1,2,INK,"mAh",true);
-        trace(13,106,134,20,zin?zin->hc:NULL,zin?zin->hn:0,3.5f,4.25f,v[2]?col:GREEN,-1);
+        txt(14,30,3,4,v[2]?col:INK,b,false);
+        {   int lit=limit((a-330)*10/90,0,10);
+            for(int i=0;i<10;i++)rect(14+i*13,64,11,4,i<lit?col:DARK);
+        }
+        for(int k=0;k<2;k++){   /* RAD, GOG: v[5] radio cV, v[6] goggle cV, v[7] bits: have, low (radio 1/2, goggle 4/8), cells */
+            const int y=78+k*26,cv=v[5+k],have=(v[7]>>(k*2))&1,low=(v[7]>>(k*2+1))&1,cells=(v[7]>>(8+k*4))&15;
+            const int c=low?RED:GREY;
+            static const char *const ic[2][5]={{"..1..","..1..","11111","1.1.1","11111"},{".....","11111","1.1.1","11111","....."}};
+            for(int j=0;j<5;j++)for(int i=0;i<5;i++)if(ic[k][j][i]=='1')rect(14+i*2,y+3+j*2,2,2,low?RED:GREY);
+            txt(28,y,1,2,c,k?"GOG":"RAD",false);
+            if(!have){txt(147,y,2,2,DARK,"--",true);for(int i=0;i<5;i++)rect(52+i*11,y+4,9,6,DARK);continue;}
+            const int pct=limit((cv*10/(cells?cells:1)-3300)*100/900,0,100);
+            if(low){snprintf(b,sizeof b,"LOW %d%%",pct);txt(52,y,1,2,RED,b,false);}
+            else{const int lit=(pct*5+50)/100;for(int i=0;i<5;i++)rect(52+i*11,y+4,9,6,i<lit?(pct<=25?AMBER:GREEN):DARK);}
+            snprintf(b,sizeof b,"%d.%d",cv/100,cv%100/10);txt(147,y,2,2,low?RED:INK,b,true);
+        }
         break;}
     case LINK:{
         int col=a<50?RED:a<70?AMBER:GREEN;
@@ -388,7 +393,12 @@ void zero_tick(int f,uint32_t ms,const zero_in_t *in){
         update(u,SPEC,(int)(hsh&0x7fffffff),0,0,0,0);
     }
     update(u,TIMER,FG.nosd?2:FG.rec?1:0,limit(D.tenths/10,0,59999),D.tenths%10,0,0);
-    update(u,PACK,limit(voltage,0,999),limit(D.mah,0,99999),in->battery,limit(in->beat,0,15),limit(in->da10,0,9999),in->seq2);
+    {   /* 6.4: the radio's and goggle's packs ride in the pack panel too */
+        const int bits=(in->radio.have?1:0)|(in->radio.low?2:0)|(in->gog.have?4:0)|(in->gog.low?8:0)|
+                       ((in->radio.cells&15)<<8)|((in->gog.cells&15)<<12);
+        update(u,PACK,limit(voltage,0,999),limit(D.mah,0,99999),in->battery,limit(in->beat,0,15),limit(in->da10,0,9999),
+               in->radio.have?(int)lrintf(in->radio.v*100):0,in->gog.have?(int)lrintf(in->gog.v*100):0,bits);
+    }
     update(u,LINK,limit(D.lq,0,100),limit(FG.vlq,-1,8),D.analog,D.rssi_dbm,in->core,in->vtx8,in->seq);
     update(u,STR,qs(in->st[2]),qs(in->st[3]),moving[1]?u->tseq:0,0,0);
     update(u,LOGP,n_ev,n_ev?(int)(EV[0].born&0x7fffffff):0,0,0,0);

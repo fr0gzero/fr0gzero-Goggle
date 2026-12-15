@@ -10,8 +10,8 @@
 // newest log line types in, and a sheen crosses the blue as the quad arms.
 
 LV_FONT_DECLARE(fr0g_lv_xl_s) LV_FONT_DECLARE(fr0g_lv_xl_l) LV_FONT_DECLARE(fr0g_lv_tm_s) LV_FONT_DECLARE(fr0g_lv_tm_l)
-LV_FONT_DECLARE(fr0g_lv_pc_s) LV_FONT_DECLARE(fr0g_lv_pc_l) LV_FONT_DECLARE(fr0g_lv_rot_s) LV_FONT_DECLARE(fr0g_lv_rot_l)
-LV_FONT_DECLARE(fr0g_lv_rv_s) LV_FONT_DECLARE(fr0g_lv_rv_l) LV_FONT_DECLARE(fr0g_lv_rcl_s) LV_FONT_DECLARE(fr0g_lv_rcl_l)
+LV_FONT_DECLARE(fr0g_lv_pc_s) LV_FONT_DECLARE(fr0g_lv_pc_l) LV_FONT_DECLARE(fr0g_lv_hero_s) LV_FONT_DECLARE(fr0g_lv_hero_l)
+LV_FONT_DECLARE(fr0g_lv_pv_s) LV_FONT_DECLARE(fr0g_lv_pv_l)
 LV_FONT_DECLARE(fr0g_lv_lg_s) LV_FONT_DECLARE(fr0g_lv_lg_l) LV_FONT_DECLARE(fr0g_lv_md_s) LV_FONT_DECLARE(fr0g_lv_md_l)
 LV_FONT_DECLARE(fr0g_lv_sm_s) LV_FONT_DECLARE(fr0g_lv_sm_l) LV_FONT_DECLARE(fr0g_lv_lab_s) LV_FONT_DECLARE(fr0g_lv_lab_l)
 LV_FONT_DECLARE(fr0g_lv_labl_s) LV_FONT_DECLARE(fr0g_lv_labl_l) LV_FONT_DECLARE(fr0g_lv_hdl_s) LV_FONT_DECLARE(fr0g_lv_hdl_l)
@@ -28,7 +28,6 @@ LV_FONT_DECLARE(fr0g_lv_fpv_s) LV_FONT_DECLARE(fr0g_lv_fpv_l) LV_FONT_DECLARE(fr
 #define LV_AMB lv_color_hex(0xF2B200)
 #define LV_GREY lv_color_hex(0x787C8A)
 #define LV_WELL lv_color_hex(0xF3F4FA)
-#define LV_SKEW 0.2493f   // tan 14 deg: the CELL readout's climb
 #define LV_TRAIL 7
 
 static void lv_opa(lv_obj_t *o, float a) {
@@ -62,7 +61,7 @@ typedef struct {
     lv_img_dsc_t dbg[2];
     lv_color_t *bbuf[2];
     lv_obj_t *bg[2], *glint[2];
-    lv_obj_t *all[160];   // every livery object, for show / hide
+    lv_obj_t *all[200];   // every livery object, for show / hide
     int n_all;
     // left
     lv_obj_t *arrow, *chev[2], *thr, *pct, *gv, *gsl[3], *gpk, *mval[4], *mfill[4], *svl[2];
@@ -71,15 +70,14 @@ typedef struct {
     lv_color_t *gtr_b;
     int gtr_w, gtr_h;
     // right
-    lv_obj_t *tim, *ten, *sq, *cl[4], *cell_l[4], *cv, *sl[2], *amps, *mah, *val[3], *sub[3], *bar[3], *svr[2], *msl[3];
-    lv_obj_t *ctr;   // cell trend canvas
-    lv_color_t *ctr_b;
-    int ctr_w, ctr_h;
+    lv_obj_t *tim, *ten, *sq, *val[3], *sub[3], *bar[3], *svr[2], *msl[3];
+    // 6.4 power cluster: the quad's cell (hero), its draw, charge bar and beat tab; the radio's and goggle's rows
+    lv_obj_t *qdraw, *hero, *qfil, *qtab, *pic[2], *plab[2], *pip[2][5], *pv[2], *plow[2], *ptab[2];
     lv_obj_t *lt[4], *lb[4], *le[4], *lval[4];
     lvstick_t st[2];
     otxt_t mode;
     // state
-    uint32_t t_show, t_arm, t_mode, gtr_ms, ctr_ms;
+    uint32_t t_show, t_arm, t_mode, gtr_ms;
     char mode_s[8];
     int pct_x, fpv_x;
     int in_n;
@@ -174,7 +172,7 @@ static void lv_seg(lvc_t *c, float x0, float y0, float x1, float y1, float w, lv
 }
 
 // ---- sprites (white with alpha; recoloured per use)
-enum { SP_ARROW, SP_CHEV, SP_GSL, SP_SL1, SP_MSL, SP_GLINT, SP_PUCK, SP_DOT, SP_BUL, SP_N };
+enum { SP_ARROW, SP_CHEV, SP_GSL, SP_PIP, SP_MSL, SP_GLINT, SP_PUCK, SP_DOT, SP_BUL, SP_N };
 static lv_color_t *sp_buf[2][SP_N];
 static lv_img_dsc_t sp_dsc[2][SP_N];
 static void sp_make(int fhd, int k, int w720, int h720, void (*draw)(lvc_t *, float)) {
@@ -196,10 +194,7 @@ static void d_chev(lvc_t *c, float s) {
     lv_poly(c, p, 6, s, 0, 0, lv_color_white(), 1, LVP_ALPHA);
 }
 static void d_gsl(lvc_t *c, float s) { lv_para(c, 0, 0, 5, 14, 6, s, lv_color_white(), LVP_ALPHA); }
-static void d_sl1(lvc_t *c, float s) {   // one of the orange flashes beside the cell readout
-    const float p[] = {12, 28, 62, 6, 62, 20, 0, 46};
-    lv_poly(c, p, 4, s, 0, 0, lv_color_white(), 1, LVP_ALPHA);
-}
+static void d_ppip(lvc_t *c, float s) { lv_para(c, 0, 0, 8, 6, 2.6f, s, lv_color_white(), LVP_ALPHA); }   // 6.4 power pips
 static void d_msl(lvc_t *c, float s) { lv_para(c, 0, 0, 8, 26, 10, s, lv_color_white(), LVP_ALPHA); }
 static void d_bul(lvc_t *c, float s) { lv_para(c, 0, 0, 3, 11, 4, s, lv_color_white(), LVP_ALPHA); }
 static void d_dot(lvc_t *c, float s) { lv_disc(c, 3, 3, 2.2f, s, lv_color_white(), LVP_ALPHA); }
@@ -295,7 +290,8 @@ static void liv_paint_right(lvc_t *c, float s, float rw) {
         const float z[] = {0, 312, 24, 306, 10, 356, 26, 350, 0, 408};                   // the bolt beside the rows
         lv_poly(c, a, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER), lv_poly(c, z, 5, s, 0, 0, LV_BLUE, 1, LVP_OVER);
     }
-    lv_rect(c, 8, 236, 152, 262, s, LV_WELL, LVP_OVER);   // the cell trend well
+    lv_rect(c, 12, 187, 152, 190.5f, s, LV_PALE, LVP_OVER);   // 6.4: the quad's charge track under the hero cell
+    lv_para(c, 4, 186, 3, 6, 3, s, LV_BLUE, LVP_OVER);
     for (int i = 0; i < 3; i++) {   // the three rows' tracks and lead-in slashes
         const float y = 332 + i * 36 + 6;
         lv_rect(c, 42, y, 150, y + 2.5f, s, LV_PALE, LVP_OVER);
@@ -331,21 +327,6 @@ static int lv_tw(const lv_font_t *f, const char *t, int track) {   // advance wi
 static void lv_rset(lv_obj_t *l, const lv_font_t *f, int x_right, int pad, const char *t) {
     if (set_txt(l, t))
         lv_setx(l, x_right - lv_tw(f, t, lv_obj_get_style_text_letter_space(l, 0)) - pad);
-}
-// a word laid along the CELL readout's climb: each glyph keeps its italic lean, the baseline rises to the right
-static float lv_climb(lv_obj_t **ls, int n, const lv_font_t *f, float x0, float y0, const char *str, int pad, lv_color_t c, float opa, int track) {
-    float pen = 0;
-    for (int i = 0; i < n; i++) {
-        const char ch = *str ? *str++ : 0;
-        char t[2] = {ch, 0};
-        set_txt(ls[i], t);
-        set_pos(ls[i], (int)lrintf(x0 + pen) - pad, by(f, (int)lrintf(y0 - pen * LV_SKEW)) - pad);
-        set_tc(ls[i], c);
-        lv_opa(ls[i], opa);
-        if (ch)
-            pen += lv_font_get_glyph_width(f, (uint8_t)ch, 0) + track;
-    }
-    return pen;
 }
 static lv_obj_t *lv_keep(liv_t *v, lv_obj_t *o) {
     if (v->n_all < (int)(sizeof(v->all) / sizeof(v->all[0])))
@@ -384,7 +365,7 @@ static void liv_make(int fhd, ax_t *u, lv_obj_t *L, lv_obj_t *Rb, lv_obj_t *lc, 
     const bool F = fhd;
 #define S(x) ((int)lrintf((x) * s))
 #define LF(n) (F ? &fr0g_lv_##n##_l : &fr0g_lv_##n##_s)
-    const int P = S(10), PR = S(24);
+    const int P = S(10);
     v->P = P;
     const int lt = 0, hlt = 0, tyt = 0, llt = 0;   // tracking is baked into these fonts' advances (livfont --track)
     const float fx = 8 + (lv_tw(LF(fpv), "FPV", 0) / s) + 8;
@@ -405,7 +386,7 @@ static void liv_make(int fhd, ax_t *u, lv_obj_t *L, lv_obj_t *Rb, lv_obj_t *lc, 
     static bool sp_done[2];
     if (!sp_done[fhd]) {
         sp_make(fhd, SP_ARROW, 35, 36, d_arrow), sp_make(fhd, SP_CHEV, 19, 28, d_chev), sp_make(fhd, SP_GSL, 12, 14, d_gsl);
-        sp_make(fhd, SP_SL1, 63, 47, d_sl1), sp_make(fhd, SP_MSL, 19, 26, d_msl), sp_make(fhd, SP_GLINT, 160, 90, d_glint);
+        sp_make(fhd, SP_PIP, 11, 6, d_ppip), sp_make(fhd, SP_MSL, 19, 26, d_msl), sp_make(fhd, SP_GLINT, 160, 90, d_glint);
         sp_make(fhd, SP_PUCK, 16, 16, d_puck), sp_make(fhd, SP_DOT, 6, 6, d_dot), sp_make(fhd, SP_BUL, 8, 11, d_bul);
         sp_done[fhd] = true;
     }
@@ -483,21 +464,28 @@ static void liv_make(int fhd, ax_t *u, lv_obj_t *L, lv_obj_t *Rb, lv_obj_t *lc, 
     v->tim = lv_keep(v, lv_lab(Rb, LF(tm), LV_WHT, S(14), S(86), "0:00", P));
     v->ten = lv_keep(v, lv_lab(Rb, LF(sm), lv_color_hex(0xC8CDFF), S(110), S(86), "", P));
     liv_in(v, v->tim, S(20));
-    for (int i = 0; i < 4; i++)
-        v->cell_l[i] = lv_keep(v, lv_lab(Rb, LF(rcl), LV_INK, 0, 0, "", PR));
-    for (int i = 0; i < 4; i++)
-        v->cl[i] = lv_keep(v, lv_lab(Rb, LF(rot), LV_INK, 0, 0, "", PR));
-    v->cv = lv_keep(v, lv_lab(Rb, LF(rv), LV_INK, 0, 0, "V", PR));
-    v->sl[0] = lv_sprite(v, Rb, fhd, SP_SL1, S(104), S(168), LV_ORG, true);
-    v->sl[1] = lv_sprite(v, Rb, fhd, SP_SL1, S(92), S(190), LV_ORG, true);
-    v->ctr_w = S(144), v->ctr_h = S(26);
-    v->ctr = liv_canvas(v, Rb, S(8), S(236), v->ctr_w, v->ctr_h, &v->ctr_b);
-    t = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, S(8), S(278), "DRAW", P));
-    lv_obj_set_style_text_letter_space(t, tyt, 0);
-    v->amps = lv_keep(v, lv_lab(Rb, LF(md), LV_INK, S(8), S(298), "", P));
-    v->mah = lv_keep(v, lv_lab(Rb, LF(sm), LV_INK, S(90), S(298), "", P));
-    t = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, 0, S(298), "MAH", P));
-    lv_obj_set_x(t, S(154) - lv_tw(LF(tiny), "MAH", 0) - P);
+    // 6.4 power cluster (Tom's pick, C "hero + pips"): the quad's cell is the big readout, draw and mAh on its label
+    // row; the radio's and the goggle's own packs sit underneath as five pips each, red and beating when low
+    t = lv_keep(v, lv_lab(Rb, LF(hdl), LV_GREY, S(10), S(134), "QUAD", P));
+    lv_obj_set_style_text_letter_space(t, lt, 0);
+    v->qdraw = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, S(60), S(134), "", P));
+    v->hero = lv_keep(v, lv_lab(Rb, LF(hero), LV_INK, S(12), S(180), "", P));
+    liv_in(v, v->hero, S(16));
+    v->qfil = lv_keep(v, fill(Rb, S(12), S(187), 1, S(3.5f) < 3 ? 3 : S(3.5f), LV_BLUE));
+    v->qtab = lv_keep(v, mkrect(Rb, S(3), S(118), S(3) < 2 ? 2 : S(3), S(76), LV_RED, 0));
+    for (int k = 0; k < 2; k++) {
+        const int yb = 218 + 30 * k;
+        v->pic[k] = lv_keep(v, mkimg(Rb, &d_pwi[fhd][k], S(10), S(yb - 10), S(11), S(11)));
+        lv_obj_clear_flag(v->pic[k], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_img_recolor_opa(v->pic[k], 255, 0), lv_obj_set_style_img_recolor(v->pic[k], LV_GREY, 0);
+        v->plab[k] = lv_keep(v, lv_lab(Rb, LF(tiny), LV_GREY, S(25), S(yb - 1), k ? "GOG" : "RAD", P));
+        lv_obj_set_style_text_letter_space(v->plab[k], lt, 0);
+        for (int i = 0; i < 5; i++)
+            v->pip[k][i] = lv_sprite(v, Rb, fhd, SP_PIP, S(57 + i * 10), S(yb - 8), LV_PALE, true);
+        v->pv[k] = lv_keep(v, lv_lab(Rb, LF(pv), LV_INK, S(110), S(yb), "--", P));
+        v->plow[k] = lv_keep(v, lv_lab(Rb, LF(tiny), LV_RED, S(57), S(yb - 1), "", P));
+        v->ptab[k] = lv_keep(v, mkrect(Rb, S(3), S(yb - 15), S(3) < 2 ? 2 : S(3), S(20), LV_RED, 0));
+    }
     static const char *const RL[3] = {"LQ", "VID", "FC"};
     for (int i = 0; i < 3; i++) {
         const int base = 332 + i * 36;
@@ -558,6 +546,8 @@ typedef struct {
     const char *ch, *gbat, *clock, *model, *spec1;
     float st[4];          // yaw, throttle, roll, pitch: -1..1
     const float *hg, *hc; // G (8 Hz) and cell (2 Hz) histories, HN samples
+    fr0g_pack_t radio, gog;   // 6.4: the radio's and the goggle's own packs
+    float pbeat;              //      their lub-dub when one runs low
 } liv_in_t;
 
 // ---- the traces: drawn into small canvases when their history moves
@@ -622,7 +612,7 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
 #define S(x) ((int)lrintf((x) * s))
 #define LF(n) (fhd ? &fr0g_lv_##n##_l : &fr0g_lv_##n##_s)
     if (!v->t_show)
-        v->t_show = ms | 1, v->gtr_ms = v->ctr_ms = 0;
+        v->t_show = ms | 1, v->gtr_ms = 0;
     const float ti = (float)(ms - v->t_show);
     {   // intro: the bars light up, then the readouts cascade in from their edges
         const float kb = expo_out(ti / 320.0f);
@@ -673,10 +663,6 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
                 g[i] = fminf(in->hg[i], 4.6f);
             lv_spark(v->gtr_b, v->gtr_w, v->gtr_h, g, HN, 0.4f, 4.6f, LV_BLUE, true, true);
             lv_obj_invalidate(v->gtr), v->gtr_ms = ms | 1;
-        }
-        if (in->hc && (!v->ctr_ms || ms - v->ctr_ms >= 500)) {
-            lv_spark(v->ctr_b, v->ctr_w, v->ctr_h, in->hc, HN, 3.5f, 4.25f, in->beat_k > 0.01f ? LV_RED : LV_BLUE, false, false);
-            lv_obj_invalidate(v->ctr), v->ctr_ms = ms | 1;
         }
     }
     // ---- sticks
@@ -734,28 +720,46 @@ static void liv_tick(int fhd, ax_t *u, uint32_t ms, const liv_in_t *in) {
                 set_y(v->glint[i], (int)lrintf((-90 + (v->sh / s + 90) * ease_io(sa / 520.0f)) * s));
         }
     }
-    // ---- cell: the readout climbs to the right; low cell beats in the orange flashes
+    // ---- 6.4 power cluster: the quad's cell beats red when low; radio and goggle rows show their pips, or LOW
     {
-        const lv_font_t *f = LF(rot), *fv = LF(rv);
-        const int PR = S(24);
         const lv_color_t ic = in->beat_k > 0.01f && in->beat > 0.3f ? lv_color_mix(LV_RED, LV_INK, (uint8_t)(255 * clampf((in->beat - 0.3f) / 0.4f) * in->beat_k)) : LV_INK;
-        const float x0 = 12 * s, y0 = 206 * s;
-        float pen = lv_climb(v->cl, 4, f, x0, y0, in->cell, PR, ic, kin, 0);
-        lv_climb(v->cell_l, 4, LF(rcl), 22 * s, 152 * s, "CELL", PR, LV_INK, kin, 0);
-        pen += 6 * s;
-        set_pos(v->cv, (int)lrintf(x0 + pen) - PR, by(fv, (int)lrintf(y0 - pen * LV_SKEW - 22 * s)) - PR);
-        set_tc(v->cv, ic);
-        lv_opa(v->cv, kin);
-        const lv_color_t sc = in->beat_k > 0.01f ? lv_color_mix(LV_RED, LV_ORG, (uint8_t)(255 * in->beat_k)) : LV_ORG;
-        for (int i = 0; i < 2; i++) {
-            lv_recol(v->sl[i], sc);
-            const float pulse = in->beat_k > 0.01f ? 0.35f + 0.65f * clampf(in->beat * (i ? 0.8f : 1)) : 1;
-            set_opa_img(v->sl[i], kin * (1 - in->beat_k + in->beat_k * pulse));
+        snprintf(b, sizeof(b), "%sV", in->cell);
+        set_txt(v->hero, b), set_tc(v->hero, ic);
+        snprintf(b, sizeof(b), "%d.%dA %dMAH", in->da10 / 10, in->da10 % 10, in->mah);
+        lv_rset(v->qdraw, LF(tiny), S(152), P, b);
+        const float cv = (float)atof(in->cell);
+        const int fw = (int)lrintf(140 * s * clampf((cv - 3.30f) / 0.90f));
+        set_w(v->qfil, fw < 1 ? 1 : fw);
+        set_bg(v->qfil, in->beat_k > 0.01f ? LV_RED : LV_BLUE);
+        lv_opa(v->qfil, kin);
+        set_hidden(v->qtab, in->beat_k <= 0.01f);
+        if (in->beat_k > 0.01f)
+            set_opa_bg(v->qtab, kin * in->beat_k * (0.35f + 0.65f * in->beat));
+        const fr0g_pack_t *pk[2] = {&in->radio, &in->gog};
+        for (int k = 0; k < 2; k++) {
+            const fr0g_pack_t *p = pk[k];
+            const bool low = p->have && p->low;
+            set_tc(v->plab[k], low ? LV_RED : LV_GREY);
+            lv_recol(v->pic[k], low ? LV_RED : LV_GREY);
+            if (p->have)
+                snprintf(b, sizeof(b), "%.1f", p->v);
+            else
+                snprintf(b, sizeof(b), "--");
+            lv_rset(v->pv[k], LF(pv), S(152), P, b);
+            set_tc(v->pv[k], low ? LV_RED : p->have ? LV_INK : LV_PALE);
+            const int lit = p->have ? (int)(p->pct * 5 + 0.5f) : 0;
+            const lv_color_t pc = p->pct <= 0.25f ? LV_ORG : LV_BLUE;
+            for (int i = 0; i < 5; i++) {
+                set_hidden(v->pip[k][i], low);
+                lv_recol(v->pip[k][i], i < lit ? pc : LV_PALE);
+                set_opa_img(v->pip[k][i], kin);
+            }
+            set_txt(v->plow[k], low ? "LOW" : "");   // the row is narrow here: the red value says how low
+            set_hidden(v->ptab[k], !low);
+            if (low)
+                set_tc(v->plow[k], lv_color_mix(LV_RED, LV_WHT, (uint8_t)(255 * (0.55f + 0.45f * in->pbeat)))),
+                    set_opa_bg(v->ptab[k], kin * (0.35f + 0.65f * in->pbeat));
         }
-        snprintf(b, sizeof(b), "%d.%dA", in->da10 / 10, in->da10 % 10);
-        set_txt(v->amps, b);
-        snprintf(b, sizeof(b), "%d", in->mah);
-        lv_rset(v->mah, LF(sm), S(121), P, b);
     }
     // ---- link rows: values, subs, rules that fill
     {

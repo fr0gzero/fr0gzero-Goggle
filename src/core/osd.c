@@ -686,6 +686,7 @@ static void fr0g_gog_update(bool source_is_hdzero) {
     FG.hdz = source_is_hdzero;
     battery_get_voltage_str(FG.gbat);
     FG.gbat_low = battery_is_low();
+    FG.gmv = battery_get_millivolts(false), FG.gcells = g_battery.type;
     snprintf(FG.clock, sizeof(FG.clock), "%s", clock_time);
     FG.nosd = !g_sdcard_enable || !g_sdcard_ready;
     FG.rec = dvr_is_recording;

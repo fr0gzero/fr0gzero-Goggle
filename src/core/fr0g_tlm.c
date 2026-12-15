@@ -97,6 +97,10 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
         fr0g_tlm_last_type = f[2];
     if (len >= 4 && f[2] == 0x0C && f[3] >= 0xF0 && f[3] <= 0xF2)
         fr0g_tlm_fr0g++;
+    if (len >= 7 && f[2] == 0x0C && f[3] == 0xF4) {   // 6.4: the radio's own battery, centivolts (fr0gbt Lua script)
+        FG.rcv = f[4] << 8 | f[5], FG.r_ms = wall_ms() | 1;
+        return;
+    }
     if (len >= 6 && f[2] == 0x0C && f[3] == 0xF3) {   // 6.3: the radio's selected model (fr0g ELRS TX build)
         fr0g_model_select(f[4]);
         return;
@@ -271,4 +275,24 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     D.wsev = 0;
     D.analog = true;
     fr0g_hud_seen();
+}
+
+// 6.4: the radio's and the goggle's own packs for the power cluster
+static void pack_fill(fr0g_pack_t *p, float v, int cells, bool low_flag) {
+    p->v = v, p->cells = cells > 0 ? cells : 1;
+    const float c = v / p->cells;
+    p->pct = c <= 3.30f ? 0 : c >= 4.20f ? 1 : (c - 3.30f) / 0.90f;
+    p->low = low_flag || c < 3.45f;
+}
+void fr0g_packs(fr0g_pack_t *radio, fr0g_pack_t *gog) {
+    memset(radio, 0, sizeof(*radio)), memset(gog, 0, sizeof(*gog));
+    if (FG.rcv > 0 && FG.r_ms && wall_ms() - FG.r_ms < 5000) {
+        const float v = FG.rcv / 100.0f;
+        pack_fill(radio, v, v > 9.6f ? 3 : v > 5.0f ? 2 : 1, false);
+        radio->have = true;
+    }
+    if (FG.gmv > 0 && FG.gcells > 0) {
+        pack_fill(gog, FG.gmv / 1000.0f, FG.gcells, FG.gbat_low);
+        gog->have = true;
+    }
 }
