@@ -2,6 +2,7 @@
 
 #include "CRSFHandset.h"
 #include "CRSFRouter.h"
+#include "TXModuleEndpoint.h"
 #include "config.h"
 #include "device.h"
 #include "logging.h"
@@ -465,6 +466,26 @@ static void fr0gSendSticks()
     sendCRSFTelemetryToBackpack((uint8_t *)&rcPacket);
 }
 
+// fr0gOS 6.3: which model the radio has selected (its EdgeTX receiver number, 0-63) goes to the goggle as a tiny
+// CRSF frame: type 0x0C with source 0xF3 (the fr0gOS packet range), then the number. The goggle uses it to switch
+// itself to HDZero or analog for that quad. Sent at once when the model changes, then once a second.
+static void fr0gSendModel()
+{
+    static int lastId = -1;
+    static uint32_t lastMs = 0;
+    const uint32_t now = millis();
+    const uint8_t id = crsfTransmitter.modelId;
+    if (id == lastId && now - lastMs < 1000U)
+        return;
+    lastId = id;
+    lastMs = now;
+    uint8_t frame[6];
+    frame[3] = 0xF3;
+    frame[4] = id;
+    crsfRouter.SetHeaderAndCrc((crsf_header_t *)frame, CRSF_FRAMETYPE_RPM, 4);
+    sendCRSFTelemetryToBackpack(frame);
+}
+
 static int timeout()
 {
     static uint8_t versionRequestTries = 0;
@@ -504,6 +525,7 @@ static int timeout()
 
         BackpackPollAuxStates();
         fr0gSendSticks();
+        fr0gSendModel();
     }
 
     return 5;   // fr0gOS: 5 ms so the sticks can go out every 15 ms (stock: BACKPACK_PERIOD_MS, 20 ms)
