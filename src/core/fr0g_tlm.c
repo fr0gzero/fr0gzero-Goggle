@@ -97,6 +97,10 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
         fr0g_tlm_last_type = f[2];
     if (len >= 4 && f[2] == 0x0C && f[3] >= 0xF0 && f[3] <= 0xF2)
         fr0g_tlm_fr0g++;
+    if (len >= 6 && f[2] == 0x0C && f[3] == 0xF3) {   // 6.3: the radio's selected model (fr0g ELRS TX build)
+        fr0g_model_select(f[4]);
+        return;
+    }
     if (len >= 26 && f[2] == 0x16 && f[1] >= 24) {   // the radio's sticks: any video source, and not a sign of a quad
         radio_sticks(f + 3, f[1] - 2);
         return;

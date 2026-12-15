@@ -34,6 +34,7 @@
 #include "core/fr0g_hud_int.h"
 #include "ui/page_scannow.h"
 #include "ui/page_version.h"
+#include "ui/ui_main_menu.h"
 
 static mspState_e input_state;
 static uint16_t offset;
@@ -142,6 +143,49 @@ static void change_channel_analog(uint8_t const channel) {
         dvr_cmd(DVR_STOP);
         app_switch_to_analog(0);
         app_state_push(APP_STATE_VIDEO);
+        pthread_mutex_unlock(&lvgl_mutex);
+    }
+}
+
+// fr0gOS 6.3: the radio says which model is selected (its EdgeTX receiver number); the goggle switches itself to
+// that quad's video system. The number is the quad's Mark name without the dash: 41 = Mark 4-1, 51 = Mark 5-1.
+// Only a change of model switches, so picking a source by hand afterwards sticks until the next model change.
+static int fr0g_model_video(uint8_t id) {   // 1 HDZero, 2 analog, 0 leave it alone
+    switch (id) {
+    case 42: case 51: case 52:
+        return 1;
+    case 41: case 61: case 62: case 7: case 71:
+        return 2;
+    default:
+        return 0;
+    }
+}
+void fr0g_model_select(uint8_t id) {
+    static int last = -1;
+    if (id == last)
+        return;
+    last = id;
+    const int want = fr0g_model_video(id);
+    LOGI("fr0gOS: radio model %d -> %s", id, want == 1 ? "HDZero" : want == 2 ? "analog" : "no change");
+    if (want == 1 && g_source_info.source != SOURCE_HDZERO) {
+        beep();
+        pthread_mutex_lock(&lvgl_mutex);
+        dvr_cmd(DVR_STOP);
+        progress_bar.start = 1;
+        app_switch_to_hdzero(true);
+        app_state_push(APP_STATE_VIDEO);
+        g_source_info.source = SOURCE_HDZERO;
+        dvr_select_audio_source(g_setting.record.audio_source);
+        pthread_mutex_unlock(&lvgl_mutex);
+    } else if (want == 2 && g_source_info.source != SOURCE_AV_MODULE) {
+        beep();
+        pthread_mutex_lock(&lvgl_mutex);
+        dvr_cmd(DVR_STOP);
+        app_switch_to_analog(0);
+        app_state_push(APP_STATE_VIDEO);
+        g_source_info.source = SOURCE_AV_MODULE;
+        dvr_select_audio_source(g_setting.record.audio_source);
+        dvr_enable_line_out(true);
         pthread_mutex_unlock(&lvgl_mutex);
     }
 }
