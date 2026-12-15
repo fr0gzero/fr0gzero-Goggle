@@ -10,6 +10,7 @@
 #include "msp.h"
 #include "msptypes.h"
 #include "config.h"
+#include "devBackpack.h"
 
 #if defined(PLATFORM_ESP32)
 RTC_DATA_ATTR int rtcModelId = 0;
@@ -35,6 +36,14 @@ bool TXModuleEndpoint::handleRaw(const crsf_header_t *message)
     {
         RcPacketToChannelsData(message);
         return true;    // do NOT forward channel data via CRSF, as we have 'magic' OTA encoding
+    }
+    // fr0gOS 6.4: the radio's own battery, pushed once a second by the fr0gbat Lua script on the handset
+    // (crossfireTelemetryPush 0x0C {0xF4, centivolts hi, lo}). It goes to the goggle through the backpack only:
+    // consumed here, so it never goes over the air to the quad.
+    if (message->type == CRSF_FRAMETYPE_RPM && message->frame_size >= 5 && ((const uint8_t *)message)[3] == 0xF4)
+    {
+        sendCRSFTelemetryToBackpack((const uint8_t *)message);
+        return true;
     }
     return false;
 }
