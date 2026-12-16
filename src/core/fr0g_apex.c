@@ -3223,11 +3223,21 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // 6.7h: and the centre dot flashes red (red / white, 2 Hz) so you see it without looking away
             set_bg(u->xhair, land && (ms / 250) % 2 == 0 ? lv_color_hex(0xFF1A2E) : AX_INK);
             {   // 6.7k: and grows from a 4 px dot to 12 px while it flashes - the 4 px one was easy to miss
+                // 6.7m: only while the cell is actually down below 3.4 V; when it comes back above 3.4 V it drops to
+                // the small dot, still flashing red. A little hysteresis so it doesn't flutter right at the line.
+                static bool sag = false;
+                const float cvd = fr0g_batt_cv();
+                if (!land || cvd <= 0)
+                    sag = false;
+                else if (cvd < 3.37f)
+                    sag = true;
+                else if (cvd >= 3.40f)
+                    sag = false;
                 static int8_t big[2] = {-1, -1};
                 const int bi = u->s > 1.2f;
-                if (big[bi] != (int8_t)land) {
-                    big[bi] = (int8_t)land;
-                    const int d = land ? (int)lrintf(12 * u->s) : (int)lrintf(4 * u->s);
+                if (big[bi] != (int8_t)sag) {
+                    big[bi] = (int8_t)sag;
+                    const int d = sag ? (int)lrintf(12 * u->s) : (int)lrintf(4 * u->s);
                     lv_obj_set_size(u->xhair, d, d);
                     lv_obj_set_pos(u->xhair, u->SW / 2 - d / 2, u->SH / 2 - d / 2);
                 }

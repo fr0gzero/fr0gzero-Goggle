@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.7m
+- LAND NOW centre dot: big (12 px) only while the cell is below 3.4 V; back above 3.4 V it is the small dot, still flashing red.
+
 ## 6.7l
 - Mode pops (AIR, ANGLE, ACRO) work again: 6.7j's settle-after-switching-quads window checked the clock wrongly and silenced them.
 
