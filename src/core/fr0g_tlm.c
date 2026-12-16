@@ -92,30 +92,52 @@ static int hold_mask, hold_val;        // predicted bits shown ahead of the quad
 static uint32_t hold_until;
 static char mm_quad[16];
 static int8_t zone(float v) { return v < -0.33f ? 0 : v > 0.33f ? 2 : 1; }
+// 6.6g: no SD card access on the telemetry path (that stalled the link: flips seemed ignored, telemetry froze).
+// The telemetry side only notes what to load or save; fr0g_modes_io() does the file work from the UI, disarmed.
+static volatile bool mm_need_load, mm_dirty;
 static void modes_load(void) {
     if (!strcmp(mm_quad, D.name))
         return;
     snprintf(mm_quad, sizeof(mm_quad), "%s", D.name);
-    for (int b = 0; b < 3; b++) {
-        char k[8];
-        snprintf(k, sizeof(k), "m%d_ch", b);
-        mm_ch[b] = mm_quad[0] ? (int8_t)ini_getl(mm_quad, k, -1, MODES_INI) : -1;
-        for (int z = 0; z < 3; z++) {
-            snprintf(k, sizeof(k), "m%d_z%d", b, z);
-            mm_st[b][z] = mm_quad[0] ? (int8_t)ini_getl(mm_quad, k, -1, MODES_INI) : -1;
-        }
-    }
-    hold_mask = 0;
+    for (int b = 0; b < 3; b++)
+        mm_ch[b] = -1, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
+    hold_mask = 0, mm_need_load = mm_quad[0] != 0;
 }
 static void modes_save(int b) {
-    if (!mm_quad[0])
-        return;
-    char k[8];
-    snprintf(k, sizeof(k), "m%d_ch", b);
-    ini_putl(mm_quad, k, mm_ch[b], MODES_INI);
-    for (int z = 0; z < 3; z++) {
-        snprintf(k, sizeof(k), "m%d_z%d", b, z);
-        ini_putl(mm_quad, k, mm_st[b][z], MODES_INI);
+    (void)b;
+    if (mm_quad[0])
+        mm_dirty = true;
+}
+void fr0g_modes_io(uint32_t ms, bool armed) {
+    static uint32_t last;
+    if (mm_need_load) {
+        mm_need_load = false;
+        char q[16], k[8];
+        snprintf(q, sizeof(q), "%s", mm_quad);
+        for (int b = 0; b < 3; b++) {
+            if (mm_ch[b] >= 0)
+                continue;   // learned something already this session: keep it
+            int8_t st[3];
+            for (int z = 0; z < 3; z++) {
+                snprintf(k, sizeof(k), "m%d_z%d", b, z);
+                st[z] = (int8_t)ini_getl(q, k, -1, MODES_INI);
+            }
+            snprintf(k, sizeof(k), "m%d_ch", b);
+            const int ch = (int)ini_getl(q, k, -1, MODES_INI);
+            memcpy(mm_st[b], st, 3), mm_ch[b] = (int8_t)ch;
+        }
+    }
+    if (mm_dirty && !armed && ms - last > 5000 && mm_quad[0]) {
+        mm_dirty = false, last = ms;
+        char k[8];
+        for (int b = 0; b < 3; b++) {
+            snprintf(k, sizeof(k), "m%d_ch", b);
+            ini_putl(mm_quad, k, mm_ch[b], MODES_INI);
+            for (int z = 0; z < 3; z++) {
+                snprintf(k, sizeof(k), "m%d_z%d", b, z);
+                ini_putl(mm_quad, k, mm_st[b][z], MODES_INI);
+            }
+        }
     }
 }
 static void modes_from_radio(const float *aux, int n) {
@@ -151,11 +173,13 @@ static int modes_from_quad(int fl) {
                 if (az[c] >= 0 && az_prev[c] >= 0 && now - az_t[c] < 4000 && (best < 0 || az_t[c] > az_t[best]))
                     best = c;
             if (best >= 0) {
-                if (mm_ch[b] != best)
-                    mm_ch[b] = (int8_t)best, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
-                mm_st[b][az[best]] = (bits & MB[b]) ? 1 : 0;
-                mm_st[b][az_prev[best]] = (fc_bits & MB[b]) ? 1 : 0;
-                modes_save(b);
+                const int8_t s1 = (bits & MB[b]) ? 1 : 0, s0 = (fc_bits & MB[b]) ? 1 : 0;
+                if (mm_ch[b] != best || mm_st[b][az[best]] != s1 || mm_st[b][az_prev[best]] != s0) {
+                    if (mm_ch[b] != best)
+                        mm_ch[b] = (int8_t)best, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
+                    mm_st[b][az[best]] = s1, mm_st[b][az_prev[best]] = s0;
+                    modes_save(b);
+                }
             }
         }
     fc_bits = bits;

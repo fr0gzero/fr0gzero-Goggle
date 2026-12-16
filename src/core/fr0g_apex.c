@@ -2374,6 +2374,7 @@ static void fg_draw(ax_t *u, const float *p) {
 }
 
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
+    fr0g_modes_io(ms, (D.flags & 1) != 0);
     for (int f = 0; f < 2; f++)
         if (a_made[f])
             set_hidden(A[f].root, !show);
