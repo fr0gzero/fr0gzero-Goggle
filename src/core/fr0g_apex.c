@@ -3222,6 +3222,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
             // 6.7h: and the centre dot flashes red (red / white, 2 Hz) so you see it without looking away
             set_bg(u->xhair, land && (ms / 250) % 2 == 0 ? lv_color_hex(0xFF1A2E) : AX_INK);
+            {   // 6.7k: and grows from a 4 px dot to 12 px while it flashes - the 4 px one was easy to miss
+                static int8_t big[2] = {-1, -1};
+                const int bi = u->s > 1.2f;
+                if (big[bi] != (int8_t)land) {
+                    big[bi] = (int8_t)land;
+                    const int d = land ? (int)lrintf(12 * u->s) : (int)lrintf(4 * u->s);
+                    lv_obj_set_size(u->xhair, d, d);
+                    lv_obj_set_pos(u->xhair, u->SW / 2 - d / 2, u->SH / 2 - d / 2);
+                }
+            }
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,

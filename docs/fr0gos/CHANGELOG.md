@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.7k
+- LAND NOW fires again on a pack that sags critical on and off (4-1, 1S): it counts time spent critical over the last few seconds instead of needing 1.5 s straight. One punch still can't trip it.
+- The centre dot grows from 4 px to 12 px while it flashes red for LAND NOW.
+
 ## 6.7j
 - LAND NOW (label, pilot, log) only once the pack has read critical for 1.5 s straight, low for 1 s; stays until 3 s better. A punch-out sag no longer trips it.
 - Picking another quad on the radio clears the last quad's timer, cell, temperature, modes and learned switch state; 3 s with no mode pops while it settles.

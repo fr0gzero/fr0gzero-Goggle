@@ -235,34 +235,32 @@ int fr0g_specs(const char *name, const char **l, const char **v, int max) {
 }
 
 // 0 fine, 1 low (warning / under 3.50 V), 2 critical (under 3.30 V / FC critical)
-// 6.7j: a punch sags the pack for a moment (5-1 logged LAND NOW at 0:43 on a healthy pack under 13 A), so a
-// level only counts once it has held: low 1 s, critical 1.5 s straight. Once up it stays until the raw reading
-// has been better for 3 s, so the recovery after each punch doesn't flicker it.
+// 6.7k: a level counts once it has been there for most of the recent past, not for a straight run: a 1S pack that
+// is done sags critical on every bit of throttle and recovers in between, so 6.7j's straight-1.5 s rule never fired
+// on 4-1. Time at or past a level fills its meter, time better drains it at half speed; a lone punch (5-1's 0:43
+// sag) can't fill it. Low needs 1 s of fill, critical 1.5 s; once up it drops only when the meter is empty.
 int fr0g_low_batt(void) {
     const int lv = fr0g_batt_level();
     const int raw = ((D.flags & 4) || lv >= 3) ? 2 : ((D.flags & 2) || lv >= 2) ? 1 : 0;
     static int out = 0;
-    static uint32_t since[3], better;
+    static float fill[3];
+    static uint32_t last;
     const uint32_t now = lv_tick_get();
-    for (int k = 1; k <= 2; k++)
-        if (raw < k)
-            since[k] = 0;
-        else if (!since[k])
-            since[k] = now | 1;
-    int held = 0;
-    if (since[2] && now - since[2] >= 1500)
-        held = 2;
-    else if (since[1] && now - since[1] >= 1000)
-        held = 1;
-    if (held >= out)
-        out = held, better = 0;
-    else if (raw < out) {
-        if (!better)
-            better = now | 1;
-        else if (now - better >= 3000)
-            out = held, better = 0;
-    } else
-        better = 0;
+    const float dt = last ? fminf((float)(now - last), 200.0f) : 0;
+    last = now;
+    static const float need[3] = {0, 1000, 1500};
+    for (int k = 1; k <= 2; k++) {
+        fill[k] += raw >= k ? dt : -dt * 0.5f;
+        fill[k] = fminf(fmaxf(fill[k], 0), need[k] * 2);
+    }
+    if (fill[2] >= need[2])
+        out = 2;
+    else if (out == 2 && fill[2] > 0)
+        ;
+    else if (fill[1] >= need[1] || (out >= 1 && fill[1] > 0))
+        out = 1;
+    else
+        out = 0;
     return out;
 }
 // blink phase for low battery text: 2 Hz when low, 4 Hz when critical, steady otherwise
