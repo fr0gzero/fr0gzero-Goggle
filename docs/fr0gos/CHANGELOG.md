@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.7l
+- Mode pops (AIR, ANGLE, ACRO) work again: 6.7j's settle-after-switching-quads window checked the clock wrongly and silenced them.
+
 ## 6.7k
 - LAND NOW fires again on a pack that sags critical on and off (4-1, 1S): it counts time spent critical over the last few seconds instead of needing 1.5 s straight. One punch still can't trip it.
 - The centre dot grows from 4 px to 12 px while it flashes red for LAND NOW.
