@@ -82,11 +82,13 @@ static void radio_sticks(const uint8_t *p, int pl) {
 // moved just before it is that mode's switch, and the position it moved to means that state. From then on, flipping
 // it shows the new mode at once; the quad's report confirms it (and wins if it ever disagrees for long).
 // What it learns is kept per quad on the SD card (fr0g_modes.ini), so it's instant from the first flip next time.
-#define MODES_INI "/mnt/extsd/fr0g_modes3.ini"   // 6.7g: new file (arming added; anything mislearned is dropped)
-#define NMB 4
-static const int MB[NMB] = {32, 8, 16, 1};   // air mode, angle, horizon, armed (D.flags bits)
+#define MODES_INI "/mnt/extsd/fr0g_modes4.ini"   // 6.7g: new file (arming added; anything mislearned is dropped)
+#define NMB 3
+// air mode, angle, horizon (D.flags bits). 6.7i: arming is NOT predicted any more - a wrong guess flashed the
+// end-of-flight report mid-flight; armed / disarmed only ever comes from the quad itself
+static const int MB[NMB] = {32, 8, 16};
 // each one's switch, its state in each switch zone (-1 unknown), and how many times that's been confirmed
-static int8_t mm_ch[NMB] = {-1, -1, -1, -1}, mm_st[NMB][3], mm_n[NMB];
+static int8_t mm_ch[NMB] = {-1, -1, -1}, mm_st[NMB][3], mm_n[NMB];
 static int8_t az[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 // 6.7g: the switch flips of the last 20 s. The quad's report can come many seconds after the flip (slow telemetry),
 // so a report is matched to the flip that happened one link-delay earlier, and the delay itself is learned
@@ -181,7 +183,7 @@ static void modes_from_radio(const float *aux, int n) {
 static int modes_from_quad(int fl) {
     const uint32_t now = wall_ms();
     modes_load();
-    const int bits = fl & (1 | 8 | 16 | 32);
+    const int bits = fl & (8 | 16 | 32);
     if (fc_bits >= 0)
         for (int b = 0; b < NMB; b++) {
             if (!((bits ^ fc_bits) & MB[b]))
