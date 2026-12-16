@@ -178,7 +178,7 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
     else {
         if (!u->rest_t)
             u->rest_t = now | 1;
-        if (now - u->rest_t > 90000)   // parked a while: he nods off (and wakes when you arm)
+        if (now - u->rest_t > 25000)   // 6.7e: parked 25 s, he nods off (whoops can't sit powered long) - wakes when you arm
             want(u, now, u->b == PC_SLEEP ? u->a : -1, PC_SLEEP);
         else {
             static const int PARKED[6] = {PC_BLINK, PC_NOD, PC_SMILE, PC_SCAN, PC_WINK, PC_LOAD};
