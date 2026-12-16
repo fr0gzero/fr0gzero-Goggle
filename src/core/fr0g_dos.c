@@ -398,7 +398,7 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
     if (t >= 4900) {
         l = (dl_t){"", 0};
         dl_put(&l, C_G, "C:\\FR0G> ");
-        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:%s", cn[0] ? cn : "?", strstr(cn, "4-2") ? "LIVERY" : "APEX");
+        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:%s", cn[0] ? cn : "?", strstr(cn, "5-1") ? "ARCADE" : "APEX");
         dl_put(&l, C_W, b);
         const int k = clampi(9 + (t - 5050) / 30, 9, l.n);
         dl_cut(l.s, k, r[17], sizeof(r[17]));

@@ -138,6 +138,8 @@ typedef struct {
     int gap_now;
     // 5.3 slick layer: state frame (crash / safe / arm), the island (pops), the battery capsule, the report
     lv_obj_t *wash[2], *rail_c[2], *rail_s[2], *rail_a[2], *spill[2], *glow_s[2], *glow_a[2], *band[4], *brk[4][2];
+    lv_obj_t *bandg[4], *edge[2][4];   // 6.5: sharp hazard frames round the bars - [0] crash amber, [1] safe green
+    int ew;
     int sp_w, gl_w, bd_h, brk_len, brk_th;
     lv_obj_t *isl, *isl_dot, *isl_t, *isl_v;
     int isl_h, isl_wf, isl_y;
@@ -171,7 +173,7 @@ static bool a_made[2];
 #define RP_GRAPH_Y 360   // 5.3: the report graph sits right under the stats
 static lv_color_t b_fg[2][1080 * 312];
 static lv_color_t b_g[2][168 * 570];
-static lv_color_t b_gm[2][2][204 * 204], b_gm_bg[2][2][204 * 204], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
+static lv_color_t b_gm[2][2][232 * 232], b_gm_bg[2][2][232 * 232], b_gs[2][2][117 * 117], b_gs_bg[2][2][117 * 117], b_tr2[2][204 * 204];
 static lv_color_t b_hz[2][4][256 * 18], b_col[2][4][8 * 1080];
 static lv_color_t b_hg[2][204 * 96], b_cell[2][204 * 54], b_draw[2][204 * 54], b_hd[2][204 * 45], b_rc[2][204 * 45];
 static lv_color_t b_rot[2][204 * 120], b_rot_bg[2][204 * 120];
@@ -523,6 +525,7 @@ static lv_color_t g_col(float t) {   // G arc: violet, hotter toward red at the 
 }
 // LED state, shared by both resolutions: brightness per segment, white marker segment per arc (-1 none)
 static float led_t[NT], led_g[NG];
+static float led_hot[NT], thr_punch;   // 6.5: a segment flares white as it lights; a fast punch brightens the arc
 static int pk_seg_t = -1, pk_seg_g = -1;
 static void draw_gauge(ax_t *u, int fi) {
     f3cv_t *c = &u->g;
@@ -553,7 +556,12 @@ static void draw_gauge(ax_t *u, int fi) {
         const int arc = m->k - 1, j = m->j;
         const float lit = arc == 0 ? led_t[j] : led_g[j];
         const bool pk = j == (arc == 0 ? pk_seg_t : pk_seg_g);
-        const lv_color_t on = pk ? AX_INK : tcol[arc][m->t];
+        lv_color_t on = pk ? AX_INK : tcol[arc][m->t];
+        if (arc == 0 && !pk) {   // 6.5: the leading segment flares as it lights; a punch lifts the whole arc
+            const float hot = fminf(1, led_hot[j] * 0.85f + thr_punch * 0.35f);
+            if (hot > 0.01f)
+                on = lv_color_mix(AX_INK, on, (uint8_t)(255 * hot));
+        }
         lv_color_t out = AX_BG;
         // glow on the track around a lit segment
         if (d > 0 && (lit > 0.02f || pk)) {
@@ -916,6 +924,8 @@ static float back_out(float t, float k) {   // a spring that overshoots by a few
 // tiles are several stripe periods big: LVGL draws a repeated image tile by tile, so few big tiles beat many small
 #define GL_H 64
 static lv_color_t b_sp[2][2][SP_MAX * 8 * TP_MAX], b_gl[2][2][80 * GL_H], b_bd[2][13 * TP_MAX * TP_MAX], b_wt[2][13 * TP_MAX * 4 * TP_MAX];
+static lv_color_t b_bdg[2][13 * TP_MAX * TP_MAX], b_ve[2][2][12 * TP_MAX];   // 6.5: green bands, edge strips (amber, green)
+static lv_img_dsc_t d_bdg[2], d_ve[2][2];
 static lv_img_dsc_t d_sp[2][2], d_gl[2][2], d_bd[2], d_wt[2];
 static void dsc_init(lv_img_dsc_t *d, lv_color_t *b, int w, int h) {
     memset(d, 0, sizeof(*d));
@@ -1059,6 +1069,17 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
         for (int x = 0; x < TW; x++)
             b_bd[fhd][y * TW + x] = argb(lv_color_mix(AX_YEL, AX_BG, (uint8_t)(255 * stripe_cov(x, y, (float)P))), 1);
     dsc_init(&d_bd[fhd], b_bd[fhd], TW, P);
+    for (int y = 0; y < P; y++)   // 6.5: the same sharp stripes in safe green, and narrow strips for the bars' edges
+        for (int x = 0; x < TW; x++)
+            b_bdg[fhd][y * TW + x] = argb(lv_color_mix(AX_CALM, AX_BG, (uint8_t)(255 * stripe_cov(x, y, (float)P))), 1);
+    dsc_init(&d_bdg[fhd], b_bdg[fhd], TW, P);
+    u->ew = S(6);
+    for (int c = 0; c < 2; c++) {
+        for (int y = 0; y < P; y++)
+            for (int x = 0; x < u->ew; x++)
+                b_ve[fhd][c][y * u->ew + x] = argb(lv_color_mix(c ? AX_CALM : AX_YEL, AX_BG, (uint8_t)(255 * stripe_cov(x, y, (float)P))), 1);
+        dsc_init(&d_ve[fhd][c], b_ve[fhd][c], u->ew, P);
+    }
     for (int y = 0; y < 4 * P; y++)   // crash texture over the whole bar: faint hazard stripes on a faint amber tint
         for (int x = 0; x < TW; x++)
             b_wt[fhd][y * TW + x] = argb(lv_color_white(), 0.07f + 0.27f * stripe_cov(x, y, (float)P));   // 5.7: recoloured per state, bolder
@@ -1078,8 +1099,13 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
         u->rail_c[i] = mkrect(R, 0, 0, S(4), 1, AX_YEL, 0);
     }
     u->bd_h = S(10);
-    for (int i = 0; i < 4; i++)   // 0/1 left top/bottom, 2/3 right top/bottom
+    for (int i = 0; i < 4; i++) {   // 0/1 left top/bottom, 2/3 right top/bottom
         u->band[i] = mkimg(R, &d_bd[fhd], 0, (i & 1) ? u->SH - u->bd_h : 0, 1, u->bd_h);
+        u->bandg[i] = mkimg(R, &d_bdg[fhd], 0, (i & 1) ? u->SH - u->bd_h : 0, 1, u->bd_h);
+    }
+    for (int c = 0; c < 2; c++)   // 0 left outer, 1 left inner, 2 right inner, 3 right outer
+        for (int i = 0; i < 4; i++)
+            u->edge[c][i] = mkimg(R, &d_ve[fhd][c], 0, 0, u->ew, 1);
     u->brk_len = S(34), u->brk_th = S(4);
     for (int i = 0; i < 4; i++)
         for (int k = 0; k < 2; k++)
@@ -1359,34 +1385,29 @@ static void frame_tick(ax_t *u, uint32_t ms, bool crash, bool safe, bool armed) 
             kd = 1 - ease_in3((ms - SL.s_off) / 220.0f);
     }
     const bool calm = !con && kd > 0.01f;
-    for (int i = 0; i < 2; i++) {
-        set_hidden(u->wash[i], !(con && kw > 0.01f) && !calm);
-        if (con || calm) {
-            const lv_color_t wc = con ? AX_YEL : AX_CALM;
-            if (lv_obj_get_style_img_recolor(u->wash[i], 0).full != wc.full)
-                lv_obj_set_style_img_recolor(u->wash[i], wc, 0);
-            set_opa_img(u->wash[i], con ? kw : 0.62f * kd);
-            lv_img_set_offset_y(u->wash[i], con ? crawl : (int)((ms % 2400) * P / 2400));
-            set_xywh(u->wash[i], i ? xRi : 0, 0, BAR + (i ? gap : 0), SH);
-        }
-        const int rw = (int)lrintf(4 * s), rh = (int)lrintf(SH * kr);
-        set_hidden(u->rail_c[i], !con || rh < 2);
-        if (con && rh >= 2)
-            set_xywh(u->rail_c[i], i ? xRi : BAR - rw, (SH - rh) / 2, rw, rh);
-        const int w = (int)lrintf(u->sp_w * ksp);
-        set_hidden(u->spill[i], !con || w < 1);
-        if (con && w >= 1) {
-            set_xywh(u->spill[i], i ? xRi - w : BAR, 0, w, SH);
-            lv_img_set_offset_x(u->spill[i], i ? w - u->sp_w : 0);
-            lv_img_set_offset_y(u->spill[i], crawl);
-        }
-    }
-    for (int i = 0; i < 4; i++) {
-        const int w = (int)lrintf(BAR * kb), right = i >= 2;
-        set_hidden(u->band[i], !con || w < 1);
-        if (con && w >= 1) {
-            set_xywh(u->band[i], right ? xRi : BAR - w, (i & 1) ? SH - u->bd_h : 0, w, u->bd_h);
-            lv_img_set_offset_x(u->band[i], right ? -crawl : crawl);
+    // 6.5: no more wash over the bars or spill into the picture - a sharp striped frame round each bar instead:
+    // crash = amber/black hazard crawling, safe = the same pattern in calm green drifting slowly
+    (void)kw, (void)ksp;
+    for (int i = 0; i < 2; i++)
+        set_hidden(u->wash[i], true), set_hidden(u->rail_c[i], true), set_hidden(u->spill[i], true);
+    for (int c = 0; c < 2; c++) {
+        const bool on = c ? calm : con;
+        const float kk = c ? kd : fmaxf(kb, kr);
+        const int mv = c ? (int)((ms % 2400) * P / 2400) : crawl;
+        for (int i = 0; i < 4; i++) {
+            lv_obj_t *b = c ? u->bandg[i] : u->band[i];
+            const int w = (int)lrintf(BAR * (c ? kd : kb)), right = i >= 2;
+            set_hidden(b, !on || w < 1);
+            if (on && w >= 1) {
+                set_xywh(b, right ? xRi : BAR - w, (i & 1) ? SH - u->bd_h : 0, w + (right ? gap : 0), u->bd_h);
+                lv_img_set_offset_x(b, right ? -mv : mv);
+            }
+            const int eh = (int)lrintf(SH * kk), ex = i == 0 ? 0 : i == 1 ? BAR - u->ew : i == 2 ? xRi : u->SW - u->ew;
+            set_hidden(u->edge[c][i], !on || eh < 2);
+            if (on && eh >= 2) {
+                set_xywh(u->edge[c][i], ex, (SH - eh) / 2, u->ew, eh);
+                lv_img_set_offset_y(u->edge[c][i], (i & 1) ? -mv : mv);
+            }
         }
     }
     {   // corner brackets on the picture snap in from outside, one after another
@@ -1881,18 +1902,19 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->slotL[k] = box(Lc), u->slotR[k] = box(Rc);
         lv_obj_set_size(u->slotL[k], iw, S(172)), lv_obj_set_pos(u->slotL[k], 0, S(316));
         lv_obj_set_size(u->slotR[k], iw, S(172)), lv_obj_set_pos(u->slotR[k], 0, S(334));
+        lv_obj_add_flag(u->slotL[k], LV_OBJ_FLAG_OVERFLOW_VISIBLE), lv_obj_add_flag(u->slotR[k], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     }
-    // HDZero: one big stick per side, readout in fixed slots under it (label dim, value white)
+    // HDZero: one big stick per side. 6.5: as big as the bar allows (152, reaching into the margins), the axis
+    // readouts moved up to the header line so the box gets the room
     static const char *GRL[2][2] = {{"THR", "YAW"}, {"ROL", "PIT"}};
     for (int k = 0; k < 2; k++) {
         lv_obj_t *sl = k ? u->slotR[0] : u->slotL[0];
-        txt(sl, lb, AX_DIM, 0, 0, k ? "STICK  ROLL / PITCH" : "STICK  THR / YAW");
-        gimbal_make(&u->gm[k], sl, b_gm[fhd][k], b_gm_bg[fhd][k], 0, S(16), iw, k, &GS, s);
-        const int yb = S(16) + iw + S(15);
+        const int yb = S(10);
         txt(sl, lb, AX_DIM, 0, by(lb, yb), GRL[k][0]);
         u->gr_v[k][0] = rlab(sl, t11, AX_INK, S(52), by(t11, yb), S(36));
         txt(sl, lb, AX_DIM, S(74), by(lb, yb), GRL[k][1]);
         u->gr_v[k][1] = rlab(sl, t11, AX_INK, iw, by(t11, yb), S(36));
+        gimbal_make(&u->gm[k], sl, b_gm[fhd][k], b_gm_bg[fhd][k], -S(8), S(16), S(152), k, &GS, s);
     }
     // analog: both sticks in one column, the 4-channel stick trace in the other. 4.7: stacked, bigger
     // (76 instead of 64), each with its two axes read out beside it
@@ -2360,7 +2382,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const float dt = last_ms && ms - last_ms < 300 ? (ms - last_ms) / 1000.0f : 0.033f;
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
-    const bool liv_on = strstr(D.name, "4-2") != NULL;   // 6.0: 4-2 wears the livery
+    const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
     const bool arc_on = strstr(D.name, "5-1") != NULL;   // 6.1: 5-1 runs the Arcade bars
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
@@ -2424,11 +2446,27 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     {
         const float dthr = fmaxf(clampf(thr_s / 100.0f), sw_t), dg = fmaxf(clampf(g_s / 5.0f), sw_g);
         const float dec = expf(-dt / 0.11f);
+        const float hdec = expf(-dt / 0.14f);
         for (int j = 0; j < NT; j++) {
             const float tg = clampf(dthr * NT - j);
+            if (tg > 0.5f && led_t[j] < 0.5f)
+                led_hot[j] = 1;   // 6.5: it just lit
+            led_hot[j] *= hdec;
+            if (led_hot[j] < 0.02f)
+                led_hot[j] = 0;
             led_t[j] = fmaxf(tg, led_t[j] * dec);
             if (led_t[j] < 0.02f)
                 led_t[j] = 0;
+        }
+        {   // 6.5: a punch (throttle climbing faster than ~3 full scales a second) lights the arc up for a moment
+            static float lthr = 0;
+            const float rate = dt > 0.0005f ? (clampf(thr_s / 100.0f) - lthr) / dt : 0;
+            lthr = clampf(thr_s / 100.0f);
+            if (rate > 3.0f)
+                thr_punch = fmaxf(thr_punch, clampf((rate - 3.0f) / 4.0f));
+            thr_punch *= expf(-dt / 0.25f);
+            if (thr_punch < 0.02f)
+                thr_punch = 0;
         }
         for (int j = 0; j < NG; j++) {
             const float tg = clampf(dg * NG - j);
@@ -2918,9 +2956,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             }
         }
         {
-            float sig = pk_seg_t * 1000.0f + pk_seg_g * 100000.0f;
+            float sig = pk_seg_t * 1000.0f + pk_seg_g * 100000.0f + thr_punch * 31;
             for (int j = 0; j < NT; j++)
-                sig += led_t[j] * (j + 1) * 7;
+                sig += led_t[j] * (j + 1) * 7 + led_hot[j] * (j + 1) * 3;
             for (int j = 0; j < NG; j++)
                 sig += led_g[j] * (j + 1) * 13;
             if (fabsf(sig - u->g_sig) > 0.05f && !own_bars) {

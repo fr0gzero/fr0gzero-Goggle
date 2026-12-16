@@ -30,8 +30,9 @@
 #define GREY 0x909098
 enum {FACE,THR,GFORCE,STL,MOT,SPEC, TIMER,PACK,LINK,STR,LOGP,MODE,COUNT};
 #define RIGHT0 TIMER
-static const int ypos[]={0,150,220,330,480,612, 0,110,246,382,532,644};
-static const int heights[]={150,70,110,150,132,108, 110,136,136,150,112,76};
+/* 6.5: the stick panels grow (176, the gimbal 118 across), the pack panel takes the four little cells back */
+static const int ypos[]={0,144,210,310,486,614, 0,104,254,378,554,654};
+static const int heights[]={144,66,100,176,128,106, 104,150,124,176,100,66};
 typedef struct {
     lv_obj_t *obj;
     lv_color_t *pixels;
@@ -44,7 +45,10 @@ typedef struct {
     int gap,mode,prior;
     uint32_t enter,lastpop,celebrate;
     bool pb;
-    float tx[2][7],ty[2][7];   /* the sticks' trails */
+    float tx[2][16],ty[2][16]; /* the sticks' trails (6.5: 16 samples, 25 ms apart) */
+    float amt;                 /* 6.5: the four little cells' shown charge 0..400, eases (drains, charges up) */
+    float pk;                  /* 6.5: throttle peak hold */
+    uint32_t pk_t;
     uint32_t tlast;
     int tseq;
 } Arcade;
@@ -120,20 +124,49 @@ static void chip(int x,int y,int w,int h,int c,const char *t,int sx,int sy,bool 
 static int mixc(int a,int b,int t){   /* b weighted t/255 */
     return (((a>>16&255)*(255-t)+(b>>16&255)*t)/255)<<16|(((a>>8&255)*(255-t)+(b>>8&255)*t)/255)<<8|(((a&255)*(255-t)+(b&255)*t)/255);
 }
-static void gimbal(int x,int y,int n,float sx,float sy,int k){
+static void gimbal(int x,int y,int n,float sx,float sy,int k){   /* 6.5: bigger, a pixel comet trail, more life */
     rect(x,y,n,n,INK);rect(x+2,y+2,n-4,n-4,BG);
     int m=n/2;
+    float r=(n-18)/2.0f;
+    int px=(int)lrintf(x+m+sx*r),py=(int)lrintf(y+m-sy*r);
+    if(k==0){   /* throttle: a dithered fill rising from the floor to the throttle line */
+        for(int yy=py+1;yy<y+n-3;yy+=2)rect(x+3,yy,n-6,1,0x10301a);
+    }
     for(int i=4;i<n-4;i+=6){rect(x+i,y+m,3,1,DARK);rect(x+m,y+i,1,3,DARK);}
     for(int q=n/4;q<n;q+=n/2){rect(x+q,y+4,1,2,DARK);rect(x+q,y+n-6,1,2,DARK);rect(x+4,y+q,2,1,DARK);rect(x+n-6,y+q,2,1,DARK);}
-    float r=(n-16)/2.0f;
-    for(int i=6;i>=0;i--){   /* the trail, oldest first, fading */
-        float tx=cur->tx[k][i],ty=cur->ty[k][i];
-        if(fabsf(tx-sx)+fabsf(ty-sy)<0.02f)continue;
-        int c=mixc(BG,GREEN,(int)(150*(7-i)/8));
-        rect((int)lrintf(x+m+tx*r)-1,(int)lrintf(y+m-ty*r)-1,3,3,c);
+    /* dotted crosshair through the puck, and rulers on the frame at its x and y */
+    for(int i=4;i<n-4;i+=4){rect(x+i,py,2,1,0x2a3a2c);rect(px,y+i,1,2,0x2a3a2c);}
+    rect(px-2,y+3,5,2,GREEN);rect(px-2,y+n-5,5,2,GREEN);rect(x+3,py-2,2,5,GREEN);rect(x+n-5,py-2,2,5,GREEN);
+    /* the stop: full deflection lights the frame's edge */
+    if(sx>0.93f)rect(x+n-3,py-14,2,28,GREEN);
+    if(sx<-0.93f)rect(x+1,py-14,2,28,GREEN);
+    if(sy>0.93f)rect(px-14,y+1,28,2,GREEN);
+    if(sy<-0.93f&&k)rect(px-14,y+n-3,28,2,GREEN);
+    /* the trail: joined segments, oldest dimmest, thickening toward the puck */
+    int ox=-1,oy=-1;
+    for(int i=15;i>=0;i--){
+        const int tx=(int)lrintf(x+m+cur->tx[k][i]*r),ty=(int)lrintf(y+m-cur->ty[k][i]*r);
+        if(ox>=0){
+            const int c=mixc(BG,GREEN,(int)(40+200*(15-i)/15)),w=i<5?3:2;
+            const int st=abs(tx-ox)>abs(ty-oy)?abs(tx-ox):abs(ty-oy);
+            for(int j=0;j<=st;j++){const int qx=ox+(tx-ox)*j/(st?st:1),qy=oy+(ty-oy)*j/(st?st:1);rect(qx-w/2,qy-w/2,w,w,c);}
+        }
+        ox=tx,oy=ty;
     }
-    int px=(int)lrintf(x+m+sx*r),py=(int)lrintf(y+m-sy*r);
-    rect(px-5,py-5,10,10,GREEN);rect(px-3,py-3,6,6,INK);rect(px-2,py-2,4,4,GREEN);
+    /* on a fast move, two ghost pucks hang back along the path */
+    const float sp=fabsf(cur->tx[k][0]-cur->tx[k][4])+fabsf(cur->ty[k][0]-cur->ty[k][4]);
+    if(sp>0.35f)for(int g=4;g<=8;g+=4){
+        const int gx=(int)lrintf(x+m+cur->tx[k][g]*r),gy=(int)lrintf(y+m-cur->ty[k][g]*r);
+        rect(gx-4,gy-4,8,8,g==4?0x1f6b32:0x154a23);
+    }
+    rect(px-7,py-7,14,14,BG);rect(px-6,py-6,12,12,GREEN);rect(px-4,py-4,8,8,INK);rect(px-2,py-2,4,4,GREEN);
+    if(sp>0.35f){rect(px-9,py-1,2,2,GREEN);rect(px+7,py-1,2,2,GREEN);rect(px-1,py-9,2,2,GREEN);rect(px-1,py+7,2,2,GREEN);}
+}
+static void cell_small(int x,int y,int level,int color){
+    rect(x+1,y,24,16,INK);rect(x,y+1,26,14,INK);rect(x+26,y+5,2,6,INK);
+    rect(x+2,y+2,22,12,BG);
+    int w=limit((level*20+50)/100,0,20);
+    rect(x+3,y+3,w,10,color);
 }
 static void trace(int x,int y,int w,int h,const float *v,int n,float lo,float hi,int color,int fillc){
     rect(x,y,w,h,0x101116);
@@ -155,10 +188,10 @@ static void draw(int k,const int *v){
     int a=v[0],z=v[1],h=heights[k];
     rect(0,0,160,h,BG);
     /* low cell beats in the pack panel's frame (lub-dub, the 5.9 heartbeat) */
-    bevel(3,2,154,h-4,k==FACE&&z==2?AMBER:k==FACE&&z==0?0x33814b:k==PACK&&v[3]?mixc(EDGE,RED,v[3]*17):EDGE,3);
+    bevel(3,2,154,h-4,k==FACE&&z==2?AMBER:k==FACE&&z==0?0x33814b:k==PACK&&(v[3]&15)?mixc(EDGE,RED,(v[3]&15)*17):EDGE,3);
     switch(k){
     case FACE:
-        portrait(a,10,133);   /* cropped at the chest so the whole head fits the frame */
+        portrait(a,10,128);   /* cropped at the chest so the whole head fits the frame */
         if(z!=1){
             rect(12,9,34,12,BG);
             label(30,11,36,1,1,z==2?AMBER:GREEN,z==2?"CRASH":"SAFE");
@@ -167,7 +200,14 @@ static void draw(int k,const int *v){
     case THR:
         txt(14,12,1,2,INK,"THROTTLE",false);
         snprintf(b,sizeof b,"%d%%",a);txt(147,8,3,3,INK,b,true);
-        for(int i=0;i<12;i++)rect(14+i*11,38,9,18,i*100+50<a*12?GREEN:DARK);
+        {   /* 6.5: the top lit segment burns white, a peak-hold segment hangs for a second, a punch lights the lot */
+            int top=-1;
+            for(int i=0;i<12;i++)if(i*100+50<a*12)top=i;
+            for(int i=0;i<12;i++){
+                int c=i<=top?(i==top?INK:(v[2]?mixc(GREEN,INK,110):GREEN)):(i==z&&z>top?AMBER:DARK);
+                rect(14+i*11,38,9,18,c);
+            }
+        }
         break;
     case GFORCE:
         txt(14,14,3,3,VIOLET,"G",false);
@@ -181,8 +221,8 @@ static void draw(int k,const int *v){
         bool L=k==STL;
         txt(14,12,1,2,INK,"STICK",false);txt(147,12,1,2,GREY,L?"THR/YAW":"ROLL/PITCH",true);
         float sx=zin?zin->st[L?0:2]:0,sy=zin?zin->st[L?1:3]:0;
-        gimbal(37,32,86,sx,sy,L?0:1);
-        int yy=42+86;
+        gimbal(21,30,118,sx,sy,L?0:1);
+        int yy=156;
         int q0=L?(int)lrintf((sy+1)*50):(int)lrintf(sx*100),q1=L?(int)lrintf(sx*100):(int)lrintf(sy*100);
         txt(14,yy,1,2,GREY,L?"THR":"ROL",false);
         if(L)snprintf(b,sizeof b,"%d",q0);else snprintf(b,sizeof b,"%+d",q0);
@@ -213,7 +253,7 @@ static void draw(int k,const int *v){
         txt(a==1?34:18,38,2,2,a==1?RED:a?AMBER:INK,a==1?"REC":a?"NO SD":"FLIGHT",false);
         snprintf(b,sizeof b,".%d",v[2]);txt(146,38,1,2,GREY,b,true);
         snprintf(b,sizeof b,"%d:%02d",z/60,z%60);
-        label(80,58,136,6,6,INK,b);break;
+        label(80,54,136,6,6,INK,b);break;
     case PACK:{   /* 6.4 power cluster (Tom's pick C): the quad's cell is the hero, radio and goggle ride below as pips */
         int col=v[2]==2?RED:v[2]==1?AMBER:a<=350?AMBER:GREEN;
         txt(14,12,1,2,GREY,"QUAD",false);
@@ -221,11 +261,16 @@ static void draw(int k,const int *v){
         if(a>0)snprintf(b,sizeof b,"%d.%02dV",a/100,a%100);
         else strcpy(b,"--V");
         txt(14,30,3,4,v[2]?col:INK,b,false);
-        {   int lit=limit((a-330)*10/90,0,10);
-            for(int i=0;i<10;i++)rect(14+i*13,64,11,4,i<lit?col:DARK);
+        {   /* 6.5: the four little cells are back - they drain left to right, and charge up when the pack goes in */
+            const int amount=v[3]>>4,charging=(v[3]>>14)&1;
+            for(int i=0;i<4;i++){
+                const int lv=limit(amount-i*100,0,100);
+                cell_small(14+i*34,64,lv,col);
+                if(charging&&lv>0&&lv<100)rect(14+i*34+3+limit((lv*20+50)/100,0,20)-1,67,1,10,INK);   /* the filling edge glints */
+            }
         }
         for(int k=0;k<2;k++){   /* RAD, GOG: v[5] radio cV, v[6] goggle cV, v[7] bits: have, low (radio 1/2, goggle 4/8), cells */
-            const int y=78+k*26,cv=v[5+k],have=(v[7]>>(k*2))&1,low=(v[7]>>(k*2+1))&1,cells=(v[7]>>(8+k*4))&15;
+            const int y=88+k*26,cv=v[5+k],have=(v[7]>>(k*2))&1,low=(v[7]>>(k*2+1))&1,cells=(v[7]>>(8+k*4))&15;
             const int c=low?RED:GREY;
             static const char *const ic[2][5]={{"..1..","..1..","11111","1.1.1","11111"},{".....","11111","1.1.1","11111","....."}};
             for(int j=0;j<5;j++)for(int i=0;i<5;i++)if(ic[k][j][i]=='1')rect(14+i*2,y+3+j*2,2,2,low?RED:GREY);
@@ -242,26 +287,26 @@ static void draw(int k,const int *v){
         bars4(14,12,a,col,30);
         snprintf(b,sizeof b,"LQ %d",a);txt(147,11,2,3,a<70?col:INK,b,true);
         if(v[3]){snprintf(b,sizeof b,"%ddBm",v[3]);txt(147,35,1,2,GREY,b,true);}
-        rect(14,51,133,2,DARK);
-        txt(14,60,2,2,INK,v[2]?"ANALOG":"VIDEO",false);
-        if(!v[2]){if(z<0)strcpy(b,"--");else snprintf(b,sizeof b,"%d/8",z);txt(147,60,2,2,z>=0&&z<4?RED:INK,b,true);}
+        rect(14,50,133,2,DARK);
+        txt(14,56,2,2,INK,v[2]?"ANALOG":"VIDEO",false);
+        if(!v[2]){if(z<0)strcpy(b,"--");else snprintf(b,sizeof b,"%d/8",z);txt(147,56,2,2,z>=0&&z<4?RED:INK,b,true);}
         if(zin&&zin->hl){   /* the last 32 LQ samples */
             int n=zin->hn;
             for(int i=0;i<32;i++){
                 int q=(int)zin->hl[n-32+i],bh=limit(q/10,1,10);
-                rect(15+i*4,94-bh,3,bh,q>=70?GREEN:q>=50?AMBER:RED);
+                rect(15+i*4,88-bh,3,bh,q>=70?GREEN:q>=50?AMBER:RED);
             }
         }
-        rect(14,98,133,2,DARK);
-        cpu_s(17,108,18);
+        rect(14,91,133,2,DARK);
+        cpu_s(19,99,15);
         if(v[4]>0)snprintf(b,sizeof b,"FC %d",v[4]);else strcpy(b,"FC --");
-        txt(46,109,2,2,v[4]>80?RED:INK,b,false);
-        if(zin&&zin->vtx8>0){snprintf(b,sizeof b,"VTX %d/8",zin->vtx8);txt(147,110,1,2,zin->vtx8>=7?RED:GREY,b,true);}
+        txt(46,99,2,2,v[4]>80?RED:INK,b,false);
+        if(zin&&zin->vtx8>0){snprintf(b,sizeof b,"VTX %d/8",zin->vtx8);txt(147,100,1,2,zin->vtx8>=7?RED:GREY,b,true);}
         break;}
     case LOGP:
         txt(14,12,1,2,INK,"LOG",false);flag(125,12);
         for(int i=0;i<4&&i<n_ev;i++){
-            int y=32+i*18;
+            int y=30+i*16;
             char e[24];
             snprintf(b,sizeof b,"%d:%02d",EV[i].tenths/600,(EV[i].tenths/10)%60);
             txt(14,y,1,2,GREY,b,false);
@@ -277,14 +322,14 @@ static void draw(int k,const int *v){
     case MODE:{
         const char *mode=(a&64)?"CRASH":!(a&1)?"SAFE":(a&8)?"ANGLE":(a&16)?"HORZ":"ACRO";
         int c=(a&64)?AMBER:GREEN;
-        chip(11,12,83,38,c,mode,3,3,true);
-        chip(99,12,50,38,GREEN,"AIR",2,3,(a&32)!=0);
+        chip(11,8,83,32,c,mode,3,3,true);
+        chip(99,8,50,32,GREEN,"AIR",2,3,(a&32)!=0);
         /* FR0GZERO as one word, the zero lit green so it reads as a zero; FPV after it */
         static const char *pt[4]={"FR","0","GZERO"," FPV"};
         static const int pc[4]={INK,GREEN,INK,GREEN},ps[4]={2,2,2,1};
         int w=0;for(int i=0;i<4;i++)w+=length(pt[i],ps[i])+ps[i];
         int x=80-(w-1)/2;
-        for(int i=0;i<4;i++)x=txt(x,55,ps[i],2,pc[i],pt[i],false)+ps[i];
+        for(int i=0;i<4;i++)x=txt(x,46,ps[i],2,pc[i],pt[i],false)+ps[i];
         break;}
     }
 }
@@ -368,9 +413,9 @@ void zero_tick(int f,uint32_t ms,const zero_in_t *in){
         u->gap=gap;lv_obj_set_size(u->seam,gap,f?1080:720);
         lv_obj_set_pos(u->seam,(f?1680:1120)-gap,0);
     }
-    if(!u->tlast||ms-u->tlast>=45){   /* the sticks' trails: a sample every 45 ms */
+    if(!u->tlast||ms-u->tlast>=25){   /* the sticks' trails: a sample every 25 ms */
         for(int k=0;k<2;k++){
-            memmove(u->tx[k]+1,u->tx[k],sizeof(float)*6);memmove(u->ty[k]+1,u->ty[k],sizeof(float)*6);
+            memmove(u->tx[k]+1,u->tx[k],sizeof(float)*15);memmove(u->ty[k]+1,u->ty[k],sizeof(float)*15);
             u->tx[k][0]=in->st[k*2];u->ty[k][0]=in->st[k*2+1];
         }
         u->tlast=ms|1;u->tseq++;
@@ -381,9 +426,18 @@ void zero_tick(int f,uint32_t ms,const zero_in_t *in){
     float cv=fr0g_batt_cv();
     int voltage=cv>0?(int)lrintf(cv*100):D.cv;
     bool moving[2];
-    for(int k=0;k<2;k++)moving[k]=fabsf(u->tx[k][6]-in->st[k*2])+fabsf(u->ty[k][6]-in->st[k*2+1])>0.02f;
+    for(int k=0;k<2;k++)moving[k]=fabsf(u->tx[k][15]-in->st[k*2])+fabsf(u->ty[k][15]-in->st[k*2+1])>0.02f;
     update(u,FACE,frame,mode,0,0,0);
-    update(u,THR,limit(thr,0,100),0,0,0,0);
+    {   /* 6.5: throttle peak hold (falls after a second) and punch */
+        static int lthr;static uint32_t lms,punch;
+        thr=limit(thr,0,100);
+        if(thr>=u->pk)u->pk=thr,u->pk_t=ms;
+        else if(ms-u->pk_t>1000)u->pk=u->pk-0.06f*(ms-lms)<thr?thr:u->pk-0.06f*(ms-lms);
+        if(lms&&ms>lms&&(thr-lthr)*1000/(int)(ms-lms)>300)punch=ms|1;
+        lthr=thr,lms=ms;
+        const int pseg=(int)(u->pk*12/100.0f-0.5f);
+        update(u,THR,thr,pseg,punch&&ms-punch<250,0,0);
+    }
     update(u,GFORCE,limit(D.g10,0,999),F3.peak_g10,in->seq,0,0);
     update(u,STL,qs(in->st[0]),qs(in->st[1]),moving[0]?u->tseq:0,0,0);
     update(u,MOT,D.mot[0],D.mot[1],D.mot[2],D.mot[3],mode==2);
@@ -396,7 +450,15 @@ void zero_tick(int f,uint32_t ms,const zero_in_t *in){
     {   /* 6.4: the radio's and goggle's packs ride in the pack panel too */
         const int bits=(in->radio.have?1:0)|(in->radio.low?2:0)|(in->gog.have?4:0)|(in->gog.low?8:0)|
                        ((in->radio.cells&15)<<8)|((in->gog.cells&15)<<12);
-        update(u,PACK,limit(voltage,0,999),limit(D.mah,0,99999),in->battery,limit(in->beat,0,15),limit(in->da10,0,9999),
+        /* the four little cells: ease toward the charge (a drain), and sweep up from empty when the pack goes in */
+        static uint32_t lms;
+        const float tgt=(float)limit((voltage-330)*400/90,0,400),dt=lms&&ms>lms?fminf((ms-lms)/1000.0f,0.1f):0;
+        lms=ms;
+        if(voltage<=0)u->amt=0;
+        bool charging=false;
+        if(u->amt<tgt-1){u->amt+=fminf(tgt-u->amt,700*dt);charging=true;}
+        else u->amt+=(tgt-u->amt)*(1-expf(-dt/0.6f));
+        update(u,PACK,limit(voltage,0,999),limit(D.mah,0,99999),in->battery,limit(in->beat,0,15)|((int)u->amt<<4)|(charging?1<<14:0),limit(in->da10,0,9999),
                in->radio.have?(int)lrintf(in->radio.v*100):0,in->gog.have?(int)lrintf(in->gog.v*100):0,bits);
     }
     update(u,LINK,limit(D.lq,0,100),limit(FG.vlq,-1,8),D.analog,D.rssi_dbm,in->core,in->vtx8,in->seq);

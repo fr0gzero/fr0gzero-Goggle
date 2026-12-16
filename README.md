@@ -4,7 +4,7 @@
 
 fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
 
-**Current version: 6.4**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
+**Current version: 6.5**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
 
 ![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
 
@@ -20,7 +20,7 @@ To go back to stock, delete those two files. The goggle then boots its flashed f
 
 | Quad | Look | What's in the bars |
 |---|---|---|
-| **4-2** Mobula 6 HDZero | **Telemetry livery** (white / blue / orange race livery) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
+| **4-2** Mobula 6 HDZero | **Apex** (6.5; the Telemetry livery is out of rotation) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
 | **5-1** Mobula 8 HDZero | **Arcade Max** (pixel arcade panels with an animated frog pilot) | Frog avatar (SAFE / CRASH), THROTTLE, G with trace, both sticks with trails, motor RPM, specs, REC timer, pack cells with volts, amps, mAh and trend, LQ / dBm / video with LQ history, FC and VTX temps, combat log, mode and AIR chips, FR0GZERO FPV |
 | **4-1, 6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
 
@@ -30,7 +30,7 @@ To go back to stock, delete those two files. The goggle then boots its flashed f
 - **Goggles follow the radio (6.3):** picking a model on the Pocket switches the goggle to that quad's video system. Set each model's receiver number to the Mark name without the dash (41, 42, 51, 61, 62, 7) and keep Model Match off.
 
 - **Glyph-decode pops** for AIR MODE, ACRO MODE ON (when angle or horizon switches off), ANGLE / HORIZON, tricks and records.
-- **Side-bar washes:** green stripes while disarmed, amber hazard stripes in crash (turtle) mode.
+- **Hazard frames (6.5):** a sharp striped frame round both bars: green/black while disarmed, amber/black crawling in crash (turtle) mode. Nothing washes over the bars or the picture.
 - **Low-cell heartbeat:** under about 3.7 V the cell readout beats red, lub-dub, and gets quicker and harder as the cell drops. Nothing pops up over the video.
 - **Combat log:** air mode, flips, rolls, spins, PBs and crashes, with the flight time of each.
 - **Trick detector** with named tricks and spin rates, plus per-quad records.

@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "6.4"
+#define FR0G_VERSION "6.5"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -208,6 +208,9 @@ typedef struct {
     int stick;   // 0 left (yaw / throttle), 1 right (roll / pitch)
     gimbal_style_t st;
     float s, lx, ly, lt;   // last drawn: skip the redraw when nothing moved
+    uint32_t lms;          // 6.5: when it last drew (idle breathing, ripples)
+    float spin;            //      the puck's outer ring turns with the stick's energy
+    lv_obj_t *tfill;       //      throttle stick: a faint fill from the floor up to the throttle line
 } gimbal_t;
 void fr0g_gimbal_tick(uint32_t ms);
 float fr0g_gimbal_x(int stick);
