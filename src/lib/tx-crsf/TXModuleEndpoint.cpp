@@ -156,6 +156,35 @@ void TXModuleEndpoint::RcPacketToChannelsData(const crsf_header_t *message) // d
         }
     }
 
+    // fr0gOS 6.8: the arm switch has to be off for 0.3 s before the quad is told to disarm. A blip of the arm
+    // channel (switch contact, a brushed switch) disarmed 4-1 and 5-1 mid-flight with the link solid; Betaflight
+    // has no setting for it, so the radio holds the armed state through anything shorter. Arming is instant.
+    {
+        constexpr uint32_t FR0G_DISARM_HOLD_MS = 300;
+        static bool held = false;
+        static uint32_t lowSince = 0, highVal = CRSF_CHANNEL_VALUE_2000;
+        const uint32_t now = millis();
+        if (armCmd)
+        {
+            held = true, lowSince = 0;
+            if (CRSF_to_BIT(localChannelData[AUX1]))
+                highVal = localChannelData[AUX1];
+        }
+        else if (held)
+        {
+            if (!lowSince)
+                lowSince = now | 1;
+            if (now - lowSince < FR0G_DISARM_HOLD_MS)
+            {
+                armCmd = true;
+                if (!CRSF_to_BIT(localChannelData[AUX1]))
+                    localChannelData[AUX1] = highVal;   // CH5 arming: keep the channel high too
+            }
+            else
+                held = false;
+        }
+    }
+
     // monitoring arming state
     if (isArmed != armCmd)
     {
