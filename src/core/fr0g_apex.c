@@ -91,6 +91,7 @@ typedef struct {
     int SW, SH, BAR, IW;
     lv_obj_t *root, *name, *model, *tally, *thr, *thr_p, *gbig, *gbig_u;
     lv_obj_t *gval, *gpk, *gch, *grec, *gdot, *gbat, *gclk;
+    lv_obj_t *quad_l;   // 6.7: the power cluster's QUAD label - says LAND NOW when the pack is done
     lv_obj_t *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
     lv_obj_t *logt[4], *loge[4], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
@@ -1967,7 +1968,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
 #define UNIT_X(str) (iw - tw(t12, str) - S(4))
     // 6.4 power cluster (Tom's pick, C "hero + pips"): the quad's cell stays the big readout with its draw and mAh on
     // the label row; the radio's and the goggle's own packs ride underneath as five pips each, red and beating when low
-    txt(Rc, lb, AX_DIM, 0, by(lb, S(104)), "QUAD");
+    u->quad_l = txt(Rc, lb, AX_DIM, 0, by(lb, S(104)), "QUAD");
     u->pw_draw = rlab(Rc, t11, AX_DIM, iw, by(t11, S(104)), S(110));
     odo_make(&u->cell, Rc, i34, AX_INK, 0, S(137), UNIT_X("V"), true, true);
     u->cell_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(137)), S(20));
@@ -3213,6 +3214,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             liv_tick(f, u, ms, &li);
             set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
             set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
+        }
+        {   // 6.7: LAND NOW - small, in place of the QUAD label, beating with the cell's heartbeat while critical
+            const bool land = armed && (lbat == 2 || bat_lvl == 2);
+            set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
+            set_tc(u->quad_l, land ? lv_color_mix(AX_RED, lv_color_mix(AX_RED, AX_BG, 110), (lv_opa_t)(255 * fminf(1, 0.35f + hb_a * hb_k))) : AX_DIM);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
