@@ -114,13 +114,14 @@ static const cab_glyph_t *glyph(const face_t *f, char c) {
         i = f->map[' '];
     return i < 0 ? NULL : &f->g[i];
 }
+static int tsp = 1;   // spacing between glyphs, font pixels (the kit's 1; the status line may close it up)
 static int text_w(const face_t *f, const char *t, int k) {
     int w = 0;
     for (; *t; t++) {
         const cab_glyph_t *g = glyph(f, *t);
-        w += g ? (g->w + 1) * k : 0;
+        w += g ? (g->w + tsp) * k : 0;
     }
-    return w ? w - k : 0;
+    return w ? w - tsp * k : 0;
 }
 static void glyph_draw(surf_t *s, const face_t *f, const cab_glyph_t *g, int x, int y, int k, uint32_t col) {
     const lv_color_t c = hx(col);
@@ -146,7 +147,7 @@ static int text(surf_t *s, const face_t *f, const char *t, int x, int y, int k, 
         if (!g)
             continue;
         glyph_draw(s, f, g, x, y, k, col);
-        x += (g->w + 1) * k;
+        x += (g->w + tsp) * k;
     }
     return w;
 }
@@ -498,9 +499,28 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
     u->bob = (int)lrintf(sinf(now / 1000.0f * 3) * 2);
     u->shake = in->crash && now - u->crash_t < 600 ? (int)lrintf(sinf(now / 1000.0f * 70) * 5) : 0;
 }
-static int ban_frame(const cab_t *u) {
-    const int f = (int)((now - u->ban_t) / 100);
-    return u->ban < 0 ? 0 : CB_LOOP[u->ban] ? f % 12 : f > 11 ? 11 : f;
+// 6.6d: the status line is plain pixel text now (Tom: no frames, chevrons or glow round it), wiped on from the left
+static const struct {
+    const char *t;
+    uint32_t c;
+    bool warn;
+} BAN_TXT[CB_N] = {
+    [CB_READY] = {"READY", C_W, false},        [CB_GO] = {"GO!", C_G, false},          [CB_ARMED] = {"ARMED", C_G, false},
+    [CB_DISARMED] = {"DISARMED", C_M, false},  [CB_WARNING] = {"WARNING", C_A, true},  [CB_CRASH] = {"CRASH!", C_R, false},
+    [CB_GAME_OVER] = {"GAME OVER", C_R, false}, [CB_RECOVERY] = {"RECOVERY", C_T, false}, [CB_LOW_BATTERY] = {"LOW BATT", C_R, true},
+    [CB_LINK_LOST] = {"LINK LOST", C_R, true}, [CB_LAP] = {"LAP", C_A, false},          [CB_BEST] = {"NEW BEST", C_P, false},
+    [CB_BOOT] = {"BOOT", C_A, false},          [CB_CONTINUE] = {"CONTINUE?", C_A, false}, [CB_FAILSAFE] = {"FAILSAFE", C_R, true},
+    [CB_FINISH] = {"FINISH", C_G, false},      [CB_IDLE] = {"IDLE", C_M, false},       [CB_HOT] = {"OVERHEAT", C_R, true},
+    [CB_RECORD] = {"REC", C_R, false},         [CB_TURTLE] = {"CRASH MODE", C_A, true}, [CB_NO_VIDEO] = {"NO VIDEO", C_R, true},
+    [CB_LAND] = {"LAND", C_A, true},           [CB_PAUSED] = {"PAUSED", C_M, false},   [CB_LINK_OK] = {"LINK OK", C_T, false},
+};
+static int ban_frame(const cab_t *u) {   // the wipe (0..8 while it runs), then a slow pulse on warnings
+    const uint32_t e = now - u->ban_t;
+    if (u->ban < 0)
+        return 0;
+    if (e < 180)
+        return (int)(e / 20);
+    return BAN_TXT[u->ban].warn ? 9 + (int)((now / 70) % 12) : 9;
 }
 static int fx_frame(const cab_t *u) {
     const int f = (int)((now - u->fx_t) / 100);
@@ -521,8 +541,26 @@ static void r_port(cab_t *u, surf_t *s, item_t *it) {
         blit(s, CAB_FX[u->fx][ff], 110, 0, 0, 110, 48, it->x0 - S(2), it->y0 + S(18), S(220), S(96), CPAL);
 }
 static void r_ban(cab_t *u, surf_t *s, item_t *it) {
-    if (u->ban >= 0)
-        blit(s, CAB_BAN[u->ban][ban_frame(u)], 110, 0, 0, 110, 32, it->x0, it->y0, it->x1 - it->x0, it->y1 - it->y0, CPAL);
+    if (u->ban < 0 || !BAN_TXT[u->ban].t)
+        return;
+    const char *t = BAN_TXT[u->ban].t;
+    const int room = it->x1 - it->x0 - S(12);
+    int k = FK(u, 3);
+    tsp = 1;
+    if (text_w(&FRC, t, k) > room)
+        k = FK(u, 2);
+    if (text_w(&FRC, t, k) > room)
+        tsp = 0;
+    uint32_t c = BAN_TXT[u->ban].c;
+    const int f = ban_frame(u);
+    if (f > 9)   // warnings breathe between full and a deeper red
+        c = mixc(c, mixc(c, C_FILL, 100), (int)(127.5f * (1 + cosf((f - 9) * 6.2831853f / 12))));
+    const int w = text_w(&FRC, t, k), h = CAB_HRC * k, x = (it->x0 + it->x1 - w) / 2, y = (it->y0 + it->y1 - h) / 2;
+    const int cx1 = s->cx1;
+    if (f < 9)   // the wipe: the word comes on from the left
+        s->cx1 = s->cx1 < x + w * (f + 1) / 9 ? s->cx1 : x + w * (f + 1) / 9;
+    text(s, &FRC, t, x, y, k, c, 0);
+    s->cx1 = cx1, tsp = 1;
 }
 static void r_icon(cab_t *u, surf_t *s, item_t *it, int icon, int frame) {
     (void)u;
