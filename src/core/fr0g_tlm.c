@@ -5,6 +5,7 @@
  * HDZero quads keep using the richer OSD-stream packet.
  */
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 
