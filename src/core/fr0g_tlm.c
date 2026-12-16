@@ -271,6 +271,12 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
         D.has_fr0g = false;
         D.name[0] = '\0';
     }
+    if (!D.name[0] && fr0g_radio_model > 0) {   // 6.6: no name from the FC - the radio's model says which quad it is (41 -> "4-1")
+        if (fr0g_radio_model >= 10)
+            snprintf(D.name, sizeof(D.name), "%d-%d", fr0g_radio_model / 10, fr0g_radio_model % 10);
+        else
+            snprintf(D.name, sizeof(D.name), "%d", fr0g_radio_model);
+    }
     D.wtxt[0] = '\0';   // the analog OSD from the FC shows its own warnings
     D.wsev = 0;
     D.analog = true;

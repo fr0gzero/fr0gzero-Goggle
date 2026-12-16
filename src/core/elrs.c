@@ -160,8 +160,10 @@ static int fr0g_model_video(uint8_t id) {   // 1 HDZero, 2 analog, 0 leave it al
         return 0;
     }
 }
+int fr0g_radio_model = -1;   // 6.6: the model picked on the radio (its receiver number), -1 = not heard yet
 void fr0g_model_select(uint8_t id) {
     static int last = -1;
+    fr0g_radio_model = id;
     if (id == last)
         return;
     last = id;
