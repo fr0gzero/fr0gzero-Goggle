@@ -322,7 +322,7 @@ typedef struct {
 } slot_t;
 #define NSL 20
 typedef struct {
-    uint8_t used, side, kind, align, drips;
+    uint8_t used, side, kind, align, drips, stag;   // stag: % of a letter's spray time before the next one starts
     int16_t x, y, w, h;   // anchor (text: x edge and baseline) or box, px
     int16_t r0x, r0y, r1x, r1y;   // dirty rectangle, px
     uint16_t cap, dur, hold, fade;
@@ -382,7 +382,7 @@ static item_t *it_new(spray_t *u, int side, int kind) {
 static item_t *tx_new(spray_t *u, int side, float x, float y, float cap, float wmax, int align, uint32_t col, int dur, int hold, bool drips) {
     item_t *it = it_new(u, side, K_TEXT);
     it->x = (int16_t)S_(x), it->y = (int16_t)S_(y), it->cap = (uint16_t)S_(cap), it->align = (uint8_t)align;
-    it->col = it->col_drawn = HX(col), it->dur = (uint16_t)dur, it->hold = (uint16_t)hold, it->fade = 110, it->drips = drips;
+    it->col = it->col_drawn = HX(col), it->dur = (uint16_t)dur, it->hold = (uint16_t)hold, it->fade = 110, it->drips = drips, it->stag = 35;
     const int W = S_(wmax), c = it->cap;
     it->r0x = (int16_t)(align ? it->x - W - c / 4 : it->x - c / 3);
     it->r1x = (int16_t)(align ? it->x + c / 3 : it->x + W + c / 4);
@@ -457,7 +457,7 @@ static void tx_set(item_t *it, const char *t) {
             d->old = 0, d->tf = 0, d->t0 = now - 2000, d->dur = 1;
             continue;
         }
-        d->t0 = now + (d->tf ? 40 : 0) + changed * it->dur * 35 / 100;   // a word sprays along, one letter after another
+        d->t0 = now + (d->tf ? 40 : 0) + changed * it->dur * it->stag / 100;   // a word sprays along, one letter after another
         d->dur = (uint16_t)(it->dur * (0.85f + (hash32(now + i) & 63) / 210.0f));
         if (it->drips && (hash32(now * 13 + i * 7 + nt[i]) % 100) < 28)
             d->drip = (uint8_t)(6 + hash32(now + i) % 10);
@@ -876,8 +876,9 @@ void spray_create(int f, lv_obj_t *root) {
     A[I_SPEC2] = tx_new(u, 1, 14, 644, 8, 136, 0, P_DIM, 150, 0, false);
     A[I_BRAND] = tx_new(u, 1, 16, 690, 14, 128, 0, P_GREEN, 260, 0, true);
     // ---- the pop over the picture (transparent surface)
-    A[I_POP] = tx_new(u, 2, 10, 50, 32, 560, 0, P_RED, 240, 0, true);
-    A[I_POP2] = tx_new(u, 2, 12, 82, 13, 300, 0, P_CYAN, 160, 0, false);
+    A[I_POP] = tx_new(u, 2, 10, 50, 32, 560, 0, P_RED, 120, 0, true);   // pops land fast: ~0.4 s for "AIR MODE ON"
+    A[I_POP2] = tx_new(u, 2, 12, 82, 13, 300, 0, P_CYAN, 100, 0, false);
+    A[I_POP]->stag = A[I_POP2]->stag = 20;
     for (int k = I_POP; k <= I_POP2; k++) {
         A[k]->fade = 380, A[k]->r0x = 0, A[k]->r1x = (int16_t)u->sf[2].w;
         A[k]->r0y = (int16_t)(k == I_POP ? 0 : S_(62)), A[k]->r1y = (int16_t)(k == I_POP ? S_(62) : u->sf[2].h);

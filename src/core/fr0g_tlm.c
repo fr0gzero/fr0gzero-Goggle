@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include <minIni.h>
+
 #include "fr0g_hud_int.h"
 #include "ui/page_common.h"
 
@@ -40,6 +42,7 @@ int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type = -1;
 // Channels arrive in the radio's order: AETR (Betaflight's default) unless the sticks the quad reports fit
 // TAER better (checked continuously, see fr0g_rs_map_check).
 static float rs_raw[4];          // channels 1..4, -1..1
+static void modes_from_radio(const float *aux, int n);
 static volatile uint32_t rs_ms;  // when the last frame arrived
 static int rs_taer;              // 0 AETR, 1 TAER
 static uint32_t wall_ms(void) {
@@ -52,18 +55,117 @@ static void radio_sticks(const uint8_t *p, int pl) {
         return;
     uint32_t acc = 0;
     int bits = 0, ch = 0;
-    for (int i = 0; i < 22 && ch < 4; i++) {
+    float aux[12];
+    for (int i = 0; i < 22 && ch < 16; i++) {
         acc |= (uint32_t)p[i] << bits;
         bits += 8;
-        while (bits >= 11 && ch < 4) {
+        while (bits >= 11 && ch < 16) {
             const int v = (int)(acc & 0x7FF);
             float f = (v - 992) / 819.5f;
-            rs_raw[ch++] = f < -1 ? -1 : f > 1 ? 1 : f;
+            f = f < -1 ? -1 : f > 1 ? 1 : f;
+            if (ch < 4)
+                rs_raw[ch] = f;
+            else
+                aux[ch - 4] = f;
+            ch++;
             acc >>= 11;
             bits -= 11;
         }
     }
     rs_ms = wall_ms();
+    modes_from_radio(aux, ch - 4);
+}
+
+// ---- 6.6: mode switches straight from the radio. ELRS telemetry brings the quad's flight mode late (a second or
+// more on an analog quad), so the AIR MODE / ANGLE / ACRO pops came late. The radio's own switches arrive in tens of
+// milliseconds, so the goggle learns which switch does what: when the quad reports a mode change, the switch that
+// moved just before it is that mode's switch, and the position it moved to means that state. From then on, flipping
+// it shows the new mode at once; the quad's report confirms it (and wins if it ever disagrees for long).
+// What it learns is kept per quad on the SD card (fr0g_modes.ini), so it's instant from the first flip next time.
+#define MODES_INI "/mnt/extsd/fr0g_modes.ini"
+static const int MB[3] = {32, 8, 16};   // air mode, angle, horizon (D.flags bits)
+static int8_t mm_ch[3] = {-1, -1, -1}, mm_st[3][3];   // each mode's switch, and its state in each switch zone (-1 unknown)
+static int8_t az[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, az_prev[12];
+static uint32_t az_t[12];
+static int fc_bits = -1;               // the quad's own last report (bits 8 | 16 | 32), -1 none yet
+static int hold_mask, hold_val;        // predicted bits shown ahead of the quad's report
+static uint32_t hold_until;
+static char mm_quad[16];
+static int8_t zone(float v) { return v < -0.33f ? 0 : v > 0.33f ? 2 : 1; }
+static void modes_load(void) {
+    if (!strcmp(mm_quad, D.name))
+        return;
+    snprintf(mm_quad, sizeof(mm_quad), "%s", D.name);
+    for (int b = 0; b < 3; b++) {
+        char k[8];
+        snprintf(k, sizeof(k), "m%d_ch", b);
+        mm_ch[b] = mm_quad[0] ? (int8_t)ini_getl(mm_quad, k, -1, MODES_INI) : -1;
+        for (int z = 0; z < 3; z++) {
+            snprintf(k, sizeof(k), "m%d_z%d", b, z);
+            mm_st[b][z] = mm_quad[0] ? (int8_t)ini_getl(mm_quad, k, -1, MODES_INI) : -1;
+        }
+    }
+    hold_mask = 0;
+}
+static void modes_save(int b) {
+    if (!mm_quad[0])
+        return;
+    char k[8];
+    snprintf(k, sizeof(k), "m%d_ch", b);
+    ini_putl(mm_quad, k, mm_ch[b], MODES_INI);
+    for (int z = 0; z < 3; z++) {
+        snprintf(k, sizeof(k), "m%d_z%d", b, z);
+        ini_putl(mm_quad, k, mm_st[b][z], MODES_INI);
+    }
+}
+static void modes_from_radio(const float *aux, int n) {
+    const uint32_t now = wall_ms();
+    modes_load();
+    for (int c = 0; c < n && c < 12; c++) {
+        const int8_t z = zone(aux[c]);
+        if (z == az[c])
+            continue;
+        const bool first = az[c] < 0;
+        az_prev[c] = az[c], az[c] = z, az_t[c] = now;
+        if (first || fc_bits < 0)
+            continue;
+        for (int b = 0; b < 3; b++)   // a learned switch moved: show its mode now
+            if (mm_ch[b] == c && mm_st[b][z] >= 0) {
+                const int want = mm_st[b][z] ? MB[b] : 0;
+                hold_mask |= MB[b], hold_val = (hold_val & ~MB[b]) | want, hold_until = now + 2500;
+                D.flags = (D.flags & ~MB[b]) | want;
+            }
+    }
+}
+// every report of the quad's flags goes through here: learn from it, and keep a fresh prediction until it agrees
+static int modes_from_quad(int fl) {
+    const uint32_t now = wall_ms();
+    modes_load();
+    const int bits = fl & (8 | 16 | 32);
+    if (fc_bits >= 0)
+        for (int b = 0; b < 3; b++) {
+            if (!((bits ^ fc_bits) & MB[b]))
+                continue;
+            int best = -1;   // the switch that moved most recently, within the last few seconds
+            for (int c = 0; c < 12; c++)
+                if (az[c] >= 0 && az_prev[c] >= 0 && now - az_t[c] < 4000 && (best < 0 || az_t[c] > az_t[best]))
+                    best = c;
+            if (best >= 0) {
+                if (mm_ch[b] != best)
+                    mm_ch[b] = (int8_t)best, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
+                mm_st[b][az[best]] = (bits & MB[b]) ? 1 : 0;
+                mm_st[b][az_prev[best]] = (fc_bits & MB[b]) ? 1 : 0;
+                modes_save(b);
+            }
+        }
+    fc_bits = bits;
+    if (hold_mask) {
+        if ((bits & hold_mask) == (hold_val & hold_mask) || now > hold_until)
+            hold_mask = 0;   // the quad agrees (or never did): its report rules again
+        else
+            fl = (fl & ~hold_mask) | (hold_val & hold_mask);
+    }
+    return fl;
 }
 bool fr0g_rs_fresh(void) { return rs_ms && wall_ms() - rs_ms < 300; }
 uint32_t fr0g_rs_stamp(void) { return rs_ms; }
@@ -181,7 +283,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             fl |= 16;
         if (strstr(m, "AIR"))
             fl |= 32;
-        D.flags = fl;
+        D.flags = modes_from_quad(fl);
         break;
     }
     case 0x0C:   // RPM frame; sources 0xF0..0xF2 are fr0gOS packets (see Betaflight telemetry/crsf.c)
@@ -204,7 +306,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.stk[1] = q[1];
             D.stk[2] = q[2];
             D.stk[3] = q[3];
-            D.flags = q[4];
+            D.flags = modes_from_quad(q[4]);
             D.disarm_reason = q[5];
             D.roll = (int16_t)be(q + 6, 2);
             D.pitch = -(int)(int16_t)be(q + 8, 2);   // Betaflight nose-down positive; HUD nose-up positive
@@ -237,7 +339,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.stk[1] = (v[0] >> 8) & 0xFF;
             D.stk[2] = v[0] & 0xFF;
             D.stk[3] = (v[1] >> 16) & 0xFF;
-            D.flags = (v[1] >> 8) & 0xFF;
+            D.flags = modes_from_quad((v[1] >> 8) & 0xFF);
             D.disarm_reason = v[1] & 0xFF;
             D.g10 = (v[2] >> 16) & 0xFF;
             rx_tenths = (int)(v[2] & 0xFFFF);
