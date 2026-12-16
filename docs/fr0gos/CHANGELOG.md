@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.8
+- New centre reticle (fr0g_reticle.c), never wider than 12 px (18 at 1080). Drawn per pixel with true alpha, so its soft edge sits on the video cleanly: no dark rim, no jaggies.
+- States: SAFE (green ring, breathing), armed (white dot, pops in with a lock-on ping), angle (level ticks), link weak (sweeping broken ring), high G (ring opens with the G), battery low (amber pulse), LAND NOW (red/white flash), LAND NOW under 3.4 V (full-size red, beating), crash mode (amber X); pings on arm, disarm, mode on/off, tricks and PBs.
+
 ## 6.7m
 - LAND NOW centre dot: big (12 px) only while the cell is below 3.4 V; back above 3.4 V it is the small dot, still flashing red.
 

@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "fr0g_hud_int.h"
+#include "fr0g_reticle.h"   // 6.8: the centre reticle
 
 LV_FONT_DECLARE(fr0g_tbi_16); LV_FONT_DECLARE(fr0g_tbi_20); LV_FONT_DECLARE(fr0g_tbi_24);
 LV_FONT_DECLARE(fr0g_tbi_26); LV_FONT_DECLARE(fr0g_tbi_30); LV_FONT_DECLARE(fr0g_tbi_34);
@@ -1112,14 +1113,9 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
         for (int k = 0; k < 2; k++)
             u->brk[i][k] = mkrect(R, 0, 0, k ? u->brk_th : u->brk_len, k ? u->brk_len : u->brk_th, AX_YEL, 0);
 
-    {   // the centre dot: white, with a hairline dark rim so it reads on sky and on snow
-        const int d = S(4);
-        u->xhair = mkrect(R, u->SW / 2 - d / 2, u->SH / 2 - d / 2, d, d, AX_INK, LV_RADIUS_CIRCLE);
-        lv_obj_set_style_border_width(u->xhair, 1, 0);
-        lv_obj_set_style_border_color(u->xhair, lv_color_hex(0x000000), 0);
-        lv_obj_set_style_border_opa(u->xhair, LV_OPA_50, 0);
-        lv_obj_set_style_bg_opa(u->xhair, LV_OPA_90, 0);
-    }
+    // 6.8: the centre reticle - its own module, drawn with true alpha (fr0g_reticle.c)
+    u->xhair = ret_create(R, u->SW / 2, u->SH / 2, u->s);
+    lv_obj_add_flag(u->xhair, LV_OBJ_FLAG_HIDDEN);
     // ---- session report: a glass panel, the graph from 4.9 inside it
     u->rp_x = rx - S(24), u->rp_y = S(66), u->rp_w = S(FG_W) + S(48);
     u->rp_hh = S(RP_GRAPH_Y) + S(FG_H) + S(40) - u->rp_y;
@@ -3220,28 +3216,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
-            // 6.7h: and the centre dot flashes red (red / white, 2 Hz) so you see it without looking away
-            set_bg(u->xhair, land && (ms / 250) % 2 == 0 ? lv_color_hex(0xFF1A2E) : AX_INK);
-            {   // 6.7k: and grows from a 4 px dot to 12 px while it flashes - the 4 px one was easy to miss
-                // 6.7m: only while the cell is actually down below 3.4 V; when it comes back above 3.4 V it drops to
-                // the small dot, still flashing red. A little hysteresis so it doesn't flutter right at the line.
-                static bool sag = false;
-                const float cvd = fr0g_batt_cv();
-                if (!land || cvd <= 0)
-                    sag = false;
-                else if (cvd < 3.37f)
-                    sag = true;
-                else if (cvd >= 3.40f)
-                    sag = false;
-                static int8_t big[2] = {-1, -1};
-                const int bi = u->s > 1.2f;
-                if (big[bi] != (int8_t)sag) {
-                    big[bi] = (int8_t)sag;
-                    const int d = sag ? (int)lrintf(12 * u->s) : (int)lrintf(4 * u->s);
-                    lv_obj_set_size(u->xhair, d, d);
-                    lv_obj_set_pos(u->xhair, u->SW / 2 - d / 2, u->SH / 2 - d / 2);
-                }
-            }
+            // 6.8: the centre reticle - every state lives in fr0g_reticle.c
+            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed, .crash = crash,
+                                 .angle = (D.flags & (8 | 16)) != 0,
+                                 .link_weak = (fr0g_tlm_frames > 0 && D.lq > 0 && D.lq < 70) || (!D.analog && FG.vlq >= 0 && FG.vlq <= 2),
+                                 .bat = land ? 2 : (armed && (lbat == 1 || bat_lvl == 1)) ? 1 : 0, .cell = fr0g_batt_cv(),
+                                 .g10 = D.g10, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
+            ret_tick(u->xhair, ms, &ri);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
