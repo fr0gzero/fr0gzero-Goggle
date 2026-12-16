@@ -46,6 +46,8 @@ typedef struct {
     bool was_armed;
     int wind;                // 0 still, 1 blown back, 2 letting go
     uint32_t calm_t, out_at;
+    uint32_t idle_next, rest_t;   // 6.7d: when the next little idle moment plays; since when he's been parked
+    int last_fill;
 } pilot_t;
 static pilot_t P[2];
 static lv_color_t PAL[256];
@@ -75,6 +77,30 @@ static void want(pilot_t *u, uint32_t now, int a, int b) {
     if (a != u->a || b != u->b)
         u->a = a, u->b = b, u->t = now;
 }
+// 6.7d: the calm moments use all his idle frames - the base loop (flying face, or resting when parked) with a
+// different little moment dropped in every 4-9 s: a blink, a scan round, a smile, a nod, a wink...
+static uint32_t rnd(uint32_t *s) {
+    *s = *s * 1664525u + 1013904223u;
+    return *s >> 8;
+}
+static void idle(pilot_t *u, uint32_t now, int base, const int *fill, int nf) {
+    static uint32_t seed = 0x5EED;
+    if (u->b != base || (u->a >= 0 && u->a != PC_LAUNCH && u->a != PC_GRIN_OUT && u->a != PC_PARK && u->a != PC_WAKE && !(u->a == fill[0] || u->a == fill[1] || u->a == fill[2] || u->a == fill[3] || u->a == fill[4] || u->a == fill[5]))) {
+        if (u->b != base)
+            want(u, now, -1, base);
+        u->idle_next = now + 3000 + rnd(&seed) % 3000;
+        return;
+    }
+    const uint32_t age = now - u->t;
+    if (now < u->idle_next || (u->a >= 0 && age < clen(u->a)))
+        return;
+    int c = fill[rnd(&seed) % nf];
+    if (c == u->last_fill)
+        c = fill[(rnd(&seed) + 1) % nf];
+    u->last_fill = c;
+    u->a = c, u->b = base, u->t = now;
+    u->idle_next = now + clen(c) + 4000 + rnd(&seed) % 5000;
+}
 
 void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
     pilot_t *u = &P[f];
@@ -98,7 +124,7 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
         u->crash_t = 0;
     // the wind: on the throttle (over 45 %) or pulling over 1.8 G he's blown back; it holds until you've been under
     // 35 % and 1.5 G for a moment, then waits for the hold loop to come round before he lets go
-    const bool push = in->thr >= 45 || in->g10 >= 18, calm = in->thr < 35 && in->g10 < 15;
+    const bool push = in->thr >= 70 || in->g10 >= 20, calm = in->thr < 55 && in->g10 < 16;   // 6.7d: only a real push
     if (!in->armed || in->crash)
         u->wind = 0;
     else if (u->wind != 1 && push)
@@ -108,7 +134,7 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
             u->calm_t = 0, u->out_at = 0;
         else if (!u->calm_t)
             u->calm_t = now | 1;
-        else if (!u->out_at && now - u->calm_t > 400) {
+        else if (!u->out_at && now - u->calm_t > 250) {
             if (u->a == PC_GRIN_IN && u->b == PC_GRIN_HOLD) {
                 const uint32_t in_len = clen(PC_GRIN_IN), hold = clen(PC_GRIN_HOLD), age = now - u->t;
                 u->out_at = now + (age < in_len ? in_len - age + hold : hold - (age - in_len) % hold);
@@ -140,14 +166,25 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
             want(u, now, PC_GRIN_IN, PC_GRIN_HOLD);
         else if (u->wind == 2)
             want(u, now, PC_GRIN_OUT, PC_FLIGHT), u->wind = 0;
-        else
-            want(u, now, u->b == PC_FLIGHT ? u->a : -1, PC_FLIGHT);
+        else {
+            static const int FLY[6] = {PC_SCAN, PC_BLINK, PC_SMILE, PC_WINK, PC_NOD, PC_BLINK};
+            idle(u, now, PC_FLIGHT, FLY, 6);
+        }
+        u->rest_t = 0;
     } else if (now - u->show_t < clen(PC_WAKE))
         want(u, now, PC_WAKE, PC_REST);
     else if (u->disarm_t && now - u->disarm_t < clen(PC_PARK) + 600)
         want(u, now, PC_PARK, PC_REST);
-    else
-        want(u, now, u->b == PC_REST ? u->a : -1, PC_REST);
+    else {
+        if (!u->rest_t)
+            u->rest_t = now | 1;
+        if (now - u->rest_t > 90000)   // parked a while: he nods off (and wakes when you arm)
+            want(u, now, u->b == PC_SLEEP ? u->a : -1, PC_SLEEP);
+        else {
+            static const int PARKED[6] = {PC_BLINK, PC_NOD, PC_SMILE, PC_SCAN, PC_WINK, PC_LOAD};
+            idle(u, now, PC_REST, PARKED, 6);
+        }
+    }
     const uint32_t age = now - u->t;
     int spr = u->a >= 0 && age < clen(u->a) ? sprite_at(u->a, age, false) : sprite_at(u->b, u->a >= 0 ? age - clen(u->a) : age, true);
     if (spr < 0 || spr >= FRAMES)
