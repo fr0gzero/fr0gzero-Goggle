@@ -3220,6 +3220,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
+            // 6.7h: and the centre dot flashes red (red / white, 2 Hz) so you see it without looking away
+            set_bg(u->xhair, land && (ms / 250) % 2 == 0 ? lv_color_hex(0xFF1A2E) : AX_INK);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
