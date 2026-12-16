@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.7j
+- LAND NOW (label, pilot, log) only once the pack has read critical for 1.5 s straight, low for 1 s; stays until 3 s better. A punch-out sag no longer trips it.
+- Picking another quad on the radio clears the last quad's timer, cell, temperature, modes and learned switch state; 3 s with no mode pops while it settles.
+
 ## fr0gOS 6.x
 
 - **2026-12-16** 6.7: one look on every quad - the black Apex - with the FR0GZERO pilot (FlatStrap frames) where the G trace was: blown back on the throttle (over 45 %) or over 1.8 G, launch, crash, warnings, PB; the Cabinet retired

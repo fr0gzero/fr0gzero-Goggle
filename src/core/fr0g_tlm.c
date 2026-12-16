@@ -245,6 +245,16 @@ static int modes_from_quad(int fl) {
     }
     return fl;
 }
+// 6.7j: the radio switched to another quad's model. Everything the HUD knows about the last quad goes, so the new
+// one doesn't start under its timer, cell, temperature and modes (4-1 booted showing 4-2's 2:20 and 0.00 V)
+volatile uint32_t fr0g_quad_epoch;
+void fr0g_quad_reset(void) {
+    D = (fr0g_data_t){.stk = {100, 0, 100, 100}, .alt_dm = -999999};
+    fc_bits = -1, hold_mask = 0, nflip = 0, mm_quad[0] = '\0';
+    for (int c = 0; c < 12; c++)
+        az[c] = -1;
+    fr0g_quad_epoch++;
+}
 bool fr0g_rs_fresh(void) { return rs_ms && wall_ms() - rs_ms < 300; }
 uint32_t fr0g_rs_stamp(void) { return rs_ms; }
 // k: 0 yaw, 1 throttle, 2 roll, 3 pitch

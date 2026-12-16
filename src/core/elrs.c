@@ -166,6 +166,8 @@ void fr0g_model_select(uint8_t id) {
     fr0g_radio_model = id;
     if (id == last)
         return;
+    if (last >= 0)
+        fr0g_quad_reset();   // 6.7j: another quad - drop the last one's data
     last = id;
     const int want = fr0g_model_video(id);
     LOGI("fr0gOS: radio model %d -> %s", id, want == 1 ? "HDZero" : want == 2 ? "analog" : "no change");

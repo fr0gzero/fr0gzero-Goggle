@@ -752,7 +752,7 @@ static void log_events(uint32_t ms) {
     // a new warning while flying (not turtle / arming stuff) goes in the log too
     if (armed && D.wtxt[0] && strcmp(D.wtxt, p_wrn) != 0 && ms >= wrn_cool && !strstr(D.wtxt, "CRASH") && !strstr(D.wtxt, "FLIP") && !wrn_ignored(D.wtxt)) {
         const int ct = core_temp(D.wtxt);
-        if (ct < 0 && !strstr(D.wtxt, "BAT")) {   // 3.5: temperature lives in the side bar, battery in the alert
+        if (ct < 0 && !strstr(D.wtxt, "BAT") && (!strstr(D.wtxt, "LAND") || fr0g_low_batt() == 2)) {   // 3.5 + 6.7j (LAND NOW only once it holds): temperature lives in the side bar, battery in the alert
             char title[24], hint[40];
             wrn_map(D.wtxt, title, sizeof(title), hint, sizeof(hint));
             if (ct >= 0) {
@@ -765,7 +765,8 @@ static void log_events(uint32_t ms) {
             wrn_cool = ms + 4000;
         }
     }
-    snprintf(p_wrn, sizeof(p_wrn), "%s", D.wtxt);
+    if (!(armed && strstr(D.wtxt, "LAND") && fr0g_low_batt() != 2))   // 6.7j: an unconfirmed LAND NOW can still log once it holds
+        snprintf(p_wrn, sizeof(p_wrn), "%s", D.wtxt);
     (void)MODES;   // 2.16: AIR MODE / MODE entries dropped from the log (Tom: noise)
     if (batt > p_batt) {
         snprintf(v, sizeof(v), "%d.%02dV", D.cv / 100, D.cv % 100);

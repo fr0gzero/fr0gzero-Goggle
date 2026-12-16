@@ -319,7 +319,10 @@ void fr0g3_tick(uint32_t ms, bool live) {
         static int sw_prev = -1;
         static uint32_t sw_seen = 0;
         const int cur = D.flags & (8 | 16 | 32);
-        if (ms - sw_seen > 2000)
+        static uint32_t sw_epoch, sw_quiet;
+        if (sw_epoch != fr0g_quad_epoch)   // 6.7j: another quad picked on the radio - 3 s of settling, no pops
+            sw_epoch = fr0g_quad_epoch, sw_quiet = ms + 3000, sw_prev = -1;
+        if (ms - sw_seen > 2000 || (int32_t)(ms - sw_quiet) < 0)
             sw_prev = -1;   // data gap / new quad: don't pop the first reading
         sw_seen = ms;
         if (sw_prev >= 0 && cur != sw_prev) {
