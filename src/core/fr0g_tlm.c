@@ -403,5 +403,18 @@ void fr0g_packs(fr0g_pack_t *radio, fr0g_pack_t *gog) {
     if (FG.gmv > 0 && FG.gcells > 0) {
         pack_fill(gog, FG.gmv / 1000.0f, FG.gcells, FG.gbat_low);
         gog->have = true;
+        // 6.6e: on a mains supply the goggle reads a dead-steady voltage that its cell count makes look flat (or too
+        // high for a pack). A real pack that low sags within a minute or two under the goggle's load, so: steady for
+        // 90 s and outside the healthy 3.5-4.25 V/cell band = plugged in, not a low battery
+        static uint32_t w0;
+        static int vmin, vmax;
+        const uint32_t now = wall_ms();
+        const int mv = FG.gmv;
+        if (!w0 || mv < vmin - 40 || mv > vmax + 40 || (vmax - vmin) > 80)
+            w0 = now, vmin = vmax = mv;
+        vmin = mv < vmin ? mv : vmin, vmax = mv > vmax ? mv : vmax;
+        const float c = gog->v / gog->cells;
+        if (now - w0 > 90000 && (c < 3.50f || c > 4.25f))
+            gog->plugged = true, gog->low = false, gog->pct = 1;
     }
 }

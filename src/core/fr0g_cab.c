@@ -697,7 +697,7 @@ static void r_pack(cab_t *u, surf_t *s, item_t *it, int k) {
     blit(s, CAB_ICO[k ? CI_GOGGLES : CI_RADIO][low ? (now / 125) % 8 : 0], 24, 0, 0, 24, 24, it->x0 + S(2), y, S(34), S(34), CPAL);
     text(s, &FUI, low ? "LOW" : k ? "GOG" : "RAD", it->x0 + S(42), y + S(10), FK(u, 2), low ? C_R : C_M, 0);
     const int lit = p->have && !low ? (int)(p->pct * 5 + 0.5f) : 0;
-    const uint32_t c = p->pct <= 0.25f ? C_A : C_G;
+    const uint32_t c = p->plugged ? C_T : p->pct <= 0.25f ? C_A : C_G;
     for (int i = 0; i < 5; i++) {
         const int x = it->x0 + S(82) + i * S(13);
         rect(s, x, y + S(10), S(10), S(12), i < lit ? c : C_D);
@@ -705,7 +705,9 @@ static void r_pack(cab_t *u, surf_t *s, item_t *it, int k) {
             rect(s, x, y + S(10), S(10), S(2) < 1 ? 1 : S(2), mixc(c, C_W, 140));
     }
     char b[12];
-    if (p->have)
+    if (p->plugged)
+        snprintf(b, sizeof(b), "PLUG");
+    else if (p->have)
         snprintf(b, sizeof(b), "%.1f", p->v);
     else
         snprintf(b, sizeof(b), "-");
@@ -940,7 +942,7 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
     KEY(I_MAH, in->mah, roll_busy(&u->r_mah) ? (int)(ms / 16) : 0, 0, 0, 0, 0, 0, 0);
     for (int k = 0; k < 2; k++) {
         const fr0g_pack_t *p = k ? &in->gog : &in->radio;
-        KEY(k ? I_PK1 : I_PK0, p->have, p->low, p->have ? (int)lrintf(p->v * 10) : 0, (int)(p->pct * 5 + 0.5f), p->low ? anim8 % 8 : 0, p->pct <= 0.25f, 0, 0);
+        KEY(k ? I_PK1 : I_PK0, p->have + 2 * p->plugged, p->low, p->have ? (int)lrintf(p->v * 10) : 0, (int)(p->pct * 5 + 0.5f), p->low ? anim8 % 8 : 0, p->pct <= 0.25f, 0, 0);
     }
     KEY(I_LICO, in->link_lost || in->lq < 50 ? anim8 % 8 : 7, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_LQ, in->lq, in->link_lost, 0, 0, 0, 0, 0, 0);

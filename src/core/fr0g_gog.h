@@ -23,6 +23,7 @@ typedef struct {
 // 6.4: one battery for the power cluster. have = a reading is fresh; pct 0..1 on a 3.30-4.20 V/cell scale
 typedef struct {
     bool have, low;
+    bool plugged;   // 6.6e: running off a power supply, not a pack (steady voltage that would read as low or odd)
     float v;
     int cells;
     float pct;

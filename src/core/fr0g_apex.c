@@ -2848,14 +2848,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 set_tc(u->pw_lab[k], low ? lv_color_mix(AX_RED, lc, (uint8_t)(255 * (0.55f + 0.45f * pb))) : lc);
                 pw_recol(u->pw_ic[k], low ? AX_RED : lc);
                 char vb[12];
-                if (p->have)
+                if (p->plugged)
+                    snprintf(vb, sizeof(vb), "PLUG");
+                else if (p->have)
                     snprintf(vb, sizeof(vb), "%.1f", p->v);
                 else
                     snprintf(vb, sizeof(vb), "--");
                 set_txt(u->pw_v[k], vb);
                 set_tc(u->pw_v[k], low ? AX_RED : p->have ? AX_INK : AX_LINE);
                 const int lit = p->have ? (int)(p->pct * 5 + 0.5f) : 0;
-                const lv_color_t pc = p->pct <= 0.25f ? AX_ORG : AX_GRN;
+                const lv_color_t pc = p->plugged ? AX_CYA : p->pct <= 0.25f ? AX_ORG : AX_GRN;
                 for (int i = 0; i < 5; i++) {
                     set_hidden(u->pw_pip[k][i], low);
                     set_bg(u->pw_pip[k][i], i < lit ? pc : AX_TRK);
