@@ -1850,7 +1850,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 }
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
-#include "zero_arcade.h"      // 6.1: 5-1's Arcade bars
+#include "fr0g_cab.h"         // 6.6: 5-1's Arcade bars, rebuilt from Tom's Arcade kit (the cabinet)
 #include "fr0g_spray.h"       // 6.6: 4-1's spray-paint bars
 static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the spray bar's drip tick
 
@@ -2206,7 +2206,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
     liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
-    zero_create(fhd, R), zero_show(fhd, false);   // 6.1: the same for 5-1's Arcade bars
+    cab_create(fhd, R), cab_show(fhd, false);   // 6.1/6.6: the same for 5-1's Arcade bars
     spray_create(fhd, R), spray_show(fhd, false);   // 6.6: and 4-1's spray bars
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
@@ -3213,25 +3213,20 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
             set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
         }
-        {   // 6.1: 5-1's Arcade bars (the kit draws its own panels; Apex keeps the overlays, boot and report)
-            zero_show(f, arc_on);
+        {   // 6.1/6.6: 5-1's Arcade bars (the cabinet draws its own panels; Apex keeps the overlays, boot and report)
+            cab_show(f, arc_on);
             if (arc_on) {
-                static char spec2[32];
-                const char *vt = "";   // "WHOOP LITE  R1": the VTX and the channel it's on
-                for (int i = 0; i < sn; i++)
-                    if (!strcmp(sl[i], "VTX"))
-                        vt = sv[i];
-                snprintf(spec2, sizeof(spec2), "%s%s%s", vt, *vt ? "  " : "", FG.ch);
-                fr0g_pack_t pr, pg;   // 6.4: a low radio or goggle pack beats the pack panel's frame too
-                fr0g_packs(&pr, &pg);
-                const float pkb = (pr.have && pr.low) || (pg.have && pg.low) ? pw_beat(ms) : 0;
-                const zero_in_t zi = {.core = core_c, .battery = bat_lvl > lbat ? bat_lvl : lbat, .beat = (int)lrintf(15 * fmaxf(hb_a * hb_k, pkb)),
-                                      .radio = pr, .gog = pg,
-                                      .da10 = (int)lrintf(da_s), .vtx8 = an ? 0 : FG.vtx_temp, .recovered = rec_ms,
-                                      .hg = h_g, .hc = h_cell, .hl = h_lq, .hn = HN, .seq = h8n, .seq2 = h2n,
-                                      .model = model, .spec1 = spec1, .spec2 = spec2,
-                                      .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
-                zero_tick(f, ms, &zi);
+                cab_in_t ci = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .thr_pk = (int)lrintf(spr_thr_pk * 100), .punch = thr_punch > 0.5f,
+                               .g10 = D.g10, .gpk10 = F3.peak_g10, .cv = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f, .mah = D.mah,
+                               .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = D.tenths,
+                               .rec = FG.rec, .armed = armed, .crash = crash, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .air = air,
+                               .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C, .recovered = rec_ms,
+                               .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f),
+                               .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
+                for (int k = 0; k < 4; k++)
+                    ci.rpm[k] = D.mot[k];
+                fr0g_packs(&ci.radio, &ci.gog);
+                cab_tick(f, ms, &ci);
             }
         }
         {   // 6.6: 4-1's spray bars

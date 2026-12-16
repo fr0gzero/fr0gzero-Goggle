@@ -4,7 +4,7 @@
 
 fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
 
-**Current version: 6.5**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
+**Current version: 6.6**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
 
 ![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
 
@@ -21,8 +21,9 @@ To go back to stock, delete those two files. The goggle then boots its flashed f
 | Quad | Look | What's in the bars |
 |---|---|---|
 | **4-2** Mobula 6 HDZero | **Apex** (6.5; the Telemetry livery is out of rotation) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
-| **5-1** Mobula 8 HDZero | **Arcade Max** (pixel arcade panels with an animated frog pilot) | Frog avatar (SAFE / CRASH), THROTTLE, G with trace, both sticks with trails, motor RPM, specs, REC timer, pack cells with volts, amps, mAh and trend, LQ / dBm / video with LQ history, FC and VTX temps, combat log, mode and AIR chips, FR0GZERO FPV |
-| **4-1, 6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
+| **5-1** Mobula 8 HDZero | **Cabinet** (6.6, Tom's FrogZero Arcade kit) | The red-goggle pilot over animated scenery (sunset flying, night parked, storm on warnings), status banners and effects (READY, GO!, ARMED, NEW BEST, LOW BATT, LINK LOST, HOT, CRASH then GAME OVER, RECOVERY, DISARMED), THROTTLE segments with peak, G with peak, both sticks (pixel pucks, comet trails, gate flashes), MOTOR RPM rows, REC/TIME with rolling digits, CELL with the four little cells, mAh, radio and goggle packs, LINK LQ meter, FC temp, mode |
+| **4-1** Mobula 6 analog | **Spray** (6.6, Tom's spray kit) | Everything sprayed on along its own strokes with a nozzle mist: name and model, THROTTLE and G with sprayed bars, both sticks (paint dots, mist trails, gate splatters), motor kRPM, log, timer, mode, CELL with the four little cells, radio and goggle pips, LQ, dBm, FC temp, specs; only changed characters are re-sprayed, big readouts drip; pops are sprayed over the picture |
+| **6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
 
 ### On every quad
 
@@ -66,7 +67,9 @@ The approved mock-ups and the earlier A/B/C option sheets are in [`docs/fr0gos/m
 |---|---|
 | `src/core/fr0g_apex.c` | The HUD: Apex, the per-quad switch, histories, boot and session report, overlays |
 | `src/core/fr0g_livery.inc` | 4-2 Telemetry livery (rasteriser, sprites, layout, tick) |
-| `src/core/zero_arcade.c/.h`, `zero_*.inc` | 5-1 Arcade Max panels, bitmap font, frog portraits and clips |
+| `src/core/fr0g_cab.c/.h`, `cab_assets.inc`, `zero_sprites.inc` | 5-1 Cabinet (Arcade kit): panels, pixel fonts, scenery, banners, meters, icons, the pilot's frames and clips |
+| `src/core/fr0g_spray.c/.h`, `spray_assets.inc` | 4-1 Spray: stroke-revealed glyphs, mist, drips, splatters, wall |
+| `misc/fr0g/cab/make_cab.py`, `misc/fr0g/spray/make_spray.py` | Kit converters (zip contents -> `.inc`) |
 | `src/core/fr0g3.c` | Trick detector, records, mode pops, combat log |
 | `src/core/fr0g_otxt.c` | Glyph-decode text, quad specs and models |
 | `src/core/fr0g_dos.c` | Boot console (POST) |
