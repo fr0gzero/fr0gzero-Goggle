@@ -3218,7 +3218,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         {   // 6.7: LAND NOW - small, in place of the QUAD label, beating with the cell's heartbeat while critical
             const bool land = armed && (lbat == 2 || bat_lvl == 2);
             set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
-            set_tc(u->quad_l, land ? lv_color_mix(AX_RED, lv_color_mix(AX_RED, AX_BG, 110), (lv_opa_t)(255 * fminf(1, 0.35f + hb_a * hb_k))) : AX_DIM);
+            // 6.7c: never dims - vivid red, flaring toward hot white on each beat
+            set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
