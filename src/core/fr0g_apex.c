@@ -2385,7 +2385,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
-    const bool arc_on = strstr(D.name, "5-1") != NULL;   // 6.1: 5-1 runs the Arcade bars
+    const bool arc_on = strstr(D.name, "5-1") || strstr(D.name, "4-1");   // 6.1: 5-1 runs the Arcade bars; 6.6h: 4-1 too
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
