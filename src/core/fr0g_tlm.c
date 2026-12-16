@@ -82,9 +82,9 @@ static void radio_sticks(const uint8_t *p, int pl) {
 // moved just before it is that mode's switch, and the position it moved to means that state. From then on, flipping
 // it shows the new mode at once; the quad's report confirms it (and wins if it ever disagrees for long).
 // What it learns is kept per quad on the SD card (fr0g_modes.ini), so it's instant from the first flip next time.
-#define MODES_INI "/mnt/extsd/fr0g_modes.ini"
+#define MODES_INI "/mnt/extsd/fr0g_modes2.ini"   // 6.7f: new file - what 6.6 may have mislearned is dropped
 static const int MB[3] = {32, 8, 16};   // air mode, angle, horizon (D.flags bits)
-static int8_t mm_ch[3] = {-1, -1, -1}, mm_st[3][3];   // each mode's switch, and its state in each switch zone (-1 unknown)
+static int8_t mm_ch[3] = {-1, -1, -1}, mm_st[3][3], mm_n[3];   // mm_n: times confirmed (it predicts from 2)   // each mode's switch, and its state in each switch zone (-1 unknown)
 static int8_t az[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, az_prev[12];
 static uint32_t az_t[12];
 static int fc_bits = -1;               // the quad's own last report (bits 8 | 16 | 32), -1 none yet
@@ -100,7 +100,7 @@ static void modes_load(void) {
         return;
     snprintf(mm_quad, sizeof(mm_quad), "%s", D.name);
     for (int b = 0; b < 3; b++)
-        mm_ch[b] = -1, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
+        mm_ch[b] = -1, mm_n[b] = 0, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
     hold_mask = 0, mm_need_load = mm_quad[0] != 0;
 }
 static void modes_save(int b) {
@@ -124,7 +124,9 @@ void fr0g_modes_io(uint32_t ms, bool armed) {
             }
             snprintf(k, sizeof(k), "m%d_ch", b);
             const int ch = (int)ini_getl(q, k, -1, MODES_INI);
-            memcpy(mm_st[b], st, 3), mm_ch[b] = (int8_t)ch;
+            snprintf(k, sizeof(k), "m%d_n", b);
+            const int n = (int)ini_getl(q, k, 0, MODES_INI);
+            memcpy(mm_st[b], st, 3), mm_ch[b] = (int8_t)ch, mm_n[b] = (int8_t)n;
         }
     }
     if (mm_dirty && !armed && ms - last > 5000 && mm_quad[0]) {
@@ -133,6 +135,8 @@ void fr0g_modes_io(uint32_t ms, bool armed) {
         for (int b = 0; b < 3; b++) {
             snprintf(k, sizeof(k), "m%d_ch", b);
             ini_putl(mm_quad, k, mm_ch[b], MODES_INI);
+            snprintf(k, sizeof(k), "m%d_n", b);
+            ini_putl(mm_quad, k, mm_n[b], MODES_INI);
             for (int z = 0; z < 3; z++) {
                 snprintf(k, sizeof(k), "m%d_z%d", b, z);
                 ini_putl(mm_quad, k, mm_st[b][z], MODES_INI);
@@ -152,7 +156,7 @@ static void modes_from_radio(const float *aux, int n) {
         if (first || fc_bits < 0)
             continue;
         for (int b = 0; b < 3; b++)   // a learned switch moved: show its mode now
-            if (mm_ch[b] == c && mm_st[b][z] >= 0) {
+            if (mm_ch[b] == c && mm_n[b] >= 2 && mm_st[b][z] >= 0) {
                 const int want = mm_st[b][z] ? MB[b] : 0;
                 hold_mask |= MB[b], hold_val = (hold_val & ~MB[b]) | want, hold_until = now + 2500;
                 D.flags = (D.flags & ~MB[b]) | want;
@@ -168,24 +172,34 @@ static int modes_from_quad(int fl) {
         for (int b = 0; b < 3; b++) {
             if (!((bits ^ fc_bits) & MB[b]))
                 continue;
-            int best = -1;   // the switch that moved most recently, within the last few seconds
+            // 6.7f: learn only when exactly one switch moved in the last few seconds (two flips close together
+            // could pin the wrong switch on a mode), and only predict once the same switch has been seen twice
+            int best = -1, n = 0;
             for (int c = 0; c < 12; c++)
-                if (az[c] >= 0 && az_prev[c] >= 0 && now - az_t[c] < 4000 && (best < 0 || az_t[c] > az_t[best]))
-                    best = c;
-            if (best >= 0) {
+                if (az[c] >= 0 && az_prev[c] >= 0 && now - az_t[c] < 4000)
+                    best = c, n++;
+            if (n == 1) {
                 const int8_t s1 = (bits & MB[b]) ? 1 : 0, s0 = (fc_bits & MB[b]) ? 1 : 0;
-                if (mm_ch[b] != best || mm_st[b][az[best]] != s1 || mm_st[b][az_prev[best]] != s0) {
-                    if (mm_ch[b] != best)
-                        mm_ch[b] = (int8_t)best, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
-                    mm_st[b][az[best]] = s1, mm_st[b][az_prev[best]] = s0;
-                    modes_save(b);
-                }
+                if (mm_ch[b] != best)
+                    mm_ch[b] = (int8_t)best, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1, mm_n[b] = 0;
+                if (mm_st[b][az[best]] == s1 || mm_st[b][az[best]] < 0)
+                    mm_n[b] = mm_n[b] < 9 ? mm_n[b] + 1 : 9;
+                else
+                    mm_n[b] = 1;
+                mm_st[b][az[best]] = s1, mm_st[b][az_prev[best]] = s0;
+                modes_save(b);
             }
         }
     fc_bits = bits;
     if (hold_mask) {
-        if ((bits & hold_mask) == (hold_val & hold_mask) || now > hold_until)
-            hold_mask = 0;   // the quad agrees (or never did): its report rules again
+        if ((bits & hold_mask) == (hold_val & hold_mask))
+            hold_mask = 0;   // the quad agrees: its report rules again
+        else if (now > hold_until) {   // it never agreed: that switch was wrong, forget it and learn again
+            for (int b = 0; b < 3; b++)
+                if (hold_mask & MB[b] && ((bits ^ hold_val) & MB[b]))
+                    mm_ch[b] = -1, mm_n[b] = 0, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1, modes_save(b);
+            hold_mask = 0;
+        }
         else
             fl = (fl & ~hold_mask) | (hold_val & hold_mask);
     }
