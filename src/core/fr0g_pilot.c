@@ -1,0 +1,169 @@
+/*
+ * fr0gOS 6.7: the FR0GZERO pilot in the Apex bars, on every quad (Tom's FlatStrap frog: 165 frames, 144 x 150).
+ *
+ * He reacts to the real flight: wakes up at boot and rests while parked, launches on arm, and while you're on the
+ * throttle or pulling G he's blown back (the wind-swept GRIN frames looping), settling back to his flying face
+ * when you ease off - once the hold has played round, so he never snaps out of it. Crash, link, heat and battery
+ * take the portrait over; a PB gets the podium, a trick a win.
+ */
+#include "fr0g_pilot.h"
+
+#include <math.h>
+#include <string.h>
+
+typedef struct {
+    uint16_t end;
+    uint8_t id;
+} pilot_key_t;
+typedef struct {
+    const pilot_key_t *k;
+    uint8_t n;
+} pilot_clip_t;
+#include "pilot_clips.inc"
+#include "zero_sprites.inc"   // portraits[165][144 * 150] and portrait_rgb (index 0 = clear)
+
+#define FRAMES (int)(sizeof(portraits) / sizeof(portraits[0]))
+
+static uint32_t clen(int c) { return PILOT_CLIP[c].k[PILOT_CLIP[c].n - 1].end; }
+static int sprite_at(int c, uint32_t age, bool loop) {
+    const pilot_clip_t *p = &PILOT_CLIP[c];
+    if (loop)
+        age %= clen(c);
+    for (int i = 0; i < p->n; i++)
+        if (age < p->k[i].end)
+            return p->k[i].id;
+    return p->k[p->n - 1].id;
+}
+
+typedef struct {
+    lv_obj_t *cv;
+    lv_color_t *buf, bg;
+    int w, h, drawn;
+    // the show
+    int a, b;                // clip a once, then b on repeat
+    uint32_t t, arm_t, disarm_t, show_t, crash_t, pop_t;
+    int pop_seen, pop_kind;
+    bool was_armed;
+    int wind;                // 0 still, 1 blown back, 2 letting go
+    uint32_t calm_t, out_at;
+} pilot_t;
+static pilot_t P[2];
+static lv_color_t PAL[256];
+static bool pal_ok;
+
+lv_obj_t *pilot_create(int f, lv_obj_t *parent, int x, int y, int w, int h, lv_color_t bg) {
+    pilot_t *u = &P[f];
+    memset(u, 0, sizeof(*u));
+    if (!pal_ok) {
+        for (int i = 0; i < 256; i++)
+            PAL[i] = lv_color_make((portrait_rgb[i] >> 16) & 255, (portrait_rgb[i] >> 8) & 255, portrait_rgb[i] & 255);
+        pal_ok = true;
+    }
+    u->w = w, u->h = h, u->bg = bg, u->drawn = -1, u->a = -1, u->b = PC_REST;
+    u->buf = lv_mem_alloc(sizeof(lv_color_t) * w * h);
+    if (!u->buf)
+        return NULL;
+    for (int i = 0; i < w * h; i++)
+        u->buf[i] = bg;
+    u->cv = lv_canvas_create(parent);
+    lv_canvas_set_buffer(u->cv, u->buf, w, h, LV_IMG_CF_TRUE_COLOR);
+    lv_obj_set_pos(u->cv, x, y);
+    return u->cv;
+}
+
+static void want(pilot_t *u, uint32_t now, int a, int b) {
+    if (a != u->a || b != u->b)
+        u->a = a, u->b = b, u->t = now;
+}
+
+void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
+    pilot_t *u = &P[f];
+    if (!u->cv)
+        return;
+    if (!u->show_t)
+        u->show_t = now | 1;
+    if (in->armed && !u->was_armed)
+        u->arm_t = now | 1;
+    if (!in->armed && u->was_armed)
+        u->disarm_t = now | 1;
+    u->was_armed = in->armed;
+    if (in->pop_seq != u->pop_seen) {
+        if (u->pop_seen && (in->pop_kind == F3_POP_PB || in->pop_kind == F3_POP_TRICK))
+            u->pop_t = now | 1, u->pop_kind = in->pop_kind;
+        u->pop_seen = in->pop_seq;
+    }
+    if (in->crash && !u->crash_t)
+        u->crash_t = now | 1;
+    if (!in->crash)
+        u->crash_t = 0;
+    // the wind: on the throttle (over 45 %) or pulling over 1.8 G he's blown back; it holds until you've been under
+    // 35 % and 1.5 G for a moment, then waits for the hold loop to come round before he lets go
+    const bool push = in->thr >= 45 || in->g10 >= 18, calm = in->thr < 35 && in->g10 < 15;
+    if (!in->armed || in->crash)
+        u->wind = 0;
+    else if (u->wind != 1 && push)
+        u->wind = 1, u->calm_t = 0, u->out_at = 0;
+    else if (u->wind == 1) {
+        if (!calm)
+            u->calm_t = 0, u->out_at = 0;
+        else if (!u->calm_t)
+            u->calm_t = now | 1;
+        else if (!u->out_at && now - u->calm_t > 400) {
+            if (u->a == PC_GRIN_IN && u->b == PC_GRIN_HOLD) {
+                const uint32_t in_len = clen(PC_GRIN_IN), hold = clen(PC_GRIN_HOLD), age = now - u->t;
+                u->out_at = now + (age < in_len ? in_len - age + hold : hold - (age - in_len) % hold);
+            } else
+                u->wind = 0;   // something else had the portrait: just drop it
+        }
+        if (u->out_at && now >= u->out_at)
+            u->wind = 2;
+    }
+    // what he does, most important first
+    if (in->crash)
+        want(u, now, PC_IMPACT, PC_CRASH_LOOP);
+    else if (in->link_lost)
+        want(u, now, -1, PC_LINK_LOST);
+    else if (in->hot)
+        want(u, now, -1, PC_OVERHEAT);
+    else if (in->bat_lvl >= 2)
+        want(u, now, -1, PC_WARNING);
+    else if (in->bat_lvl == 1 && !in->armed)
+        want(u, now, -1, PC_CAUTION);
+    else if (in->recovered && now - in->recovered < clen(PC_RECOVER))
+        want(u, now, -1, PC_RECOVER);
+    else if (in->armed) {
+        if (u->arm_t && now - u->arm_t < clen(PC_LAUNCH))
+            want(u, now, PC_LAUNCH, PC_FLIGHT);
+        else if (u->pop_t && now - u->pop_t < (u->pop_kind == F3_POP_PB ? clen(PC_PODIUM) : clen(PC_WIN)))
+            want(u, now, -1, u->pop_kind == F3_POP_PB ? PC_PODIUM : PC_WIN);
+        else if (u->wind == 1)
+            want(u, now, PC_GRIN_IN, PC_GRIN_HOLD);
+        else if (u->wind == 2)
+            want(u, now, PC_GRIN_OUT, PC_FLIGHT), u->wind = 0;
+        else
+            want(u, now, u->b == PC_FLIGHT ? u->a : -1, PC_FLIGHT);
+    } else if (now - u->show_t < clen(PC_WAKE))
+        want(u, now, PC_WAKE, PC_REST);
+    else if (u->disarm_t && now - u->disarm_t < clen(PC_PARK) + 600)
+        want(u, now, PC_PARK, PC_REST);
+    else
+        want(u, now, u->b == PC_REST ? u->a : -1, PC_REST);
+    const uint32_t age = now - u->t;
+    int spr = u->a >= 0 && age < clen(u->a) ? sprite_at(u->a, age, false) : sprite_at(u->b, u->a >= 0 ? age - clen(u->a) : age, true);
+    if (spr < 0 || spr >= FRAMES)
+        spr = 0;
+    if (spr == u->drawn)
+        return;
+    u->drawn = spr;
+    // nearest-neighbour into the canvas, his feet on the bottom edge
+    const uint8_t *src = portraits[spr];
+    for (int y = 0; y < u->h; y++) {
+        const uint8_t *row = src + (y * 150 / u->h) * 144;
+        lv_color_t *d = &u->buf[y * u->w];
+        for (int x = 0; x < u->w; x++) {
+            const uint8_t v = row[x * 144 / u->w];
+            d[x] = v ? PAL[v] : u->bg;
+        }
+    }
+    lv_obj_invalidate(u->cv);
+}

@@ -1850,7 +1850,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 }
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
-#include "fr0g_cab.h"         // 6.6: 5-1's Arcade bars, rebuilt from Tom's Arcade kit (the cabinet)
+#include "fr0g_pilot.h"       // 6.7: the FR0GZERO pilot, on every quad
 static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the cabinet's throttle segments
 
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
@@ -1944,10 +1944,12 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->rotv[k] = right ? txt(Lc, t12, AX_DIM, S(112), y, "") : rlab(Lc, t12, AX_DIM, S(24), y, S(26));
     }
     u->rot_sig = -1;
-    txt(Lc, lb, AX_DIM, 0, S(588), "G TRACE");
+    // 6.7: the G trace makes way for the FR0GZERO pilot (the G and its peak stay readable top right)
     u->gval = rlab(Lc, i16, AX_INK, iw, S(582), S(40));
-    u->gpk = txt(Lc, lb, AX_PUR, S(60), S(588), "");
+    u->gpk = rlab(Lc, lb, AX_PUR, iw, S(606), S(60));
     u->chg = canvas(Lc, &u->hg, b_hg[fhd], 0, S(606), iw, S(62));
+    lv_obj_add_flag(u->chg, LV_OBJ_FLAG_HIDDEN);
+    pilot_create(fhd, Lc, 0, S(584), S(86) * 144 / 150, S(86), AX_BG);
     u->gch = txt(Lc, t11, AX_DIM, 0, S(678), "");
     u->grec = rlab(Lc, t11, AX_RED, iw, S(678), S(40));
     u->gdot = fill(Lc, iw - tw(t11, "REC") - S(9), S(678) + (t11->line_height - t11->base_line) - S(7), S(6), S(6), AX_RED);
@@ -2205,7 +2207,6 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
     liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
-    cab_create(fhd, R), cab_show(fhd, false);   // 6.1/6.6: the same for 5-1's Arcade bars
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2385,7 +2386,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
-    const bool arc_on = strstr(D.name, "5-1") || strstr(D.name, "4-1");   // 6.1: 5-1 runs the Arcade bars; 6.6h: 4-1 too
+    const bool arc_on = false;   // 6.7: one look on every quad - the black Apex, with the pilot
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
@@ -3213,21 +3214,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_bg(u->gapf, liv_on ? LV_WHT : AX_BG);
             set_hidden(u->gapl, liv_on), set_hidden(u->edgel, liv_on);
         }
-        {   // 6.1/6.6: 5-1's Arcade bars (the cabinet draws its own panels; Apex keeps the overlays, boot and report)
-            cab_show(f, arc_on);
-            if (arc_on) {
-                cab_in_t ci = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .thr_pk = (int)lrintf(spr_thr_pk * 100), .punch = thr_punch > 0.5f,
-                               .g10 = D.g10, .gpk10 = F3.peak_g10, .cv = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f, .mah = D.mah,
-                               .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = D.tenths,
-                               .rec = FG.rec, .armed = armed, .crash = crash, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .air = air,
-                               .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C, .recovered = rec_ms,
-                               .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f),
-                               .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
-                for (int k = 0; k < 4; k++)
-                    ci.rpm[k] = D.mot[k];
-                fr0g_packs(&ci.radio, &ci.gog);
-                cab_tick(f, ms, &ci);
-            }
+        {   // 6.7: the pilot
+            const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
+                                   .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C,
+                                   .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .recovered = rec_ms, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
+            pilot_tick(f, ms, &pi);
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }
