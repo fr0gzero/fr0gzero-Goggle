@@ -16,11 +16,11 @@ from scipy import ndimage
 
 path = sys.argv[1]
 s = open(path).read()
-m = re.search(r'portrait_rgb\[\]=\{(.*?)\};', s, re.S)
-pal = [int(x, 16) for x in m.group(1).split(',') if x.strip()]
-body = re.search(r'(static const uint8_t portraits\[112\]\[21600\]=\{)(.*?)(\};)', s, re.S)
+m = re.search(r'portrait_rgb\[\d*\]=\{(.*?)\};', s, re.S)
+pal = [int(x, 0) for x in m.group(1).split(',') if x.strip()]
+body = re.search(r'(static const uint8_t portraits\[\d+\]\[21600\]=\{)(.*?)(\};)', s, re.S)
 frames = re.findall(r'\{([^{}]*)\}', body.group(2))
-assert len(frames) == 112
+assert len(frames) >= 112
 # the darkest opaque colour in the palette, nearest (16, 14, 20)
 
 

@@ -233,6 +233,8 @@ typedef struct {
     // the show
     int scn, ban, fx, clip_a, clip_b;   // scenery, banner, effect (-1 none); pilot clip (a once, then b looping)
     uint32_t ban_t, fx_t, clip_t, show_t, arm_t, disarm_t, pop_t, punch_t, rec_t, crash_t;
+    int hg;                  // 6.6i: high G - 0 off, 1 blown back (in, then holding), 2 letting go at the end of a hold
+    uint32_t hg_low, hg_out; // when G dropped back, when the hold cycle ends
     int pop_kind, pop_seen;
     bool was_armed, was_rec;
     int sprite, bob, shake;
@@ -457,6 +459,26 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
     if (!in->crash)
         u->crash_t = 0;
     const uint32_t since_show = now - u->show_t;
+    // 6.6i: high G - over 3 G he's blown back (GRIN_IN, then GRIN_HOLD on repeat); under 2.2 G for a beat he lets go,
+    // but only once the hold has played round, then GRIN_OUT
+    if (!in->armed || in->crash)
+        u->hg = 0;
+    else if (u->hg == 0 && in->g10 >= 30)
+        u->hg = 1, u->hg_low = 0;
+    else if (u->hg == 1) {
+        if (in->g10 >= 22)
+            u->hg_low = 0, u->hg_out = 0;
+        else if (!u->hg_low)
+            u->hg_low = now | 1;
+        else if (!u->hg_out && now - u->hg_low > 250 && u->clip_a == CC_GRIN_IN) {
+            const uint32_t in_len = clip_len(CC_GRIN_IN), hold = clip_len(CC_GRIN_HOLD), age = now - u->clip_t;
+            u->hg_out = now + (age < in_len ? in_len - age + hold : hold - (age - in_len) % hold);
+        }
+        if (u->hg_out && now >= u->hg_out)
+            u->hg = 2;
+        else if (u->hg_low && now - u->hg_low > 250 && u->clip_a != CC_GRIN_IN)
+            u->hg = 0;   // something more important took the portrait meanwhile: just drop it
+    }
     // in order of what matters most: warnings sit above every celebration
     if (in->crash) {
         const bool over = now - u->crash_t > clip_len(CC_IMPACT);
@@ -474,6 +496,10 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
     else if (in->armed) {
         if (u->arm_t && now - u->arm_t < 1300)
             want(u, CC_LAUNCH, CC_FLIGHT, CB_GO, CF_SPEED, CS_SUNSET);
+        else if (u->hg == 1)
+            want(u, CC_GRIN_IN, CC_GRIN_HOLD, CB_ARMED, CF_SPEED, CS_SUNSET);
+        else if (u->hg == 2)
+            want(u, CC_GRIN_OUT, CC_FLIGHT, CB_ARMED, -1, CS_SUNSET), u->hg = 0;
         else if (u->pop_t && now - u->pop_t < (u->pop_kind == F3_POP_PB ? 3000u : 1900u))
             want(u, -1, u->pop_kind == F3_POP_PB ? CC_PODIUM : CC_WIN, u->pop_kind == F3_POP_PB ? CB_BEST : CB_ARMED,
                  u->pop_kind == F3_POP_PB ? CF_CONFETTI : CF_STARS, CS_SUNSET);
