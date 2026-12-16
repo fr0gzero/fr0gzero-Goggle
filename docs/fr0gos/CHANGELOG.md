@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.8b
+- Reticle reworked, nothing blinks: a dot in a hairline ring. The ring is the pack (full ring 4.20 V, empty 3.30 V); under load the arc drops to the live voltage and the lost piece hangs on as a faint red sag chunk that melts as it recovers. White, amber when low, red at LAND NOW. Under 3.4 V the dot swells to fill the ring and the ring opens (12 px max), settling as soon as the voltage comes back.
+- Touches: arm draws the ring round, SAFE is a dim green ring, mode changes flick a tiny four-tick hit-marker (green on, white off, gold twice for tricks), angle adds level bars, high G blooms the ring, weak link breaks it into turning dashes, crash is a steady amber X.
+
 ## 6.8
 - New centre reticle (fr0g_reticle.c), never wider than 12 px (18 at 1080). Drawn per pixel with true alpha, so its soft edge sits on the video cleanly: no dark rim, no jaggies.
 - States: SAFE (green ring, breathing), armed (white dot, pops in with a lock-on ping), angle (level ticks), link weak (sweeping broken ring), high G (ring opens with the G), battery low (amber pulse), LAND NOW (red/white flash), LAND NOW under 3.4 V (full-size red, beating), crash mode (amber X); pings on arm, disarm, mode on/off, tricks and PBs.
