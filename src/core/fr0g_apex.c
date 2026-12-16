@@ -1851,8 +1851,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
 #include "fr0g_cab.h"         // 6.6: 5-1's Arcade bars, rebuilt from Tom's Arcade kit (the cabinet)
-#include "fr0g_spray.h"       // 6.6: 4-1's spray-paint bars
-static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the spray bar's drip tick
+static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the cabinet's throttle segments
 
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     ax_t *u = &A[fhd];
@@ -2207,7 +2206,6 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
     cab_create(fhd, R), cab_show(fhd, false);   // 6.1/6.6: the same for 5-1's Arcade bars
-    spray_create(fhd, R), spray_show(fhd, false);   // 6.6: and 4-1's spray bars
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2387,8 +2385,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
     const bool arc_on = strstr(D.name, "5-1") != NULL;   // 6.1: 5-1 runs the Arcade bars
-    const bool spr_on = strstr(D.name, "4-1") != NULL;   // 6.6: 4-1 runs the spray bars
-    const bool own_bars = liv_on || arc_on || spr_on;     // Apex's own bar content is skipped under any of them
+    const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
         // 4.8: 5 px on HDZero, 10 on analog (the analog overlay sits ~4 px right of the picture and its edge
@@ -3023,7 +3020,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
         const bool rs_on = rec_ms && ms - rec_ms < 4200 && !rc && !bt_on;
         const bool ph = rc || bt_on || (popa == 0 && pop_w <= 0);
-        ot_hide(&u->pop, ph || rs_on || popa == 0 || spr_on), ot_hide(&u->pop_s, ph || rs_on || popa == 0 || spr_on);   // 6.6: 4-1 sprays its pops
+        ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
             ot_delay(&u->pop, 60), ot_delay(&u->pop_s, 220);
@@ -3055,7 +3052,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (rs_on)
                 set_w(u->rec_bar, 1 + (int)lrintf((60 * s) * (a < 200 ? ease_out(a / 200.0f) : a < 3300 ? 1 : 1 - ease_io((a - 3300) / 400.0f))));
         }
-        set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f || spr_on);
+        set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
         subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
@@ -3227,33 +3224,6 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                     ci.rpm[k] = D.mot[k];
                 fr0g_packs(&ci.radio, &ci.gog);
                 cab_tick(f, ms, &ci);
-            }
-        }
-        {   // 6.6: 4-1's spray bars
-            spray_show(f, spr_on);
-            if (spr_on) {
-                static char spec2[32];
-                const char *vt = "";
-                for (int i = 0; i < sn; i++)
-                    if (!strcmp(sl[i], "VTX"))
-                        vt = sv[i];
-                snprintf(spec2, sizeof(spec2), "%s%s%s", vt, *vt ? "  " : "", FG.ch);
-                const uint32_t pa2 = ms - F3.pop_ms;
-                const bool pop_up = F3.pop_seq != 0 && pa2 < 2600 && !rc && !bt_on;
-                spray_in_t si = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .thr_pk = (int)lrintf(spr_thr_pk * 100),
-                                 .g10 = D.g10, .gpk10 = F3.peak_g10, .cell = cell, .cell_v = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f,
-                                 .da10 = (int)lrintf(da_s), .mah = D.mah, .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k,
-                                 .lq = D.lq, .dbm = D.rssi_dbm, .core = core_c, .tenths = D.tenths,
-                                 .armed = armed, .air = air, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .crash = crash,
-                                 .name = cn[0] ? cn : "4-1", .model = model, .spec1 = spec1, .spec2 = spec2, .clock = FG.clock,
-                                 .pop = pop_up ? pop : "", .pop2 = pop_up ? F3.pop3 : "",
-                                 .pop_kind = F3.pop_kind == F3_POP_PB ? 1 : F3.pop_kind == F3_POP_ON ? 2 : F3.pop_kind == F3_POP_OFF ? 3 : 0,
-                                 .popa = pop_up ? 1 : 0,
-                                 .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}, .rpm_full = (int)(rfull * 0.7f)};
-                for (int k = 0; k < 4; k++)
-                    si.rpm[k] = D.mot[MORD[k]];
-                fr0g_packs(&si.radio, &si.gog);
-                spray_tick(f, ms, &si);
             }
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));

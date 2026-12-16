@@ -4,6 +4,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## fr0gOS 6.x
 
+- **2026-12-16** 6.6e: 4-1 Spray removed (4-1 back on Apex); mode pops come from the radio's switches (learned per quad); 5-1 pilot filled in, status line as clean text
 - **2026-12-16** 6.6: 5-1 Cabinet - Tom's FrogZero Arcade kit (cabinet panels, pilot over sunset/night/storm scenery, 24 status banners and 8 effects driven by the real state, three pixel fonts with rolling digits, kit meters and icons) with both sticks, the radio/goggle packs and the four little cells fitted in
 - **2026-12-16** `447d162` 6.6: 4-1 Spray - Tom's spray kit: letters sprayed along their own strokes with a nozzle mist (only changed characters redone, old paint fades), drips, bars spraying out, icons spraying in, panels sprayed round at boot, four little cells, pips, stick paint dots with mist trails and gate splatters, pops sprayed over the picture
 - **2026-12-15** `db73f5b` 6.5: striped hazard frames (crash amber, safe green); 4-2 runs Apex; bigger, livelier sticks; throttle LED flare and punch; 5-1 bigger sticks, comet trails, the four little cells back

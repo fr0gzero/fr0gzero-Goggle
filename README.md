@@ -22,8 +22,7 @@ To go back to stock, delete those two files. The goggle then boots its flashed f
 |---|---|---|
 | **4-2** Mobula 6 HDZero | **Apex** (6.5; the Telemetry livery is out of rotation) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
 | **5-1** Mobula 8 HDZero | **Cabinet** (6.6, Tom's FrogZero Arcade kit) | The red-goggle pilot over animated scenery (sunset flying, night parked, storm on warnings), status banners and effects (READY, GO!, ARMED, NEW BEST, LOW BATT, LINK LOST, HOT, CRASH then GAME OVER, RECOVERY, DISARMED), THROTTLE segments with peak, G with peak, both sticks (pixel pucks, comet trails, gate flashes), MOTOR RPM rows, REC/TIME with rolling digits, CELL with the four little cells, mAh, radio and goggle packs, LINK LQ meter, FC temp, mode |
-| **4-1** Mobula 6 analog | **Spray** (6.6, Tom's spray kit) | Everything sprayed on along its own strokes with a nozzle mist: name and model, THROTTLE and G with sprayed bars, both sticks (paint dots, mist trails, gate splatters), motor kRPM, log, timer, mode, CELL with the four little cells, radio and goggle pips, LQ, dBm, FC temp, specs; only changed characters are re-sprayed, big readouts drip; pops are sprayed over the picture |
-| **6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
+| **4-1, 6-1, 6-2, 7** and any other quad | **Apex** (F1-style telemetry) | Throttle and G gauges, motor bars, histories, sticks, link, temps |
 
 ### On every quad
 
@@ -68,8 +67,7 @@ The approved mock-ups and the earlier A/B/C option sheets are in [`docs/fr0gos/m
 | `src/core/fr0g_apex.c` | The HUD: Apex, the per-quad switch, histories, boot and session report, overlays |
 | `src/core/fr0g_livery.inc` | 4-2 Telemetry livery (rasteriser, sprites, layout, tick) |
 | `src/core/fr0g_cab.c/.h`, `cab_assets.inc`, `zero_sprites.inc` | 5-1 Cabinet (Arcade kit): panels, pixel fonts, scenery, banners, meters, icons, the pilot's frames and clips |
-| `src/core/fr0g_spray.c/.h`, `spray_assets.inc` | 4-1 Spray: stroke-revealed glyphs, mist, drips, splatters, wall |
-| `misc/fr0g/cab/make_cab.py`, `misc/fr0g/spray/make_spray.py` | Kit converters (zip contents -> `.inc`) |
+| `misc/fr0g/cab/make_cab.py`, `fix_pilot.py` | Arcade kit converter, pilot frame fix (zip contents -> `.inc`) |
 | `src/core/fr0g3.c` | Trick detector, records, mode pops, combat log |
 | `src/core/fr0g_otxt.c` | Glyph-decode text, quad specs and models |
 | `src/core/fr0g_dos.c` | Boot console (POST) |
