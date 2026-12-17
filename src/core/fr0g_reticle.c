@@ -7,7 +7,7 @@
 /* 6.9n: ring is full at RET_MV_FULL and empty at RET_MV_EMPTY (the skull voltage), smoothed over RET_MV_TAU
    so throttle sag doesn't make it jump. Alerts and the skull still use the qualified 3.60/3.50/3.40/3.30 steps. */
 #ifndef RET_MV_FULL
-#define RET_MV_FULL 4200
+#define RET_MV_FULL 4100   /* 6.9s: arms are longest at 4.10 V */
 #endif
 #ifndef RET_MV_EMPTY
 #define RET_MV_EMPTY 3400   /* 6.9r: arms reach full length at 3.40 V */
@@ -25,7 +25,7 @@
 #define RET_SAG_MIN 40
 #endif
 #ifndef RET_SAG_FULL
-#define RET_SAG_FULL 300
+#define RET_SAG_FULL 250
 #endif
 #ifndef RET_REST_DECAY
 #define RET_REST_DECAY 50
@@ -40,7 +40,7 @@
 #define RET_HEALTH_FULL 420
 #endif
 #ifndef RET_MV_TAU
-#define RET_MV_TAU 3000
+#define RET_MV_TAU 1500   /* 6.9s: charge, colour and the 3.40 floor use this smoothed voltage, so a punch dip does not change them */
 #endif
 #if LV_COLOR_DEPTH != 32
 #error "Requires LV_COLOR_DEPTH 32"
@@ -55,14 +55,13 @@ typedef struct {
     unsigned pending, band;
     uint32_t since[5], last, pop;
     tween_t fuel, strain, alarm, centre, health;
-    int hpk; bool punching;   /* 6.9q: worst sag-for-charge seen in the current punch */
+    int hpk, cb; bool punching;   /* 6.9q: worst sag-for-charge seen in the current punch */
     int fmv, rest; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
 } ret_t;
 static const lv_obj_class_t ret_class={.base_class=&lv_obj_class,.instance_size=sizeof(ret_t)};
 static int side(const ret_t *r){return r->large?189:125;}   /* 6.9r: room for double-range arms plus a 3x bloom */
-static int scale(const ret_t *r,int x){return r->large?(3*x+1)/2:x;}
 static int mix(int a,int b,int t){return (a*(256-t)+b*t+128)/256;}
 static int animate(tween_t *a,int target,uint32_t now,unsigned duration,bool reset)
 {
@@ -137,37 +136,33 @@ static void skull(ret_t *r,int t)
         for(int x=-radius;x<=radius;x++)
             if(rows[y+radius][x+radius]=='#') dot(r,x,y,RED);
 }
-/* 6.9p: dynamic plus (CS / Destiny 2 principle - each element has one meaning).
-   Arm length = battery used: short when full, long when empty.
-   Gap        = live sag: punch and the whole cross blooms out to twice its size, release and it settles.
-   Colour     = warning severity. Centre dot never changes.
-   At 3.30 V the 6.9m skull grows out of the centre (and collapses back if the voltage recovers). */
+/* 6.9s: dynamic plus, two jobs only.
+   Arm length + colour = charge (smoothed cell volts): long green >= 3.70 V, yellow >= 3.50, orange >= 3.40, short red under 3.40.
+   Gap (bloom) = live sag, what the pack cannot deliver this instant: opens to 32 px (1080p) in ~25 ms, closes in ~60 ms.
+   Under 3.40 V the bloom is pinned open and red. At 3.30 V the 6.9m skull grows out of the centre and collapses back on recovery.
+   All sizes below are 1080p pixels; 720p gets two thirds of them. */
+static int u(const ret_t *r,int x){return r->large?x:(2*x+1)/3;}
 static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
 {
     (void)alarm;
     int morph=r->centre.value;
-    int used=256-LV_MIN(256,LV_MAX(0,fuel*256/10000));
-    int gap=scale(r,2);
-    int len=mix(scale(r,5),scale(r,13),used);      /* 6.9r: length effect doubled (5 -> 13 px) */
-    gap+=mix(0,RET_BLOOM*(gap+len),strain);         /* 6.9r: bloom tripled - full bloom is 4x the resting size */
+    int t=LV_MIN(256,LV_MAX(0,fuel*256/10000));
+    bool red=r->cb==3;
+    int len=red?u(r,6):u(r,mix(4,14,t));
+    int gap=u(r,mix(2,32,strain));
     len=mix(len,0,LV_MIN(256,2*morph));             /* arms fold away as the skull grows */
+    int w=r->large?2:1;                             /* 1080p arms are 2 px thick */
     for(int i=gap;i<gap+len;i++){
         int d=i*pop/256;
         if(!d) continue;
-        dot(r,d,0,GAUGE); dot(r,-d,0,GAUGE); dot(r,0,d,GAUGE); dot(r,0,-d,GAUGE);
+        for(int k=0;k<w;k++){
+            dot(r,k,-d,GAUGE); dot(r,k,d+w-1,GAUGE); dot(r,-d,k,GAUGE); dot(r,d+w-1,k,GAUGE);
+        }
     }
     if(morph) skull(r,morph);
-    dot(r,0,0,WHITE);
+    for(int y=0;y<w;y++) for(int x=0;x<w;x++) dot(r,x,y,GAUGE);
 }
-static uint32_t health_tint(int h)
-{
-    static const uint32_t g[]={0x3ddc84,0x3ddc84,0xffd92e,0xff262d};
-    int i=h<154?0:h<256?1:2, lo=i==0?0:i==1?154:256, hi=i==0?154:i==1?256:384;
-    int t=LV_MIN(256,(h-lo)*256/(hi-lo));
-    uint32_t a=g[i],b=g[i+1],c=0;
-    for(int k=0;k<24;k+=8) c|=(uint32_t)mix((a>>k)&255,(b>>k)&255,t)<<k;
-    return c;
-}
+static const uint32_t CB_RGB[4]={0x3ceb6e,0xffde28,0xff8014,0xff2028};
 static __attribute__((unused)) uint32_t tint(int a)
 {
     static const int g[]={255,217,119,38},b[]={255,46,20,45};
@@ -261,25 +256,21 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         int charge=known?pct:(r->band>=4?0:vpct);
         int alert=LV_MAX(0,(int)r->band-1);
         if(known) alert=LV_MAX(alert,pct<=10?3:pct<=20?2:pct<=30?1:0);
-        int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->rest-mv);   /* 6.9p: sag = resting voltage minus now */
-        int sag=(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)*320/(RET_SAG_FULL-RET_SAG_MIN);
-        bool floor=mv<RET_MV_FLOOR;
-        if(floor) sag=320;                         /* 6.9r: under 3.40 V = max bloom */
+        int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->rest-mv);   /* sag = resting voltage minus now */
+        int sag=(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)*256/(RET_SAG_FULL-RET_SAG_MIN);
+        /* 6.9s: colour band from the smoothed voltage, with 20 mV hysteresis on the way back up */
+        static const int CB_AT[3]={3700,3500,RET_MV_FLOOR};
+        if(fresh) r->cb=r->fmv<CB_AT[2]?3:r->fmv<CB_AT[1]?2:r->fmv<CB_AT[0]?1:0;
+        while(r->cb<3 && r->fmv<CB_AT[r->cb]) r->cb++;
+        while(r->cb>0 && r->fmv>=CB_AT[r->cb-1]+20) r->cb--;
+        if(r->cb==3) sag=256;                      /* under 3.40 V = bloom pinned open */
         int fuel=animate(&r->fuel,charge*100,ms,350,fresh);
-        int strain=animate(&r->strain,sag*256/320,ms,sag*256/320>r->strain.value?80:250,fresh);
+        int strain=animate(&r->strain,sag,ms,sag>r->strain.value?25:60,fresh);
         int alarm=animate(&r->alarm,alert*256,ms,alert==3?400:350,fresh);
         animate(&r->centre,alert==3?256:0,ms,400,fresh);
         uint32_t age=ms-r->pop;
         int pop=age>=160?256:age>=120?293:(int)(age*256/120);
-        if(smv>=2*RET_SAG_MIN){
-            int allow=RET_HEALTH_EMPTY+(RET_HEALTH_FULL-RET_HEALTH_EMPTY)*charge/100;
-            int score=LV_MIN(384,smv*256/allow);
-            if(!r->punching){r->punching=true; r->hpk=0;}
-            r->hpk=LV_MAX(r->hpk,score);
-        } else r->punching=false;
-        if(fresh){r->hpk=0; r->punching=false;}
-        if(floor) r->hpk=384;                      /* 6.9r: under 3.40 V = red */
-        r->color=health_tint(animate(&r->health,r->hpk,ms,300,fresh));
+        r->color=CB_RGB[r->cb];
         paint(r,fuel,strain,alarm,pop);
     }
     if(in->base.show!=r->visible || (r->visible && (r->color!=old||memcmp(prev,r->pixels,n*n)))){

@@ -1,4 +1,4 @@
-// 6.9r: centre dot - dynamic plus: arms 5-13 px (full at 3.40 V), bloom 3x (4x size), under 3.40 V max bloom + red, health colour, 6.9m skull at 3.30 V
+// 6.9s: centre cross - arm length + colour = charge (steps 3.70/3.50/3.40, skull 3.30), bloom = live sag (32 px, 25 ms attack)
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>
