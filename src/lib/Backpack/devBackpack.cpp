@@ -8,6 +8,7 @@
 #include "logging.h"
 #include "msp.h"
 #include "msptypes.h"
+#include "POWERMGNT.h"
 
 // How often to check for backpack commands
 #define BACKPACK_PERIOD_MS  20
@@ -468,21 +469,35 @@ static void fr0gSendSticks()
 
 // fr0gOS 6.3: which model the radio has selected (its EdgeTX receiver number, 0-63) goes to the goggle as a tiny
 // CRSF frame: type 0x0C with source 0xF3 (the fr0gOS packet range), then the number. The goggle uses it to switch
-// itself to HDZero or analog for that quad. Sent at once when the model changes, then once a second.
+// itself to HDZero or analog for that quad. Sent at once when anything changes, then once a second.
+// 6.9: the frame also carries the radio's link settings for the HUD (older goggle builds read only the first byte):
+//   [id] [telemetry ratio denominator, 1 = off] [current power, PowerLevels_e] [max power, PowerLevels_e]
+//   [dynamic power 0/1] [packet rate, expresslrs_RFrates_e]
 static void fr0gSendModel()
 {
-    static int lastId = -1;
+    static uint32_t lastSig = 0xFFFFFFFF;
     static uint32_t lastMs = 0;
     const uint32_t now = millis();
     const uint8_t id = crsfTransmitter.modelId;
-    if (id == lastId && now - lastMs < 1000U)
+    const uint8_t denom = ExpressLRS_currTlmDenom;
+    const uint8_t cur = (uint8_t)PowerLevelContainer::currPower();
+    const uint8_t mx = config.GetPower();
+    const uint8_t dyn = config.GetDynamicPower() ? 1 : 0;
+    const uint8_t rate = ExpressLRS_currAirRate_Modparams ? ExpressLRS_currAirRate_Modparams->enum_rate : 0xFF;
+    const uint32_t sig = id | (uint32_t)denom << 6 | (uint32_t)cur << 14 | (uint32_t)mx << 18 | (uint32_t)dyn << 22 | (uint32_t)rate << 23;
+    if (sig == lastSig && now - lastMs < 1000U)
         return;
-    lastId = id;
+    lastSig = sig;
     lastMs = now;
-    uint8_t frame[6];
+    uint8_t frame[11];
     frame[3] = 0xF3;
     frame[4] = id;
-    crsfRouter.SetHeaderAndCrc((crsf_header_t *)frame, CRSF_FRAMETYPE_RPM, 4);
+    frame[5] = denom;
+    frame[6] = cur;
+    frame[7] = mx;
+    frame[8] = dyn;
+    frame[9] = rate;
+    crsfRouter.SetHeaderAndCrc((crsf_header_t *)frame, CRSF_FRAMETYPE_RPM, 9);
     sendCRSFTelemetryToBackpack(frame);
 }
 
