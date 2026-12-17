@@ -3216,12 +3216,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
-            // 6.8: the centre reticle - every state lives in fr0g_reticle.c
-            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed, .crash = crash,
-                                 .angle = (D.flags & (8 | 16)) != 0,
-                                 .link_weak = (fr0g_tlm_frames > 0 && D.lq > 0 && D.lq < 70) || (!D.analog && FG.vlq >= 0 && FG.vlq <= 2),
-                                 .bat = land ? 2 : (armed && (lbat == 1 || bat_lvl == 1)) ? 1 : 0, .cell = fr0g_batt_cv(),
-                                 .g10 = D.g10, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
+            // 6.8c: the centre dot - the CELL readout's colour, steady (fr0g_reticle.c)
+            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .col = ccol};
             ret_tick(u->xhair, ms, &ri);
         }
         {   // 6.7: the pilot

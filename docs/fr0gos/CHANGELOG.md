@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.8c
+- Centre dot back to simple: one small dot (3 px at 720p), the same colour as the CELL readout, steady - no flashing, no ring. Colour changes ease in. Still drawn with true alpha so its edge sits cleanly on the video.
+
 ## 6.8b
 - Reticle reworked, nothing blinks: a dot in a hairline ring. The ring is the pack (full ring 4.20 V, empty 3.30 V); under load the arc drops to the live voltage and the lost piece hangs on as a faint red sag chunk that melts as it recovers. White, amber when low, red at LAND NOW. Under 3.4 V the dot swells to fill the ring and the ring opens (12 px max), settling as soon as the voltage comes back.
 - Touches: arm draws the ring round, SAFE is a dim green ring, mode changes flick a tiny four-tick hit-marker (green on, white off, gold twice for tricks), angle adds level bars, high G blooms the ring, weak link breaks it into turning dashes, crash is a steady amber X.
