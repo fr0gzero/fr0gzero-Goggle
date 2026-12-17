@@ -1,6 +1,7 @@
 // 6.9d: the centre dot - see fr0g_reticle.h.
 //
-// Size: a 2.4 px core (3.6 at 1080) inside a soft dark halo. Big only in pulses: a sag kicks it out (fast attack,
+// Size: a 2.4 px core (3.6 at 1080) inside a soft dark halo. 6.9e: as the cell gets low it grows - noticeably
+// from 3.40 V, more by 3.35 V, big (5.6 px core) under 3.30 V. On top of that, pulses: a sag kicks it out (fast attack,
 // ~60 ms) by how deep the sag is, then it falls straight back (gone inside ~450 ms) - it never sits big.
 // Colour, straight from the live cell (followed within ~60 ms, colour eased ~80 ms):
 //   4.20-3.85 V white, 3.85-3.65 V white -> yellow, 3.65-3.45 V yellow -> orange, 3.45-3.30 V orange -> red,
@@ -15,7 +16,8 @@
 #include <stdlib.h>
 
 #define DOT_R 1.2f    // core radius at 720p, px
-#define BIG_R 2.6f    // the most a pulse takes it to
+#define BIG_R 3.6f    // the most it ever gets (warning size plus a pulse)
+#define KICK_R 0.8f   // how much a pulse adds
 #define HALO_W 1.0f   // halo width past the core, px
 #define HALO_A 0.55f
 
@@ -149,8 +151,18 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
         R->rad = 0;   // arm: pops in
     R->prev_armed = in->armed;
 
-    const float base = in->armed ? DOT_R : DOT_R * 0.85f;
-    const float tr = base + (BIG_R - DOT_R) * R->kick;
+    // 6.9e: the resting size grows as the cell gets low - noticeably at 3.40 V, more at 3.35 V, big under 3.30 V
+    float base = DOT_R;
+    if (R->have_v && in->armed) {
+        const float lv = R->live;
+        base = lv >= 3.45f ? DOT_R
+             : lv >= 3.40f ? DOT_R + (1.9f - DOT_R) * (3.45f - lv) / 0.05f
+             : lv >= 3.35f ? 1.9f + 0.5f * (3.40f - lv) / 0.05f
+             : lv >= 3.30f ? 2.4f + 0.4f * (3.35f - lv) / 0.05f
+                           : 2.8f;
+    } else if (!in->armed)
+        base = DOT_R * 0.85f;
+    const float tr = fminf(base + KICK_R * R->kick, BIG_R);
     R->rad += (tr - R->rad) * (tr > R->rad ? 1 - expf(-dt * 45.0f) : 1 - expf(-dt * 18.0f));   // fast out, quick back
     R->c = mixc(R->c, R->have_v ? volt_col(R->live) : C_WHITE, kc);
     R->a += ((!in->show ? 0 : in->armed ? 0.95f : 0.55f) - R->a) * ka;
