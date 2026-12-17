@@ -23,6 +23,15 @@
 #ifndef RET_REST_DECAY
 #define RET_REST_DECAY 50
 #endif
+/* 6.9q: colour = pack health. Each punch is scored as sag / allowed sag, where the allowance is
+   RET_HEALTH_EMPTY mV on an empty pack rising to RET_HEALTH_FULL mV on a full one. The worst moment of the
+   punch sets the colour, which holds until the next punch: green good, yellow tired, red sagging too hard. */
+#ifndef RET_HEALTH_EMPTY
+#define RET_HEALTH_EMPTY 220
+#endif
+#ifndef RET_HEALTH_FULL
+#define RET_HEALTH_FULL 420
+#endif
 #ifndef RET_MV_TAU
 #define RET_MV_TAU 3000
 #endif
@@ -30,7 +39,7 @@
 #error "Requires LV_COLOR_DEPTH 32"
 #endif
 /* Native pixel masks. All dimensions are odd so the aim point is exact. */
-enum { MAXSIDE=55, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
+enum { MAXSIDE=73, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
 /* Palette indexes start at zero. */
 typedef struct { int from, to, value; uint32_t at, duration; } tween_t;
 typedef struct {
@@ -38,13 +47,14 @@ typedef struct {
     bool large, active, visible;
     unsigned pending, band;
     uint32_t since[5], last, pop;
-    tween_t fuel, strain, alarm, centre;
+    tween_t fuel, strain, alarm, centre, health;
+    int hpk; bool punching;   /* 6.9q: worst sag-for-charge seen in the current punch */
     int fmv, rest; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
 } ret_t;
 static const lv_obj_class_t ret_class={.base_class=&lv_obj_class,.instance_size=sizeof(ret_t)};
-static int side(const ret_t *r){return r->large?55:39;}   /* 6.9p: room for a 2x bloom */
+static int side(const ret_t *r){return r->large?73:49;}   /* 6.9q: room for longer arms plus a 2x bloom */
 static int scale(const ret_t *r,int x){return r->large?(3*x+1)/2:x;}
 static int mix(int a,int b,int t){return (a*(256-t)+b*t+128)/256;}
 static int animate(tween_t *a,int target,uint32_t now,unsigned duration,bool reset)
@@ -131,7 +141,7 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
     int morph=r->centre.value;
     int used=256-LV_MIN(256,LV_MAX(0,fuel*256/10000));
     int gap=scale(r,2);
-    int len=mix(scale(r,2),scale(r,6),used);
+    int len=mix(scale(r,5),scale(r,9),used);       /* 6.9q: +3 px */
     gap+=mix(0,gap+len,strain);                     /* full bloom doubles the overall diameter */
     len=mix(len,0,LV_MIN(256,2*morph));             /* arms fold away as the skull grows */
     for(int i=gap;i<gap+len;i++){
@@ -142,7 +152,16 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
     if(morph) skull(r,morph);
     dot(r,0,0,WHITE);
 }
-static uint32_t tint(int a)
+static uint32_t health_tint(int h)
+{
+    static const uint32_t g[]={0x3ddc84,0x3ddc84,0xffd92e,0xff262d};
+    int i=h<154?0:h<256?1:2, lo=i==0?0:i==1?154:256, hi=i==0?154:i==1?256:384;
+    int t=LV_MIN(256,(h-lo)*256/(hi-lo));
+    uint32_t a=g[i],b=g[i+1],c=0;
+    for(int k=0;k<24;k+=8) c|=(uint32_t)mix((a>>k)&255,(b>>k)&255,t)<<k;
+    return c;
+}
+static __attribute__((unused)) uint32_t tint(int a)
 {
     static const int g[]={255,217,119,38},b[]={255,46,20,45};
     int i=LV_MIN(2,a/256),t=a-256*i;
@@ -243,7 +262,14 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         animate(&r->centre,alert==3?256:0,ms,400,fresh);
         uint32_t age=ms-r->pop;
         int pop=age>=160?256:age>=120?293:(int)(age*256/120);
-        r->color=tint(alarm);
+        if(smv>=2*RET_SAG_MIN){
+            int allow=RET_HEALTH_EMPTY+(RET_HEALTH_FULL-RET_HEALTH_EMPTY)*charge/100;
+            int score=LV_MIN(384,smv*256/allow);
+            if(!r->punching){r->punching=true; r->hpk=0;}
+            r->hpk=LV_MAX(r->hpk,score);
+        } else r->punching=false;
+        if(fresh){r->hpk=0; r->punching=false;}
+        r->color=health_tint(animate(&r->health,r->hpk,ms,300,fresh));
         paint(r,fuel,strain,alarm,pop);
     }
     if(in->base.show!=r->visible || (r->visible && (r->color!=old||memcmp(prev,r->pixels,n*n)))){

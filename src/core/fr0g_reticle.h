@@ -1,4 +1,4 @@
-// 6.9p: centre dot - dynamic plus: arm length = battery used, gap = live sag (blooms to 2x), colour = severity, 6.9m skull at 3.30 V
+// 6.9q: centre dot - dynamic plus: arm length = battery used (+3 px), gap = live sag bloom, colour = pack health (sag for charge), 6.9m skull at 3.30 V
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>
