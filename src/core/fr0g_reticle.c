@@ -16,7 +16,7 @@ typedef struct {
     bool large, active, visible;
     unsigned pending, band;
     uint32_t since[5], last, pop;
-    tween_t fuel, strain, alarm;
+    tween_t fuel, strain, alarm, centre;
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
 } ret_t;
@@ -73,15 +73,29 @@ static const char *const large[]={
   "...####...####...","...###########...","....##.###.##....",
   "....##.###.##....","....##.###.##...."
 };
+/* 6.9m: native centred key poses, all offsets relative to the aim pixel. The skull grows out of the centre. */
 static void skull(ret_t *r,int t)
 {
-    const char *const *rows=r->large?large:small;
-    int n=r->large?17:11, c=n/2;
-    for(int y=0;y<n;y++) for(int x=0;x<n;x++) if(rows[y][x]=='#'){
-        int xx=mix(c+(x-c)/3,x,t)-c;
-        int yy=mix(scale(r,8),(r->large?4:3)+y,t);
-        dot(r,xx,yy,RED);
-    }
+    static const char *const k3[]={".#.","#.#",".#."};
+    static const char *const k5[]={".###.","#####","#...#",".###.",".#.#."};
+    static const char *const k7[]={"..###..",".#####.","#######","#..#..#",".#####.",".##.##.","..#.#.."};
+    static const char *const k9[]={"..#####..",".#######.","#########","##..#..##",
+        "#...#...#",".#######.",".###.###.","..#####..","..#.#.#.."};
+    static const char *const k13[]={"....#####....","..#########..",".###########.",
+        "#############","#############","##...###...##","##....#....##",
+        ".##..###..##.",".#####.#####.","..###...###..","...#######...",
+        "...#.#.#.#...","...#.#.#.#..."};
+    static const char *const k15[]={"....#######....","..###########..",
+        ".#############.",".#############.","###############","###..#####..###",
+        "##....###....##","##.....#.....##",".##...###...##.",".######.######.",
+        "..####...####..","...#########...","...#########...","....##.#.##....","....##.#.##...."};
+    const char *const *poses[]={k3,k5,k7,k9,small,k13,k15,large};
+    int maxrad=r->large?8:5;
+    int radius=1+((maxrad-1)*t+128)/256;
+    const char *const *rows=poses[radius-1];
+    for(int y=-radius;y<=radius;y++)
+        for(int x=-radius;x<=radius;x++)
+            if(rows[y+radius][x+radius]=='#') dot(r,x,y,RED);
 }
 /* A gap at each cardinal axis separates four energy sectors. */
 static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
@@ -90,10 +104,10 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
     static const int8_t q7[][2]={{1,7},{2,7},{3,6},{4,6},{5,5},{6,4},{6,3},{7,2},{7,1}};
     const int8_t (*q)[2]=r->large?q7:q5;
     int n=r->large?9:6;
-    int morph=LV_MAX(0,alarm-512);
+    int morph=r->centre.value;
     int remain=(4*n*fuel+5000)/10000;
     if(fuel && !remain) remain=1;
-    remain=mix(remain,0,morph);
+    remain=mix(remain,0,LV_MIN(256,2*morph));
     for(int i=4*n-remain;i<4*n;i++){
         int x=q[i%n][0], y=-q[i%n][1];
         for(int a=0;a<i/n;a++){int u=x;x=-y;y=u;}
@@ -108,7 +122,7 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
                 dot(r,sign*(gap+1),sign2*h,GATE);
         }
     }
-    if(alarm>0 && morph<128){
+    if(alarm>0 && !morph && !r->centre.to){
         int w=mix(0,scale(r,3),LV_MIN(alarm,256)), y=scale(r,9);
         int h=mix(0,scale(r,2),LV_MIN(256,LV_MAX(0,alarm-256)));
         for(int x=-w;x<=w;x++) dot(r,x,y,GAUGE);
@@ -204,6 +218,7 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         int fuel=animate(&r->fuel,charge*100,ms,350,fresh);
         int strain=animate(&r->strain,sag*256/320,ms,sag*256/320>r->strain.value?80:250,fresh);
         int alarm=animate(&r->alarm,alert*256,ms,alert==3?400:350,fresh);
+        animate(&r->centre,alert==3?256:0,ms,400,fresh);
         uint32_t age=ms-r->pop;
         int pop=age>=160?256:age>=120?293:(int)(age*256/120);
         r->color=tint(alarm);

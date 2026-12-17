@@ -1,4 +1,4 @@
-// 6.9l: centre dot - Orbit (fuel sectors, sag gates, return line, land bracket, skull morph, ? when stale)
+// 6.9m: centre dot - Orbit; critical skull grows out of the centre pixel and collapses back (400 ms)
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>
