@@ -1,4 +1,4 @@
-// 6.9m: centre dot - Orbit; critical skull grows out of the centre pixel and collapses back (400 ms)
+// 6.9n: centre dot - Orbit; continuous 360 deg ring drains pixel by pixel from smoothed cell voltage; landing bracket removed; skull grows from centre
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>

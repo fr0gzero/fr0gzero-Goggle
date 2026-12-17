@@ -4,6 +4,17 @@
 #ifndef RET_STALE_MS
 #define RET_STALE_MS 1500u
 #endif
+/* 6.9n: ring is full at RET_MV_FULL and empty at RET_MV_EMPTY (the skull voltage), smoothed over RET_MV_TAU
+   so throttle sag doesn't make it jump. Alerts and the skull still use the qualified 3.60/3.50/3.40/3.30 steps. */
+#ifndef RET_MV_FULL
+#define RET_MV_FULL 4200
+#endif
+#ifndef RET_MV_EMPTY
+#define RET_MV_EMPTY 3300
+#endif
+#ifndef RET_MV_TAU
+#define RET_MV_TAU 3000
+#endif
 #if LV_COLOR_DEPTH != 32
 #error "Requires LV_COLOR_DEPTH 32"
 #endif
@@ -17,6 +28,7 @@ typedef struct {
     unsigned pending, band;
     uint32_t since[5], last, pop;
     tween_t fuel, strain, alarm, centre;
+    int fmv; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
 } ret_t;
@@ -97,15 +109,16 @@ static void skull(ret_t *r,int t)
         for(int x=-radius;x<=radius;x++)
             if(rows[y+radius][x+radius]=='#') dot(r,x,y,RED);
 }
-/* A gap at each cardinal axis separates four energy sectors. */
+/* 6.9n: one continuous 360 degree ring (no quarter gaps) that drains a single pixel at a time:
+   24 steps at 720p, 40 at 1080p. Each quadrant starts on its axis pixel. */
 static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
 {
-    static const int8_t q5[][2]={{1,5},{2,5},{3,4},{4,3},{5,2},{5,1}};
-    static const int8_t q7[][2]={{1,7},{2,7},{3,6},{4,6},{5,5},{6,4},{6,3},{7,2},{7,1}};
+    static const int8_t q5[][2]={{0,5},{1,5},{2,5},{3,4},{4,3},{5,2},{5,1}};
+    static const int8_t q7[][2]={{0,7},{1,7},{2,7},{3,6},{4,6},{5,5},{6,4},{6,3},{7,2},{7,1}};
     const int8_t (*q)[2]=r->large?q7:q5;
-    int n=r->large?9:6;
+    int n=r->large?10:7;
     int morph=r->centre.value;
-    int remain=(4*n*fuel+5000)/10000;
+    int remain=(4*n*fuel+5000)/10000;   /* fuel is 0..10000 */
     if(fuel && !remain) remain=1;
     remain=mix(remain,0,LV_MIN(256,2*morph));
     for(int i=4*n-remain;i<4*n;i++){
@@ -122,12 +135,7 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
                 dot(r,sign*(gap+1),sign2*h,GATE);
         }
     }
-    if(alarm>0 && !morph && !r->centre.to){
-        int w=mix(0,scale(r,3),LV_MIN(alarm,256)), y=scale(r,9);
-        int h=mix(0,scale(r,2),LV_MIN(256,LV_MAX(0,alarm-256)));
-        for(int x=-w;x<=w;x++) dot(r,x,y,GAUGE);
-        for(int j=1;j<=h;j++){dot(r,-w,y-j,GAUGE);dot(r,w,y-j,GAUGE);}
-    }
+    (void)alarm;   /* 6.9n: landing bracket removed - colour and the skull carry the alert */
     if(morph) skull(r,morph);
     dot(r,0,0,WHITE);
 }
@@ -208,10 +216,18 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         bool fresh=!r->active;
         if(fresh) r->pop=ms;
         r->active=true;
-        qualify(r,ms,(int)(v*1000+0.5f));
+        int mv=(int)(v*1000+0.5f);
+        qualify(r,ms,mv);
+        if(fresh) r->fmv=mv;
+        else {
+            uint32_t dt=LV_MIN(ms-r->fat,1000u);
+            r->fmv+=(int)((int64_t)(mv-r->fmv)*(int64_t)dt/(RET_MV_TAU+(int64_t)dt));
+        }
+        r->fat=ms;
         int pct=in->remaining_pct;
         bool known=pct>=0&&pct<=100;
-        int charge=known?pct:100-25*(int)r->band;
+        int vpct=LV_MAX(0,LV_MIN(100,(r->fmv-RET_MV_EMPTY)*100/(RET_MV_FULL-RET_MV_EMPTY)));
+        int charge=known?pct:(r->band>=4?0:vpct);
         int alert=LV_MAX(0,(int)r->band-1);
         if(known) alert=LV_MAX(alert,pct<=10?3:pct<=20?2:pct<=30?1:0);
         int sag=LV_MAX(80,LV_MIN(400,in->sag_mv))-80;
