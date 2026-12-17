@@ -2,6 +2,11 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9j
+- Right bar, layout A: BATTERY block (was QUAD); VIDEO graph with its detail row (VTX and FC temps) right under it; RADIO now a column graph like video, with its detail rows under it (rate + ratio | radio power, telemetry LQ + dBm | DYN); stick, then the log; the static parts list last, under a hairline. No label shows twice.
+- Goggle PLUG status in small cyan text, clear of the pips (it ran into them in the big numerals).
+- Centre dot steps down only after the cell has stayed under the line for 300 ms: a punch no longer flashes the big step.
+
 ## 6.9i
 - Centre dot morphs are smoother: each step change is a 320 ms cubic ease-in-out with every frame drawn, the shape spins one full turn as it morphs (clockwise going down, back the other way going up, always landing upright), and its size springs in with a small overshoot.
 

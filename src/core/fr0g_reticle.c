@@ -34,6 +34,7 @@ typedef struct {
     float live;
     bool have_v;
     int step;
+    uint32_t down_t;   // 6.9j: when the cell first dipped under the next step
     float cs, sn;                     // cos / sin of the spin, for the draw
     uint32_t last_ms;
     uint32_t sig;
@@ -187,8 +188,15 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
         while (down < 4 && R->live < STEP_V[down])
             down++;
         step = R->step;
-        if (down > step)
-            step = down;
+        // 6.9j: only step down once the cell has stayed under the line for 300 ms - a punch's split-second sag
+        // flashed the big red step before
+        if (down > step) {
+            if (!R->down_t)
+                R->down_t = ms | 1;
+            else if (ms - R->down_t >= 300)
+                step = down, R->down_t = 0;
+        } else
+            R->down_t = 0;
         while (step > 0 && R->live >= STEP_V[step - 1] + 0.02f)
             step--;
     }

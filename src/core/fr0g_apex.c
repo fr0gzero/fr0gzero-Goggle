@@ -161,6 +161,7 @@ typedef struct {
     int hb_y, hb_h;
     // 6.4 power cluster: quad draw/mAh, the quad's charge bar, and the radio's and goggle's rows
     lv_obj_t *pw_draw, *pw_trk, *pw_fil, *pw_ic[2], *pw_lab[2], *pw_pip[2][5], *pw_v[2], *pw_low[2], *pw_gl[2], *pw_tab[2];
+    const lv_font_t *pw_fbig, *pw_fsmall;   // 6.9j: PLUG goes in the small font so it can't run into the pips
     int pw_gy[2], pw_gh;
     int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
@@ -1900,7 +1901,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     for (int k = 0; k < 2; k++) {
         u->slotL[k] = box(Lc), u->slotR[k] = box(Rc);
         lv_obj_set_size(u->slotL[k], iw, S(172)), lv_obj_set_pos(u->slotL[k], 0, S(316));
-        lv_obj_set_size(u->slotR[k], iw, S(172)), lv_obj_set_pos(u->slotR[k], 0, S(334));
+        lv_obj_set_size(u->slotR[k], iw, S(172)), lv_obj_set_pos(u->slotR[k], 0, S(346));   // 6.9j: was 334
         lv_obj_add_flag(u->slotL[k], LV_OBJ_FLAG_OVERFLOW_VISIBLE), lv_obj_add_flag(u->slotR[k], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     }
     // HDZero: one big stick per side. 6.5: as big as the bar allows (152, reaching into the margins), the axis
@@ -1965,7 +1966,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
 #define UNIT_X(str) (iw - tw(t12, str) - S(4))
     // 6.4 power cluster (Tom's pick, C "hero + pips"): the quad's cell stays the big readout with its draw and mAh on
     // the label row; the radio's and the goggle's own packs ride underneath as five pips each, red and beating when low
-    u->quad_l = txt(Rc, lb, AX_DIM, 0, by(lb, S(104)), "QUAD");
+    u->quad_l = txt(Rc, lb, AX_DIM, 0, by(lb, S(104)), "BATTERY");   // 6.9j: was QUAD
     u->pw_draw = rlab(Rc, t11, AX_DIM, iw, by(t11, S(104)), S(110));
     odo_make(&u->cell, Rc, i34, AX_INK, 0, S(137), UNIT_X("V"), true, true);
     u->cell_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(137)), S(20));
@@ -1988,6 +1989,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         }
         u->pw_low[k] = txt(Rc, t11, AX_RED, S(44), by(t11, yb), "");
         u->pw_v[k] = rlab(Rc, i20, AX_INK, iw, by(i20, yb + S(1)), S(56));
+        u->pw_fbig = i20, u->pw_fsmall = t11;
         u->pw_gy[k] = yb - S(15);
     }
     u->pw_gh = S(20);
@@ -2033,20 +2035,20 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->hdv_x[0] = UNIT_X("/8") - S(50), u->hdv_x[1] = iw + S(3) - S(50);
     u->chd = canvas(Rc, &u->hhd, b_hd[fhd], 0, S(228), iw, S(20));
     // rc link: LQ right, dBm secondary
-    txt(Rc, lb, AX_DIM, 0, by(lb, S(270)), "RADIO");
-    u->rc2 = txt(Rc, t11, AX_DIM, tw(lb, "RADIO") + S(6), by(t11, S(270)), "");
+    txt(Rc, lb, AX_DIM, 0, by(lb, S(280)), "RADIO");   // 6.9j: the radio block, laid out like the video one
+    u->rc2 = txt(Rc, t11, AX_DIM, tw(lb, "RADIO") + S(6), by(t11, S(280)), "");
     lv_label_set_recolor(u->rc2, true);
-    u->rcv_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(270)), S(24));
+    u->rcv_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(280)), S(24));
     lv_label_set_text(u->rcv_u, "LQ");
-    odo_make(&u->lq, Rc, i20, AX_INK, S(60), S(270), UNIT_X("LQ"), true, true);
-    u->crc = canvas(Rc, &u->hrc, b_rc[fhd], 0, S(278), iw, S(18));
-    // temperatures
-    txt(Rc, lb, AX_DIM, 0, by(lb, S(320)), "VTX");
-    u->vtx_v = txt(Rc, t12, AX_INK, S(24), by(t12, S(320)), "");
-    txt(Rc, lb, AX_DIM, iw - S(48), by(lb, S(320)), "FC");
-    u->core_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(320)), S(12));
+    odo_make(&u->lq, Rc, i20, AX_INK, S(60), S(280), UNIT_X("LQ"), true, true);
+    u->crc = canvas(Rc, &u->hrc, b_rc[fhd], 0, S(288), iw, S(18));
+    // temperatures - 6.9j (layout A): the video link's detail row, right under its graph
+    txt(Rc, lb, AX_DIM, 0, by(lb, S(262)), "VTX");
+    u->vtx_v = txt(Rc, t12, AX_INK, S(24), by(t12, S(262)), "");
+    txt(Rc, lb, AX_DIM, iw - S(48), by(lb, S(262)), "FC");
+    u->core_u = rlab(Rc, t12, AX_DIM, iw, by(t12, S(262)), S(12));
     lv_label_set_text(u->core_u, "C");
-    odo_make(&u->core, Rc, t12, AX_INK, iw - S(40), S(320), iw - tw(t12, "C") - S(1), true, false);
+    odo_make(&u->core, Rc, t12, AX_INK, iw - S(40), S(262), iw - tw(t12, "C") - S(1), true, false);
 #undef UNIT_X
     // big right gimbal is made above with the left one; analog: the stick trace
     txt(u->slotR[1], lb, AX_DIM, 0, 0, "STICK TRACE  5 S");
@@ -2057,22 +2059,23 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         for (int k = 0; k < 4; k++)
             txt(u->slotR[1], lb, CC[k], S(2), S(16) + k * iw / 4 + S(1), CL[k]);
     }
-    txt(Rc, lb, AX_DIM, 0, S(512), "LOG");
+    txt(Rc, lb, AX_DIM, 0, S(524), "LOG");   // 6.9j: was 512
     for (int i = 0; i < 4; i++) {
-        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(528 + i * 17), "");   // 6.9: 17 apart (was 19) to make room for the link
-        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(528 + i * 17), "");
+        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(540 + i * 17), "");   // 6.9: 17 apart (was 19) to make room for the link
+        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(540 + i * 17), "");
         lv_label_set_recolor(u->loge[i], true);
     }
-    u->log_tab = fill(Rb, x0 - S(7), S(528) + S(5), S(2), S(10), AX_RED);
+    u->log_tab = fill(Rb, x0 - S(7), S(540) + S(5), S(2), S(10), AX_RED);
     lv_obj_add_flag(u->log_tab, LV_OBJ_FLAG_HIDDEN);
-    for (int i = 0; i < 3; i++) {   // 6.9: the radio link, live: rate and telemetry ratio, radio power, quad side
-        static const char *LL[3] = {"LINK", "RADIO", "QUAD"};
-        u->lnk_l[i] = txt(Rc, t11, AX_DIM, 0, S(597 + i * 15), LL[i]);
-        u->lnk_v[i] = rlab(Rc, t11, AX_INK, iw, S(597 + i * 15), S(110));
+    for (int i = 0; i < 3; i++) {   // 6.9j: the radio link's detail rows, under its graph: rate + ratio | power, telemetry
+        u->lnk_l[i] = txt(Rc, t11, i ? AX_DIM : AX_INK, 0, S(310 + i * 13), "");
+        u->lnk_v[i] = rlab(Rc, t11, i ? AX_DIM : AX_INK, iw, S(310 + i * 13), S(90));
     }
+    lv_obj_add_flag(u->lnk_l[2], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->lnk_v[2], LV_OBJ_FLAG_HIDDEN);
+    fill(Rc, 0, S(646), iw, 1, AX_LINE);   // 6.9j: a hairline above the parts
     for (int i = 0; i < 4; i++) {
-        u->spec_l[i] = txt(Rc, t11, AX_DIM, 0, S(646 + i * 16), "");
-        u->spec_v[i] = rlab(Rc, t11, AX_INK, iw, S(646 + i * 16), S(100));
+        u->spec_l[i] = txt(Rc, t11, AX_DIM, 0, S(654 + i * 15), "");   // 6.9j: the static parts, at the very bottom
+        u->spec_v[i] = rlab(Rc, t11, AX_DIM, iw, S(654 + i * 15), S(110));
     }
     for (int i = 0; i < 4; i++) {   // bands: 0/1 left top/bottom, 2/3 right top/bottom
         u->hz[i] = canvas(R, &u->hzc[i], b_hz[fhd][i], i < 2 ? 0 : xR - S(3), (i & 1) ? u->SH - S(12) : 0, u->BAR + (i < 2 ? 0 : S(10)), S(12));
@@ -2859,8 +2862,16 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                     snprintf(vb, sizeof(vb), "%.1f", p->v);
                 else
                     snprintf(vb, sizeof(vb), "--");
+                {   // 6.9j: "PLUG" in the big italic numerals ran over the pips: small cyan text, sat on the same baseline
+                    const lv_font_t *want = p->plugged ? u->pw_fsmall : u->pw_fbig;
+                    if (lv_obj_get_style_text_font(u->pw_v[k], 0) != want) {
+                        lv_obj_set_style_text_font(u->pw_v[k], want, 0);
+                        const int yb = (int)lrintf(u->s * (165 + 21 * k));
+                        lv_obj_set_y(u->pw_v[k], p->plugged ? by(want, yb) : by(want, yb + (int)lrintf(u->s)));
+                    }
+                }
                 set_txt(u->pw_v[k], vb);
-                set_tc(u->pw_v[k], low ? AX_RED : p->have ? AX_INK : AX_LINE);
+                set_tc(u->pw_v[k], p->plugged ? AX_CYA : low ? AX_RED : p->have ? AX_INK : AX_LINE);
                 const int lit = p->have ? (int)(p->pct * 5 + 0.5f) : 0;
                 const lv_color_t pc = p->plugged ? AX_CYA : p->pct <= 0.25f ? AX_ORG : AX_GRN;
                 for (int i = 0; i < 5; i++) {
@@ -2945,7 +2956,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 snprintf(l1, sizeof(l1), "--");
             if ((lf || rf) && FL.up_mw > 0) {
                 if (rf && FL.max_mw > 0)
-                    snprintf(l2, sizeof(l2), "%d/%d mW%s", FL.up_mw, FL.max_mw, FL.dyn ? " DYN" : "");
+                    snprintf(l2, sizeof(l2), "%d/%d mW", FL.up_mw, FL.max_mw);
                 else
                     snprintf(l2, sizeof(l2), "%d mW", FL.up_mw);
             } else
@@ -2954,7 +2965,18 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 snprintf(l3, sizeof(l3), "%s  TLM %d%%", FG.ch, FL.dn_lq);
             else
                 snprintf(l3, sizeof(l3), "%s", FG.ch[0] ? FG.ch : "--");
-            set_txt(u->lnk_v[0], l1), set_txt(u->lnk_v[1], l2), set_txt(u->lnk_v[2], l3);
+            // 6.9j: row 0 "500Hz 1:64 | 25/100 mW", row 1 "TLM 98%  -61 dBm | DYN"
+            static char t1[24], t2[16];
+            if (lf && FL.dn_lq >= 0 && FL.dn_rssi)
+                snprintf(t1, sizeof(t1), "TLM %d%%  %d dBm", FL.dn_lq, FL.dn_rssi);
+            else if (lf && FL.dn_lq >= 0)
+                snprintf(t1, sizeof(t1), "TLM %d%%", FL.dn_lq);
+            else
+                snprintf(t1, sizeof(t1), "TLM --");
+            snprintf(t2, sizeof(t2), "%s", rf ? (FL.dyn ? "DYN" : "FIXED") : "");
+            set_txt(u->lnk_l[0], l1), set_txt(u->lnk_v[0], l2);
+            set_txt(u->lnk_l[1], t1), set_txt(u->lnk_v[1], t2);
+            (void)l3;
         }
         for (int i = 0; i < 4; i++) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
@@ -3038,8 +3060,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             const lv_color_t hc[3] = {AX_RED, AX_YEL, AX_GRN};
             bars(&u->hhd, hd, 26, 8, hl, hc);
             lv_obj_invalidate(u->chd);
-            f3_clear(&u->hrc, AX_BG);
-            spark(&u->hrc, h_lq, HN, 50, 100, D.lq < 70 ? AX_YEL : AX_CYA, false, s);
+            {   // 6.9j: LQ as columns, like the video graph (was a line)
+                float lq[26];
+                for (int i = 0; i < 26; i++)
+                    lq[i] = h_lq[HN - 26 + i] < 0 ? 0 : h_lq[HN - 26 + i];
+                static const float ll[2] = {50, 70};
+                const lv_color_t lc3[3] = {AX_RED, AX_YEL, AX_CYA};
+                bars(&u->hrc, lq, 26, 100, ll, lc3);
+            }
             lv_obj_invalidate(u->crc);
         }
 
@@ -3244,7 +3272,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         {   // 6.7: LAND NOW - small, in place of the QUAD label, beating with the cell's heartbeat while critical
             const bool land = armed && (lbat == 2 || bat_lvl == 2);
-            set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
+            set_txt(u->quad_l, land ? "LAND NOW" : "BATTERY");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
             // 6.9d: the centre dot - its own live-voltage colour and sag pulses (fr0g_reticle.c)
