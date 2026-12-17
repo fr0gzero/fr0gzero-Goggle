@@ -12,6 +12,17 @@
 #ifndef RET_MV_EMPTY
 #define RET_MV_EMPTY 3300
 #endif
+/* 6.9p: bloom starts at RET_SAG_MIN mV below the resting voltage and is full at RET_SAG_FULL.
+   The resting voltage jumps up instantly and decays at RET_REST_DECAY mV/s, so it tracks the pack draining. */
+#ifndef RET_SAG_MIN
+#define RET_SAG_MIN 40
+#endif
+#ifndef RET_SAG_FULL
+#define RET_SAG_FULL 300
+#endif
+#ifndef RET_REST_DECAY
+#define RET_REST_DECAY 50
+#endif
 #ifndef RET_MV_TAU
 #define RET_MV_TAU 3000
 #endif
@@ -19,7 +30,7 @@
 #error "Requires LV_COLOR_DEPTH 32"
 #endif
 /* Native pixel masks. All dimensions are odd so the aim point is exact. */
-enum { MAXSIDE=43, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
+enum { MAXSIDE=55, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
 /* Palette indexes start at zero. */
 typedef struct { int from, to, value; uint32_t at, duration; } tween_t;
 typedef struct {
@@ -28,12 +39,12 @@ typedef struct {
     unsigned pending, band;
     uint32_t since[5], last, pop;
     tween_t fuel, strain, alarm, centre;
-    int fmv; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
+    int fmv, rest; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
 } ret_t;
 static const lv_obj_class_t ret_class={.base_class=&lv_obj_class,.instance_size=sizeof(ret_t)};
-static int side(const ret_t *r){return r->large?43:31;}
+static int side(const ret_t *r){return r->large?55:39;}   /* 6.9p: room for a 2x bloom */
 static int scale(const ret_t *r,int x){return r->large?(3*x+1)/2:x;}
 static int mix(int a,int b,int t){return (a*(256-t)+b*t+128)/256;}
 static int animate(tween_t *a,int target,uint32_t now,unsigned duration,bool reset)
@@ -86,7 +97,7 @@ static const char *const large[]={
   "....##.###.##....","....##.###.##...."
 };
 /* 6.9m: native centred key poses, all offsets relative to the aim pixel. The skull grows out of the centre. */
-static __attribute__((unused)) void skull(ret_t *r,int t)
+static void skull(ret_t *r,int t)
 {
     static const char *const k3[]={".#.","#.#",".#."};
     static const char *const k5[]={".###.","#####","#...#",".###.",".#.#."};
@@ -109,22 +120,26 @@ static __attribute__((unused)) void skull(ret_t *r,int t)
         for(int x=-radius;x<=radius;x++)
             if(rows[y+radius][x+radius]=='#') dot(r,x,y,RED);
 }
-/* 6.9o: dynamic plus (CS / Destiny 2 principle - independent elements, one meaning each).
+/* 6.9p: dynamic plus (CS / Destiny 2 principle - each element has one meaning).
    Arm length = battery used: short when full, long when empty.
-   Gap        = instantaneous sag: punch and the arms bloom outward, release and they settle (80 ms out, 250 ms back).
-   Colour     = warning severity (white, yellow, orange, red).
-   Centre dot never changes. No skull - it is always a crosshair. */
+   Gap        = live sag: punch and the whole cross blooms out to twice its size, release and it settles.
+   Colour     = warning severity. Centre dot never changes.
+   At 3.30 V the 6.9m skull grows out of the centre (and collapses back if the voltage recovers). */
 static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
 {
     (void)alarm;
+    int morph=r->centre.value;
     int used=256-LV_MIN(256,LV_MAX(0,fuel*256/10000));
+    int gap=scale(r,2);
     int len=mix(scale(r,2),scale(r,6),used);
-    int gap=scale(r,2)+mix(0,scale(r,4),strain);
+    gap+=mix(0,gap+len,strain);                     /* full bloom doubles the overall diameter */
+    len=mix(len,0,LV_MIN(256,2*morph));             /* arms fold away as the skull grows */
     for(int i=gap;i<gap+len;i++){
         int d=i*pop/256;
         if(!d) continue;
         dot(r,d,0,GAUGE); dot(r,-d,0,GAUGE); dot(r,0,d,GAUGE); dot(r,0,-d,GAUGE);
     }
+    if(morph) skull(r,morph);
     dot(r,0,0,WHITE);
 }
 static uint32_t tint(int a)
@@ -206,8 +221,10 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         r->active=true;
         int mv=(int)(v*1000+0.5f);
         qualify(r,ms,mv);
-        if(fresh) r->fmv=mv;
+        if(fresh) r->fmv=r->rest=mv;
         else {
+            uint32_t dr=LV_MIN(ms-r->fat,1000u);
+            r->rest=mv>r->rest?mv:r->rest-(int)((RET_REST_DECAY*dr+500)/1000);
             uint32_t dt=LV_MIN(ms-r->fat,1000u);
             r->fmv+=(int)((int64_t)(mv-r->fmv)*(int64_t)dt/(RET_MV_TAU+(int64_t)dt));
         }
@@ -218,12 +235,12 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         int charge=known?pct:(r->band>=4?0:vpct);
         int alert=LV_MAX(0,(int)r->band-1);
         if(known) alert=LV_MAX(alert,pct<=10?3:pct<=20?2:pct<=30?1:0);
-        int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->fmv-mv);   /* 6.9o: sag = smoothed rest voltage minus now */
-        int sag=LV_MAX(80,LV_MIN(400,smv))-80;
+        int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->rest-mv);   /* 6.9p: sag = resting voltage minus now */
+        int sag=(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)*320/(RET_SAG_FULL-RET_SAG_MIN);
         int fuel=animate(&r->fuel,charge*100,ms,350,fresh);
         int strain=animate(&r->strain,sag*256/320,ms,sag*256/320>r->strain.value?80:250,fresh);
         int alarm=animate(&r->alarm,alert*256,ms,alert==3?400:350,fresh);
-        /* 6.9o: skull retired */
+        animate(&r->centre,alert==3?256:0,ms,400,fresh);
         uint32_t age=ms-r->pop;
         int pop=age>=160?256:age>=120?293:(int)(age*256/120);
         r->color=tint(alarm);
