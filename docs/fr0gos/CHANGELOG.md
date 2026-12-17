@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9b
+- Centre dot: a soft dark halo round it so it shows on any background. It pops in on arm, dims when disarmed, swells slightly with battery sag under load and settles as the cell recovers, and gives one soft pulse when the battery colour steps. Still the CELL colour, still never flashes, 10 px max with the halo.
+
 ## 6.9
 - Live radio link in the right bar, between the log and the parts list, in the small spec font: LINK (packet rate and telemetry ratio), RADIO (current / max transmit power, DYN when dynamic), QUAD (video channel and telemetry link quality). Rate, current power and telemetry LQ come from ELRS link statistics; the ratio and the max power need the fr0g Pocket ELRS build 6.9.
 - Log rows 17 px apart (was 19) to make room.
