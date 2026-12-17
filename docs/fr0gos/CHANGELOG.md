@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9c
+- Centre dot: a little smaller (2.4 px core, was 3) and completely steady - no sag swell, no pulse. Its colour only changes once the CELL colour has held for 1.5 s, so a sagging pack flicking the readout between levels no longer makes it flicker.
+
 ## 6.9b
 - Centre dot: a soft dark halo round it so it shows on any background. It pops in on arm, dims when disarmed, swells slightly with battery sag under load and settles as the cell recovers, and gives one soft pulse when the battery colour steps. Still the CELL colour, still never flashes, 10 px max with the halo.
 

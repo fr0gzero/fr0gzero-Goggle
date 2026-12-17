@@ -1,11 +1,9 @@
 // 6.9b: the centre dot - see fr0g_reticle.h.
 //
-// Core: 3 px across at 720p (4.5 at 1080) in the CELL colour. Halo: a soft dark ring hugging it (about 1 px, 55%)
+// Core: 2.4 px across at 720p (3.6 at 1080) in the CELL colour. Halo: a soft dark ring hugging it (about 1 px, 55%)
 // so it shows on sky, snow and grass alike. Motion, all eased, nothing blinking:
 //   - arm: pops in from nothing with a small spring overshoot; disarm: eases to 55% and a touch smaller
-//   - sag: the live cell drops under throttle against its resting level - the dot swells with it, up to 5 px at
-//     0.30 V of sag, and settles back as the cell recovers (~150 ms)
-//   - colour step (white -> yellow -> orange -> red): one soft pulse, 1 px out and back in 250 ms
+//   - 6.9c: no swell and no pulse; colour moves only after the CELL colour has held 1.5 s, over ~400 ms
 // Why per pixel: the screen isn't built with LV_COLOR_SCREEN_TRANSP, so LVGL's own anti-aliasing over the
 // transparent video blends the edge with black and writes it opaque - a dark, jaggy rim. Here everything is
 // composited with straight alpha into the draw buffer.
@@ -14,8 +12,8 @@
 #include <math.h>
 #include <stdlib.h>
 
-#define DOT_R 1.5f    // core radius at 720p, px
-#define HALO_W 1.1f   // halo width past the core, px
+#define DOT_R 1.2f    // core radius at 720p, px (6.9c: was 1.5)
+#define HALO_W 1.0f   // halo width past the core, px
 #define HALO_A 0.55f
 #define MAX_R 3.6f    // core never past this (so core + halo stays inside 10 px)
 
@@ -29,6 +27,8 @@ typedef struct {
     bool pulse_on;
     int prev_armed;
     uint32_t prev_col;
+    lv_color_t col_t;   // the colour it is easing to
+    bool have_col;
     uint32_t sig;
 } ret_t;
 
@@ -117,22 +117,17 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
     if (R->prev_armed >= 0 && in->armed && !R->prev_armed && in->show)
         R->rad = 0, R->vel = 0;   // pop in
     R->prev_armed = in->armed;
+    // 6.9c: the colour only moves once the CELL colour has held for 1.5 s - a sagging pack flicks the readout
+    // between levels, and the dot must not flicker with it. No pulse, no swell: it's steady.
     const uint32_t cc = in->col.full & 0xFFFFFF;
-    if (R->prev_col && cc != R->prev_col && in->show)
-        R->pulse_t0 = ms, R->pulse_on = true;
-    R->prev_col = cc;
-    float pulse = 0;
-    if (R->pulse_on) {
-        const float e = (ms - R->pulse_t0) / 250.0f;
-        if (e >= 1)
-            R->pulse_on = false;
-        else
-            pulse = sinf(e * 3.14159f);   // out and back
-    }
+    if (cc != R->prev_col)
+        R->prev_col = cc, R->pulse_t0 = ms;   // pulse_t0: when the CELL colour last changed
+    if (!R->have_col || ms - R->pulse_t0 >= 1500)
+        R->col_t = in->col, R->have_col = true;
 
     // targets
-    float tr = in->armed ? DOT_R + clampf_(sag / 0.30f, 0, 1) * (2.5f - DOT_R) : DOT_R * 0.85f;
-    tr = fminf(tr + pulse * 1.0f, MAX_R);
+    (void)sag;
+    const float tr = in->armed ? DOT_R : DOT_R * 0.85f;
     const float ta = !in->show ? 0 : in->armed ? 0.95f : 0.55f;
     {   // spring: quick, a small overshoot
         const float stiff = 600.0f, damp = 34.0f;
@@ -140,9 +135,10 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
         R->rad = clampf_(R->rad + R->vel * dt, 0, MAX_R);
     }
     R->a += (ta - R->a) * k;
-    R->r += (in->col.ch.red / 255.0f - R->r) * k;
-    R->g += (in->col.ch.green / 255.0f - R->g) * k;
-    R->b += (in->col.ch.blue / 255.0f - R->b) * k;
+    const float kc = 1 - expf(-dt * 5.0f);   // ~400 ms colour change
+    R->r += (R->col_t.ch.red / 255.0f - R->r) * kc;
+    R->g += (R->col_t.ch.green / 255.0f - R->g) * kc;
+    R->b += (R->col_t.ch.blue / 255.0f - R->b) * kc;
 
     const uint32_t sig = ((uint32_t)lrintf(R->r * 63) | (uint32_t)lrintf(R->g * 63) << 6 | (uint32_t)lrintf(R->b * 63) << 12 |
                           (uint32_t)lrintf(R->a * 63) << 18) ^ (uint32_t)lrintf(R->rad * 40) << 24;
