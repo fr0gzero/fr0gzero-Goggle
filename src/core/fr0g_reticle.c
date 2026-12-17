@@ -6,7 +6,8 @@
 //   2  3.40-3.30  orange triangle r 2.6
 //   3  3.30-3.20  red triangle    r 3.6   (big and obvious)
 //   4  < 3.20 V   red skull       r 6.5   with a slow red glow breathing round it
-// Shapes are signed distances; moving between steps blends the two shapes, radius and colour over ~120 ms.
+// Shapes are signed distances; moving between steps blends the two shapes over 320 ms (cubic ease-in-out) while
+// the shape spins one full turn and the size springs in with a small overshoot (6.9i).
 // The halo is a soft dark ring hugging the shape (on the skull: a dark rim plus the red glow), composited with
 // straight alpha - LVGL's own anti-aliasing over the video (no LV_COLOR_SCREEN_TRANSP) leaves a dark jaggy rim.
 #include "fr0g_reticle.h"
@@ -27,9 +28,13 @@ typedef struct {
     float s;
     rgb_t c;
     float a, rad, morph, glow;
+    float rad_v;                      // 6.9i: radius spring velocity
+    float m_from, m_to, spin;         // 6.9i: the morph in flight, and the spin that rides it (radians)
+    uint32_t m_t0;
     float live;
     bool have_v;
     int step;
+    float cs, sn;                     // cos / sin of the spin, for the draw
     uint32_t last_ms;
     uint32_t sig;
 } ret_t;
@@ -121,7 +126,8 @@ static void draw_cb(lv_event_t *e) {
             const float px = x + 0.5f - cx, py = y + 0.5f - cy;
             if (px * px + py * py > reach * reach)
                 continue;
-            const float sd = sd_shape(px, py, rc, R->morph);
+            const float rx = px * R->cs + py * R->sn, ry = -px * R->sn + py * R->cs;   // 6.9i: the spin
+            const float sd = sd_shape(rx, ry, rc, R->morph);
             float orr = 0, og = 0, ob = 0, oa = 0;
             if (glow > 0.004f && sd > 0)   // the skull's glow, outside the shape
                 over(&orr, &og, &ob, &oa, C_SKULL.r, C_SKULL.g * 0.6f, C_SKULL.b * 0.6f, glow * expf(-sd / (1.3f * s)));
@@ -143,7 +149,7 @@ static void free_cb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_targ
 
 lv_obj_t *ret_create(lv_obj_t *parent, int cx, int cy, float s) {
     ret_t *R = calloc(1, sizeof(*R));
-    R->s = s, R->c = C_WHITE, R->rad = STEP_R[0];
+    R->s = s, R->c = C_WHITE, R->rad = STEP_R[0], R->cs = 1;
     const int box = (int)ceilf(2 * (SKULL_R * 1.1f + HALO_W + GLOW_W + 1.5f) * s) + 2;
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
@@ -186,17 +192,32 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
         while (step > 0 && R->live >= STEP_V[step - 1] + 0.02f)
             step--;
     }
-    R->step = step;
-
-    R->morph += ((float)step - R->morph) * km;
-    R->rad += ((in->armed ? STEP_R[step] : STEP_R[0] * 0.85f) - R->rad) * km;
+    // 6.9i: a step change is a timed move, not an exponential snap: 320 ms, ease-in-out, the shape spinning one
+    // full turn as it morphs (so it always lands upright) while the size rides a spring with a little overshoot.
+    // Every frame of it is drawn.
+    if (step != R->step) {
+        R->m_from = R->morph, R->m_to = (float)step, R->m_t0 = ms;
+        R->step = step;
+    }
+    {
+        const float u = clampf_((ms - R->m_t0) / 320.0f, 0, 1);
+        const float e = u < 0.5f ? 4 * u * u * u : 1 - powf(-2 * u + 2, 3) / 2;   // cubic in-out
+        R->morph = R->m_from + (R->m_to - R->m_from) * e;
+        R->spin = u < 1 ? e * 6.2831853f * (R->m_to > R->m_from ? 1 : -1) : 0;   // clockwise going down, back going up
+        R->cs = cosf(R->spin), R->sn = sinf(R->spin);
+    }
+    {
+        const float tr = in->armed ? STEP_R[step] : STEP_R[0] * 0.85f, stiff = 260.0f, damp = 22.0f;   // ~10% overshoot
+        R->rad_v += (stiff * (tr - R->rad) - damp * R->rad_v) * dt;
+        R->rad = clampf_(R->rad + R->rad_v * dt, 0, SKULL_R * 1.1f);
+    }
     R->c = mixc(R->c, in->armed ? STEP_C[step] : C_WHITE, km);
     R->a += ((!in->show ? 0 : in->armed ? 0.95f : 0.55f) - R->a) * ka;
     const float gl = step == 4 ? 0.45f + 0.25f * sinf(ms / 1000.0f * 6.2832f * 0.8f) : 0;   // slow breathing glow
     R->glow += (gl - R->glow) * km;
 
     const uint32_t sig = ((uint32_t)lrintf(R->c.r * 31) | (uint32_t)lrintf(R->c.g * 31) << 5 | (uint32_t)lrintf(R->c.b * 31) << 10) ^
-                         (uint32_t)lrintf(R->a * 31) << 15 ^ (uint32_t)lrintf(R->rad * 20) << 20 ^ (uint32_t)lrintf(R->morph * 40) << 9 ^
+                         (uint32_t)lrintf(R->a * 31) << 15 ^ (uint32_t)lrintf(R->rad * 60) << 20 ^ (uint32_t)lrintf(R->morph * 200) << 9 ^ (uint32_t)lrintf(R->spin * 300) << 3 ^
                          (uint32_t)lrintf(R->glow * 60) << 26;
     if (sig != R->sig) {
         R->sig = sig;
