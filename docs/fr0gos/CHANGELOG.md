@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9h
+- Centre dot reworked into five clear steps on the live cell, each its own shape, colour and size: above 3.50 V a small white dot; 3.50-3.40 yellow diamond; 3.40-3.30 orange triangle; 3.30-3.20 big red triangle; under 3.20 V a glowing red skull. Snaps between steps in about 120 ms both ways (0.02 V hysteresis going back up) and drops straight back to the dot when the voltage recovers.
+
 ## 6.9g
 - Centre dot morphs shape with the voltage as its colour changes, slowly (~350 ms): circle (healthy, white) -> diamond (yellow) -> four-point star (orange) -> warning triangle (red, deep red under 3.30 V with the heartbeat pulse), and back the same way as the cell recovers. A touch bigger through the diamond and star range so the shape reads.
 

@@ -1,8 +1,13 @@
 #pragma once
-// 6.9d: the centre dot - its own battery gauge, independent of the CELL readout. A small dot with a soft dark
-// halo (reads on any background) whose colour follows the live cell voltage within ~60 ms, and which pulses big
-// for a moment when the pack sags (never staying big more than about half a second). Under 3.30 V it goes into
-// warning: deep dark red, with a slow pulse. Drawn per pixel with true alpha (no dark jaggy rim).
+// 6.9h: the centre dot - a battery gauge you can read without thinking. Five clear steps on the live cell, each
+// its own shape, colour and size, so 3.5 / 3.4 / 3.3 / 3.2 can't be confused:
+//   above 3.50 V  small white dot
+//   3.50-3.40 V   yellow diamond
+//   3.40-3.30 V   orange triangle
+//   3.30-3.20 V   big red triangle
+//   under 3.20 V  a glowing red skull
+// It snaps between steps in ~120 ms both ways and drops straight back to the dot when the voltage recovers.
+// Dark halo for contrast on any background; the skull glows. Drawn per pixel with true alpha.
 #include "lvgl/lvgl.h"
 #include <stdbool.h>
 #include <stdint.h>
