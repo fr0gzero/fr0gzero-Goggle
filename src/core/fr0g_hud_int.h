@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "6.8c"
+#define FR0G_VERSION "6.9"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -91,6 +91,20 @@ void fr0g_tlm_tick(uint32_t ms);
 void fr0g_tlm_crsf(const uint8_t *f, int len);
 void fr0g_modes_io(uint32_t ms, bool armed);   // 6.6g: the learned mode switches, read/written off the link
 extern int fr0g_radio_model;          // 6.6: receiver number of the model picked on the radio, -1 unknown
+// 6.9: radio link for the HUD. From ELRS link statistics (any ELRS radio) and the fr0g TX build's model frame.
+typedef struct {
+    int rate;        // packet rate, expresslrs_RFrates_e, -1 unknown
+    int up_mw;       // radio's current transmit power, mW, -1 unknown
+    int dn_rssi;     // telemetry (quad -> radio) RSSI, dBm, 0 unknown
+    int dn_lq;       // telemetry link quality, %, -1 unknown
+    int tlm_denom;   // telemetry ratio 1:n (1 = off), -1 unknown (needs the fr0g TX build)
+    int max_mw;      // radio's power setting, mW, -1 unknown
+    int dyn;         // dynamic power on
+} fr0g_link_t;
+extern fr0g_link_t FL;
+bool fr0g_link_fresh(void);    // link statistics seen in the last 3 s
+bool fr0g_radio_fresh(void);   // the fr0g TX build's link settings seen in the last 3 s
+const char *fr0g_rate_name(int rate);
 void fr0g_quad_reset(void);           // 6.7j (fr0g_tlm.c): the radio picked another quad - forget the last one
 extern volatile uint32_t fr0g_quad_epoch;
 void fr0g_model_select(uint8_t id);   // 6.3 (elrs.c): radio model -> HDZero / analog

@@ -255,6 +255,25 @@ void fr0g_quad_reset(void) {
         az[c] = -1;
     fr0g_quad_epoch++;
 }
+// 6.9: radio link for the HUD
+fr0g_link_t FL = {.rate = -1, .up_mw = -1, .dn_lq = -1, .tlm_denom = -1, .max_mw = -1};
+static uint32_t fl_ms, fr_ms;
+bool fr0g_link_fresh(void) { return fl_ms && wall_ms() - fl_ms < 3000; }
+bool fr0g_radio_fresh(void) { return fr_ms && wall_ms() - fr_ms < 3000; }
+const char *fr0g_rate_name(int r) {
+    static const char *N24[] = {"25Hz", "50Hz", "100Hz", "100 FULL", "150Hz", "200Hz", "200 FULL", "250Hz", "333 FULL", "500Hz",
+                                "D250", "D500", "F500", "F1000", "DK250", "DK500", "K1000"};
+    static const char *N9[] = {"25Hz", "50Hz", "100Hz", "100 FULL", "150Hz", "200Hz", "200 FULL", "250Hz", "333 FULL", "500Hz", "D50", "K1000"};
+    if (r >= 20 && r <= 36)
+        return N24[r - 20];
+    if (r >= 0 && r <= 11)
+        return N9[r];
+    if (r == 100)
+        return "X100 FULL";
+    if (r == 101)
+        return "X150";
+    return "--";
+}
 bool fr0g_rs_fresh(void) { return rs_ms && wall_ms() - rs_ms < 300; }
 uint32_t fr0g_rs_stamp(void) { return rs_ms; }
 // k: 0 yaw, 1 throttle, 2 roll, 3 pitch
@@ -294,6 +313,17 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
     }
     if (len >= 6 && f[2] == 0x0C && f[3] == 0xF3) {   // 6.3: the radio's selected model (fr0g ELRS TX build)
         fr0g_model_select(f[4]);
+        if (len >= 11 && f[1] >= 9) {   // 6.9: the fr0g TX build also sends its link settings
+            static const int PWR_MW[8] = {10, 25, 50, 100, 250, 500, 1000, 2000};
+            FL.tlm_denom = f[5];
+            FL.max_mw = f[7] < 8 ? PWR_MW[f[7]] : -1;
+            FL.dyn = f[8];
+            if (!fr0g_link_fresh()) {   // no link statistics yet: the radio's own idea of rate and power
+                FL.up_mw = f[6] < 8 ? PWR_MW[f[6]] : -1;
+                FL.rate = f[9] != 0xFF ? f[9] : -1;
+            }
+            fr_ms = wall_ms();
+        }
         return;
     }
     if (len >= 26 && f[2] == 0x16 && f[1] >= 24) {   // the radio's sticks: any video source, and not a sign of a quad
@@ -334,6 +364,17 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
         D.rssi_dbm = r < 0 ? r : -r;
     }
         D.lq = p[2];
+        if (pl >= 7) {   // 6.9: packet rate and the radio's current power
+            static const int CRSF_MW[9] = {0, 10, 25, 100, 500, 1000, 2000, 250, 50};
+            FL.rate = p[5];
+            FL.up_mw = p[6] < 9 ? CRSF_MW[p[6]] : -1;
+            fl_ms = wall_ms();
+        }
+        if (pl >= 9) {   // telemetry (downlink) RSSI and LQ
+            const int r = (int8_t)p[7];
+            FL.dn_rssi = r < 0 ? r : -r;
+            FL.dn_lq = p[8];
+        }
         break;
     case 0x1E: {   // attitude: pitch, roll, yaw, int16 rad * 10000
         if (pl < 6)

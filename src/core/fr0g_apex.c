@@ -95,6 +95,7 @@ typedef struct {
     lv_obj_t *quad_l;   // 6.7: the power cluster's QUAD label - says LAND NOW when the pack is done
     lv_obj_t *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
     lv_obj_t *logt[4], *loge[4], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
+    lv_obj_t *lnk_l[3], *lnk_v[3];   // 6.9: live radio link, between the log and the specs
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
     odo_t tim, cell, mah, lq, core;
     chip_t chip[2];
@@ -2058,12 +2059,17 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     txt(Rc, lb, AX_DIM, 0, S(512), "LOG");
     for (int i = 0; i < 4; i++) {
-        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(528 + i * 19), "");
-        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(528 + i * 19), "");
+        u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(528 + i * 17), "");   // 6.9: 17 apart (was 19) to make room for the link
+        u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(528 + i * 17), "");
         lv_label_set_recolor(u->loge[i], true);
     }
     u->log_tab = fill(Rb, x0 - S(7), S(528) + S(5), S(2), S(10), AX_RED);
     lv_obj_add_flag(u->log_tab, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) {   // 6.9: the radio link, live: rate and telemetry ratio, radio power, quad side
+        static const char *LL[3] = {"LINK", "RADIO", "QUAD"};
+        u->lnk_l[i] = txt(Rc, t11, AX_DIM, 0, S(597 + i * 15), LL[i]);
+        u->lnk_v[i] = rlab(Rc, t11, AX_INK, iw, S(597 + i * 15), S(110));
+    }
     for (int i = 0; i < 4; i++) {
         u->spec_l[i] = txt(Rc, t11, AX_DIM, 0, S(646 + i * 16), "");
         u->spec_v[i] = rlab(Rc, t11, AX_INK, iw, S(646 + i * 16), S(100));
@@ -2924,6 +2930,31 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_hidden(u->log_tab, age >= 3000);
             if (age < 3000)
                 set_bgo(u->log_tab, (lv_opa_t)(age < 2400 ? 255 : 255 * (3000 - age) / 600));
+        }
+        {   // 6.9: the radio link
+            static char l1[24], l2[28], l3[28];
+            const bool lf = fr0g_link_fresh(), rf = fr0g_radio_fresh();
+            char ratio[8];
+            if (rf && FL.tlm_denom > 1)
+                snprintf(ratio, sizeof(ratio), "1:%d", FL.tlm_denom);
+            else
+                snprintf(ratio, sizeof(ratio), "%s", rf && FL.tlm_denom == 1 ? "TLM OFF" : "");
+            if (lf || rf)
+                snprintf(l1, sizeof(l1), "%s  %s", fr0g_rate_name(FL.rate), ratio);
+            else
+                snprintf(l1, sizeof(l1), "--");
+            if ((lf || rf) && FL.up_mw > 0) {
+                if (rf && FL.max_mw > 0)
+                    snprintf(l2, sizeof(l2), "%d/%d mW%s", FL.up_mw, FL.max_mw, FL.dyn ? " DYN" : "");
+                else
+                    snprintf(l2, sizeof(l2), "%d mW", FL.up_mw);
+            } else
+                snprintf(l2, sizeof(l2), "--");
+            if (lf && FL.dn_lq >= 0)
+                snprintf(l3, sizeof(l3), "%s  TLM %d%%", FG.ch, FL.dn_lq);
+            else
+                snprintf(l3, sizeof(l3), "%s", FG.ch[0] ? FG.ch : "--");
+            set_txt(u->lnk_v[0], l1), set_txt(u->lnk_v[1], l2), set_txt(u->lnk_v[2], l3);
         }
         for (int i = 0; i < 4; i++) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
