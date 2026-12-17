@@ -1,4 +1,4 @@
-// 6.9n: centre dot - Orbit; continuous 360 deg ring drains pixel by pixel from smoothed cell voltage; landing bracket removed; skull grows from centre
+// 6.9o: centre dot - dynamic plus: arm length = battery used, gap = live sag (bloom), colour = severity, dot fixed
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>
