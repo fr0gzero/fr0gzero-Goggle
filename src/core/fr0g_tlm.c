@@ -5,6 +5,7 @@
  * HDZero quads keep using the richer OSD-stream packet.
  */
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -120,40 +121,78 @@ static void modes_save(void) {
     if (mm_quad[0])
         mm_dirty = true;
 }
-void fr0g_modes_io(uint32_t ms, bool armed) {
-    static uint32_t last;
-    if (mm_need_load) {
-        mm_need_load = false;
-        char q[16], k[8];
-        snprintf(q, sizeof(q), "%s", mm_quad);
+// 6.9f: the SD work moves off the UI thread too. A slow or stuck card (5-1's recording showed one struggling) could
+// hold the UI thread inside a file call and freeze the whole HUD for good. Now a short-lived background thread does
+// the reading and writing on a copy of the data; the UI only hands jobs over and picks results up, never waits.
+typedef struct {
+    char quad[16];
+    int8_t ch[NMB], n[NMB], st[NMB][3];
+} mm_job_t;
+static mm_job_t io_job, io_res;
+static volatile bool io_busy, io_res_ready;
+static int io_kind;   // 1 load, 2 save
+static void *modes_io_thread(void *arg) {
+    (void)arg;
+    char k[8];
+    if (io_kind == 1) {
         for (int b = 0; b < NMB; b++) {
-            if (mm_ch[b] >= 0)
-                continue;   // learned something already this session: keep it
-            int8_t st[3];
             for (int z = 0; z < 3; z++) {
                 snprintf(k, sizeof(k), "m%d_z%d", b, z);
-                st[z] = (int8_t)ini_getl(q, k, -1, MODES_INI);
+                io_res.st[b][z] = (int8_t)ini_getl(io_job.quad, k, -1, MODES_INI);
             }
             snprintf(k, sizeof(k), "m%d_ch", b);
-            const int ch = (int)ini_getl(q, k, -1, MODES_INI);
+            io_res.ch[b] = (int8_t)ini_getl(io_job.quad, k, -1, MODES_INI);
             snprintf(k, sizeof(k), "m%d_n", b);
-            const int n = (int)ini_getl(q, k, 0, MODES_INI);
-            memcpy(mm_st[b], st, 3), mm_ch[b] = (int8_t)ch, mm_n[b] = (int8_t)n;
+            io_res.n[b] = (int8_t)ini_getl(io_job.quad, k, 0, MODES_INI);
         }
+        memcpy(io_res.quad, io_job.quad, sizeof(io_res.quad));
+        io_res_ready = true;
+    } else {
+        for (int b = 0; b < NMB; b++) {
+            snprintf(k, sizeof(k), "m%d_ch", b);
+            ini_putl(io_job.quad, k, io_job.ch[b], MODES_INI);
+            snprintf(k, sizeof(k), "m%d_n", b);
+            ini_putl(io_job.quad, k, io_job.n[b], MODES_INI);
+            for (int z = 0; z < 3; z++) {
+                snprintf(k, sizeof(k), "m%d_z%d", b, z);
+                ini_putl(io_job.quad, k, io_job.st[b][z], MODES_INI);
+            }
+        }
+    }
+    io_busy = false;
+    return NULL;
+}
+static void io_start(int kind) {
+    pthread_t t;
+    io_kind = kind, io_busy = true;
+    if (pthread_create(&t, NULL, modes_io_thread, NULL) == 0)
+        pthread_detach(t);
+    else
+        io_busy = false;
+}
+void fr0g_modes_io(uint32_t ms, bool armed) {
+    static uint32_t last;
+    if (io_res_ready) {   // a load finished: take what it found, for the quad it was for
+        io_res_ready = false;
+        if (!strcmp(io_res.quad, mm_quad))
+            for (int b = 0; b < NMB; b++)
+                if (mm_ch[b] < 0)   // learned something already this session: keep it
+                    memcpy(mm_st[b], io_res.st[b], 3), mm_ch[b] = io_res.ch[b], mm_n[b] = io_res.n[b];
+    }
+    if (io_busy)
+        return;
+    if (mm_need_load) {
+        mm_need_load = false;
+        snprintf(io_job.quad, sizeof(io_job.quad), "%s", mm_quad);
+        io_start(1);
+        return;
     }
     if (mm_dirty && !armed && ms - last > 5000 && mm_quad[0]) {
         mm_dirty = false, last = ms;
-        char k[8];
-        for (int b = 0; b < NMB; b++) {
-            snprintf(k, sizeof(k), "m%d_ch", b);
-            ini_putl(mm_quad, k, mm_ch[b], MODES_INI);
-            snprintf(k, sizeof(k), "m%d_n", b);
-            ini_putl(mm_quad, k, mm_n[b], MODES_INI);
-            for (int z = 0; z < 3; z++) {
-                snprintf(k, sizeof(k), "m%d_z%d", b, z);
-                ini_putl(mm_quad, k, mm_st[b][z], MODES_INI);
-            }
-        }
+        snprintf(io_job.quad, sizeof(io_job.quad), "%s", mm_quad);
+        memcpy(io_job.ch, mm_ch, sizeof(io_job.ch)), memcpy(io_job.n, mm_n, sizeof(io_job.n));
+        memcpy(io_job.st, mm_st, sizeof(io_job.st));
+        io_start(2);
     }
 }
 static void modes_from_radio(const float *aux, int n) {

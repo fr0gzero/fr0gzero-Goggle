@@ -72,8 +72,8 @@ static void draw_cb(lv_event_t *e) {
         return;
     lv_area_t a, clip;
     lv_obj_get_coords(obj, &a);
-    if (!_lv_area_intersect(&clip, &a, dc->clip_area))
-        return;
+    if (!_lv_area_intersect(&clip, &a, dc->clip_area) || !_lv_area_intersect(&clip, &clip, dc->buf_area))
+        return;   // 6.9f: never touch a pixel outside the buffer LVGL handed us
     const int bw = lv_area_get_width(dc->buf_area);
     lv_color_t *buf = dc->buf;
     const float cx = (a.x1 + a.x2 + 1) * 0.5f, cy = (a.y1 + a.y2 + 1) * 0.5f;

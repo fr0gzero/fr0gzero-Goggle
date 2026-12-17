@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9f
+- No SD card access on the UI thread any more: the learned mode switches and the per-quad records are read and written by a short-lived background thread on a copy. A slow or stuck card could block a file call on the UI thread and freeze the whole HUD for good (4-2, 17 Dec).
+- The centre dot never draws outside the buffer LVGL gives it.
+
 ## 6.9e
 - Centre dot grows as the cell gets low: noticeably bigger at 3.40 V, bigger again at 3.35 V, big under 3.30 V with the deep-red heartbeat pulse. Sag pulses still ride on top and fall back inside half a second.
 

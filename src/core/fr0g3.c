@@ -8,6 +8,7 @@
  * Works the same from the HDZero OSD stream and from ELRS telemetry (analog quads); analog needs a telemetry
  * ratio of 1:4 or better at 250 Hz+ or flips are sampled too coarsely to see.
  */
+#include <pthread.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -114,25 +115,83 @@ enum { T_FLIP, T_ROLL, T_YAW };
 #define REC_FILE "/mnt/extsd/fr0g/records.ini"
 static char rec_name[8] = "";
 static int rec_g10, rec_spin, rec_tricks, rec_tenths, rec_air;   // rec_air: this craft's total airtime, tenths
+// 6.9f: the file work runs on a short-lived background thread, on a copy - a slow SD card must never hold the UI
+// thread (a stuck file call there freezes the whole HUD). Loads land a moment later; a save asked for while one is
+// running goes out once it's done.
+typedef struct {
+    char name[8];
+    int g10, spin, tricks, tenths, air;
+} rec_t;
+static rec_t rec_job, rec_got;
+static volatile bool rec_busy, rec_got_ready, rec_save_pending;
+static int rec_kind;   // 1 load, 2 save
+static void *rec_thread(void *arg) {
+    (void)arg;
+    if (rec_kind == 1) {
+        rec_got = rec_job;
+        rec_got.g10 = ini_getl(rec_job.name, "max_g10", 0, REC_FILE);
+        rec_got.spin = ini_getl(rec_job.name, "fastest_spin", 0, REC_FILE);
+        rec_got.tricks = ini_getl(rec_job.name, "tricks", 0, REC_FILE);
+        rec_got.tenths = ini_getl(rec_job.name, "flight_tenths", 0, REC_FILE);
+        rec_got.air = ini_getl(rec_job.name, "airtime_tenths", 0, REC_FILE);
+        rec_got_ready = true;
+    } else {
+        mkdir("/mnt/extsd/fr0g", 0755);
+        ini_putl(rec_job.name, "max_g10", rec_job.g10, REC_FILE);
+        ini_putl(rec_job.name, "fastest_spin", rec_job.spin, REC_FILE);
+        ini_putl(rec_job.name, "tricks", rec_job.tricks, REC_FILE);
+        ini_putl(rec_job.name, "flight_tenths", rec_job.tenths, REC_FILE);
+        ini_putl(rec_job.name, "airtime_tenths", rec_job.air, REC_FILE);
+    }
+    rec_busy = false;
+    return NULL;
+}
+static bool rec_start(int kind) {
+    pthread_t t;
+    rec_kind = kind, rec_busy = true;
+    if (pthread_create(&t, NULL, rec_thread, NULL) == 0) {
+        pthread_detach(t);
+        return true;
+    }
+    rec_busy = false;
+    return false;
+}
+static bool rec_want_load;
 static void rec_load(const char *cn) {
     if (!cn[0] || strcmp(cn, rec_name) == 0)
         return;
     snprintf(rec_name, sizeof(rec_name), "%s", cn);
-    rec_g10 = ini_getl(cn, "max_g10", 0, REC_FILE);
-    rec_spin = ini_getl(cn, "fastest_spin", 0, REC_FILE);
-    rec_tricks = ini_getl(cn, "tricks", 0, REC_FILE);
-    rec_tenths = ini_getl(cn, "flight_tenths", 0, REC_FILE);
-    rec_air = ini_getl(cn, "airtime_tenths", 0, REC_FILE);
+    rec_g10 = rec_spin = rec_tricks = rec_tenths = rec_air = 0;
+    rec_want_load = true;
 }
 static void rec_save(void) {
-    if (!rec_name[0])
+    if (rec_name[0])
+        rec_save_pending = true;
+}
+static void rec_io(void) {   // every tick, from the UI: hand jobs over, take results, never wait
+    if (rec_got_ready) {
+        rec_got_ready = false;
+        if (!strcmp(rec_got.name, rec_name)) {   // keep anything this session already beat
+            if (rec_got.g10 > rec_g10) rec_g10 = rec_got.g10;
+            if (rec_got.spin > rec_spin) rec_spin = rec_got.spin;
+            if (rec_got.tricks > rec_tricks) rec_tricks = rec_got.tricks;
+            if (rec_got.tenths > rec_tenths) rec_tenths = rec_got.tenths;
+            if (rec_got.air > rec_air) rec_air = rec_got.air;
+        }
+    }
+    if (rec_busy)
         return;
-    mkdir("/mnt/extsd/fr0g", 0755);
-    ini_putl(rec_name, "max_g10", rec_g10, REC_FILE);
-    ini_putl(rec_name, "fastest_spin", rec_spin, REC_FILE);
-    ini_putl(rec_name, "tricks", rec_tricks, REC_FILE);
-    ini_putl(rec_name, "flight_tenths", rec_tenths, REC_FILE);
-    ini_putl(rec_name, "airtime_tenths", rec_air, REC_FILE);
+    if (rec_want_load) {
+        rec_want_load = false;
+        memset(&rec_job, 0, sizeof(rec_job));
+        snprintf(rec_job.name, sizeof(rec_job.name), "%s", rec_name);
+        rec_start(1);
+    } else if (rec_save_pending && rec_name[0]) {
+        rec_save_pending = false;
+        rec_job = (rec_t){.g10 = rec_g10, .spin = rec_spin, .tricks = rec_tricks, .tenths = rec_tenths, .air = rec_air};
+        snprintf(rec_job.name, sizeof(rec_job.name), "%s", rec_name);
+        rec_start(2);
+    }
 }
 
 // the current craft's records (for the boot console)
@@ -197,6 +256,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
     if (cn[0] == 'M' && cn[1] == 'K')
         cn += cn[2] == '.' ? 3 : 2;
     rec_load(cn);
+    rec_io();
     const bool armed = D.flags & 1;
     const bool sticks = !D.analog || D.has_fr0g || fr0g_rs_fresh();
 
