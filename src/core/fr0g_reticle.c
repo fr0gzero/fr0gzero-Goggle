@@ -10,10 +10,17 @@
 #define RET_MV_FULL 4200
 #endif
 #ifndef RET_MV_EMPTY
-#define RET_MV_EMPTY 3300
+#define RET_MV_EMPTY 3400   /* 6.9r: arms reach full length at 3.40 V */
 #endif
 /* 6.9p: bloom starts at RET_SAG_MIN mV below the resting voltage and is full at RET_SAG_FULL.
    The resting voltage jumps up instantly and decays at RET_REST_DECAY mV/s, so it tracks the pack draining. */
+/* 6.9r: below RET_MV_FLOOR (live voltage) the cross goes fully bloomed and red. */
+#ifndef RET_MV_FLOOR
+#define RET_MV_FLOOR 3400
+#endif
+#ifndef RET_BLOOM
+#define RET_BLOOM 3
+#endif
 #ifndef RET_SAG_MIN
 #define RET_SAG_MIN 40
 #endif
@@ -39,7 +46,7 @@
 #error "Requires LV_COLOR_DEPTH 32"
 #endif
 /* Native pixel masks. All dimensions are odd so the aim point is exact. */
-enum { MAXSIDE=73, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
+enum { MAXSIDE=189, CLEAR=0, BLACK, WHITE, DIM, GAUGE, GATE, RED };
 /* Palette indexes start at zero. */
 typedef struct { int from, to, value; uint32_t at, duration; } tween_t;
 typedef struct {
@@ -54,7 +61,7 @@ typedef struct {
     uint32_t color;
 } ret_t;
 static const lv_obj_class_t ret_class={.base_class=&lv_obj_class,.instance_size=sizeof(ret_t)};
-static int side(const ret_t *r){return r->large?73:49;}   /* 6.9q: room for longer arms plus a 2x bloom */
+static int side(const ret_t *r){return r->large?189:125;}   /* 6.9r: room for double-range arms plus a 3x bloom */
 static int scale(const ret_t *r,int x){return r->large?(3*x+1)/2:x;}
 static int mix(int a,int b,int t){return (a*(256-t)+b*t+128)/256;}
 static int animate(tween_t *a,int target,uint32_t now,unsigned duration,bool reset)
@@ -141,8 +148,8 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
     int morph=r->centre.value;
     int used=256-LV_MIN(256,LV_MAX(0,fuel*256/10000));
     int gap=scale(r,2);
-    int len=mix(scale(r,5),scale(r,9),used);       /* 6.9q: +3 px */
-    gap+=mix(0,gap+len,strain);                     /* full bloom doubles the overall diameter */
+    int len=mix(scale(r,5),scale(r,13),used);      /* 6.9r: length effect doubled (5 -> 13 px) */
+    gap+=mix(0,RET_BLOOM*(gap+len),strain);         /* 6.9r: bloom tripled - full bloom is 4x the resting size */
     len=mix(len,0,LV_MIN(256,2*morph));             /* arms fold away as the skull grows */
     for(int i=gap;i<gap+len;i++){
         int d=i*pop/256;
@@ -256,6 +263,8 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         if(known) alert=LV_MAX(alert,pct<=10?3:pct<=20?2:pct<=30?1:0);
         int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->rest-mv);   /* 6.9p: sag = resting voltage minus now */
         int sag=(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)*320/(RET_SAG_FULL-RET_SAG_MIN);
+        bool floor=mv<RET_MV_FLOOR;
+        if(floor) sag=320;                         /* 6.9r: under 3.40 V = max bloom */
         int fuel=animate(&r->fuel,charge*100,ms,350,fresh);
         int strain=animate(&r->strain,sag*256/320,ms,sag*256/320>r->strain.value?80:250,fresh);
         int alarm=animate(&r->alarm,alert*256,ms,alert==3?400:350,fresh);
@@ -269,6 +278,7 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
             r->hpk=LV_MAX(r->hpk,score);
         } else r->punching=false;
         if(fresh){r->hpk=0; r->punching=false;}
+        if(floor) r->hpk=384;                      /* 6.9r: under 3.40 V = red */
         r->color=health_tint(animate(&r->health,r->hpk,ms,300,fresh));
         paint(r,fuel,strain,alarm,pop);
     }
