@@ -39,10 +39,12 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "6.9k"
+#define FR0G_VERSION "6.9l"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
+void fr0g_batt_seen(void);                       // 6.9l: stamp a received FC battery value
+uint32_t fr0g_batt_age_ms(void);                 // 6.9l: ms since the last FC battery value (UINT32_MAX = never)
 float fr0g_batt_cv(void);                        // smoothed cell voltage, V (<0 = none)
 
 // ---- fr0gOS 3.0 engine (fr0g3.c)

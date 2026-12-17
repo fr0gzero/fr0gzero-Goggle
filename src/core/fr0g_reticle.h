@@ -1,4 +1,4 @@
-// 6.9k: centre dot - ring drain (ChatGPT build, chosen by Tom): white ring, quarter drains at 3.60/3.50/3.40 V, skull morph at 3.30 V.
+// 6.9l: centre dot - Orbit (fuel sectors, sag gates, return line, land bracket, skull morph, ? when stale)
 #ifndef FR0G_RETICLE_H
 #define FR0G_RETICLE_H
 #include <stdbool.h>
@@ -7,13 +7,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+typedef struct { bool show, armed; float cell; } ret_in_t;
 typedef struct {
-    bool show, armed;
-    float cell; /* volts per cell, zero if unavailable */
-} ret_in_t;
-lv_obj_t *ret_create(lv_obj_t *parent, int cx, int cy, float s);
-/* Absolute monotonic milliseconds, wrapping at UINT32_MAX. GUI thread. */
-void ret_tick(lv_obj_t *obj, uint32_t ms, const ret_in_t *in);
+    ret_in_t base;
+    int remaining_pct; /* 0..100 calibrated usable budget, -1 unavailable */
+    int sag_mv;        /* positive per-cell dip in mV, -1 unavailable */
+    uint32_t age_ms;   /* time since last valid battery packet */
+} ret_power_t;
+lv_obj_t *ret_create(lv_obj_t *parent,int cx,int cy,float s);
+void ret_tick(lv_obj_t *obj,uint32_t ms,const ret_in_t *in);
+void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in);
 #ifdef __cplusplus
 }
 #endif

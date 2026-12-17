@@ -1440,6 +1440,7 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
         if (col == DAT_COL) {
             const uint16_t *p = rb + DAT_COL;
             D.cv = dec(p[1]) * 200 + dec(p[2]);
+            fr0g_batt_seen();
             D.da = dec(p[3]) * 200 + dec(p[4]);
             D.mah = dec(p[5]) * 200 + dec(p[6]);
             D.lq = dec(p[7]);
@@ -1505,6 +1506,11 @@ void fr0g_batt_update(uint32_t ms) {
 }
 int fr0g_batt_level(void) { return batt_lvl; }
 float fr0g_batt_cv(void) { return batt_cv / 100.0f; }
+// 6.9l: battery packet freshness for the centre dot (same clock as now_ms)
+static volatile uint32_t batt_seen_ms;
+static volatile bool batt_seen_any;
+void fr0g_batt_seen(void) { batt_seen_ms = now_ms(), batt_seen_any = true; }
+uint32_t fr0g_batt_age_ms(void) { return batt_seen_any ? now_ms() - batt_seen_ms : UINT32_MAX; }
 lv_color_t fr0g_batt_col(lv_color_t base, uint32_t ms) {
     switch (batt_lvl) {
     case 1:

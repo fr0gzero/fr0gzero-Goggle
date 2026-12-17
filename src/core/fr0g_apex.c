@@ -3275,9 +3275,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->quad_l, land ? "LAND NOW" : "BATTERY");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
-            // 6.9d: the centre dot - its own live-voltage colour and sag pulses (fr0g_reticle.c)
-            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed, .cell = fr0g_batt_cv()};
-            ret_tick(u->xhair, ms, &ri);
+            // 6.9l: the centre dot - Orbit (fr0g_reticle.c). Raw per-cell volts (the module qualifies them itself),
+            // age from the last FC battery value. No verified pack capacity or sag model yet, so both are -1 (unknown):
+            // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
+            const ret_power_t rp = {.base = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed,
+                                             .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
+                                    .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms()};
+            ret_tick_power(u->xhair, ms, &rp);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,

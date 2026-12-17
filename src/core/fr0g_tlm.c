@@ -393,6 +393,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             const int dv = (int)be(p, 2);
             const int cells = dv > 0 ? (dv + 42) / 43 : 1;
             D.cv = dv * 10 / (cells ? cells : 1);
+            fr0g_batt_seen();
         }
         break;
     case 0x14:   // link statistics: rssi1, rssi2, LQ, snr, antenna, mode, power, d-rssi, d-LQ, d-snr
@@ -485,6 +486,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             if (rx_tenths < D.tenths - 20 || rx_tenths > D.tenths || !(D.flags & 1))
                 D.tenths = rx_tenths;
             D.cv = (int)be(q + 13, 2);
+            fr0g_batt_seen();
             D.thr = q[15];
             int sum = 0;
             for (int i = 0; i < 4; i++)
@@ -530,6 +532,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
                 sum += (D.mot[i] = (int)v[5 + i]);
             D.rpm200 = sum / 4 / 200;
             D.cv = (int)(v[9] >> 8);
+            fr0g_batt_seen();
             D.thr = (int)(v[9] & 0xFF);
             D.has_fr0g = fr0g_seen = true;
             since_fr0g = 0;
