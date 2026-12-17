@@ -3247,8 +3247,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->quad_l, land ? "LAND NOW" : "QUAD");
             // 6.7c: never dims - vivid red, flaring toward hot white on each beat
             set_tc(u->quad_l, land ? lv_color_mix(lv_color_hex(0xFFE0E0), lv_color_hex(0xFF1A2E), (lv_opa_t)(255 * fminf(1, hb_a * hb_k))) : AX_DIM);
-            // 6.9b: the centre dot - CELL colour, dark halo, swells with sag (fr0g_reticle.c)
-            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed, .col = ccol, .cell = fr0g_batt_cv()};
+            // 6.9d: the centre dot - its own live-voltage colour and sag pulses (fr0g_reticle.c)
+            const ret_in_t ri = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed, .cell = fr0g_batt_cv()};
             ret_tick(u->xhair, ms, &ri);
         }
         {   // 6.7: the pilot

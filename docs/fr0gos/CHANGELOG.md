@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 6.9d
+- Centre dot is its own battery gauge, not tied to the CELL colour: colour straight from the live cell (white above 3.85 V, through yellow and orange to red at 3.30 V), following within about 60 ms. Small (2.4 px core, dark halo); a sag kicks it big by how deep the sag is and it falls straight back inside half a second. Under 3.30 V: warning - deep dark red with a slow heartbeat pulse. Opacity never flashes.
+
 ## 6.9c
 - Centre dot: a little smaller (2.4 px core, was 3) and completely steady - no sag swell, no pulse. Its colour only changes once the CELL colour has held for 1.5 s, so a sagging pack flicking the readout between levels no longer makes it flicker.
 
