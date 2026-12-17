@@ -3280,7 +3280,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
             const ret_power_t rp = {.base = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed,
                                              .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
-                                    .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms()};
+                                    .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms(),
+                                    .thr = armed ? (int)lrintf(clampf(thr_in / 100.0f) * 100) : -1};
             ret_tick_power(u->xhair, ms, &rp);
         }
         {   // 6.7: the pilot

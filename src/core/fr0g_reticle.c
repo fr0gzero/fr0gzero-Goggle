@@ -1,4 +1,5 @@
 #include "fr0g_reticle.h"
+#include <math.h>
 #include <string.h>
 /* 6.9l: battery data older than this shows the "?" (Orbit default was 500 ms; loosened for slower analog telemetry) */
 #ifndef RET_STALE_MS
@@ -26,6 +27,21 @@
 #endif
 #ifndef RET_SAG_FULL
 #define RET_SAG_FULL 250
+#endif
+/* 6.9t: bloom is a spring driven every frame. The target comes from the throttle stick (66 Hz, the demand) and is
+   corrected by measured sag (slow telemetry), so it opens the moment you punch and does not wait for the battery
+   packet. RET_W_ATTACK / RET_W_RELEASE are the spring speeds (rad/s), RET_ZETA the damping (<1 = a little overshoot). */
+#ifndef RET_W_ATTACK
+#define RET_W_ATTACK 110.0f
+#endif
+#ifndef RET_W_RELEASE
+#define RET_W_RELEASE 45.0f
+#endif
+#ifndef RET_ZETA
+#define RET_ZETA 0.8f
+#endif
+#ifndef RET_GAIN0
+#define RET_GAIN0 200.0f   /* mV of sag at full throttle until it has learned this pack */
 #endif
 #ifndef RET_REST_DECAY
 #define RET_REST_DECAY 50
@@ -55,7 +71,8 @@ typedef struct {
     unsigned pending, band;
     uint32_t since[5], last, pop;
     tween_t fuel, strain, alarm, centre, health;
-    int hpk, cb; bool punching;   /* 6.9q: worst sag-for-charge seen in the current punch */
+    int hpk, cb; bool punching;
+    float bx, bv, gain; uint32_t bms;   /* 6.9t: bloom spring (position 0..1, velocity), learned mV of sag at full throttle */   /* 6.9q: worst sag-for-charge seen in the current punch */
     int fmv, rest; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
@@ -257,15 +274,39 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         int alert=LV_MAX(0,(int)r->band-1);
         if(known) alert=LV_MAX(alert,pct<=10?3:pct<=20?2:pct<=30?1:0);
         int smv=in->sag_mv>=0?in->sag_mv:LV_MAX(0,r->rest-mv);   /* sag = resting voltage minus now */
-        int sag=(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)*256/(RET_SAG_FULL-RET_SAG_MIN);
+        float meas=(float)(LV_MAX(RET_SAG_MIN,LV_MIN(RET_SAG_FULL,smv))-RET_SAG_MIN)/(float)(RET_SAG_FULL-RET_SAG_MIN);
         /* 6.9s: colour band from the smoothed voltage, with 20 mV hysteresis on the way back up */
         static const int CB_AT[3]={3700,3500,RET_MV_FLOOR};
         if(fresh) r->cb=r->fmv<CB_AT[2]?3:r->fmv<CB_AT[1]?2:r->fmv<CB_AT[0]?1:0;
         while(r->cb<3 && r->fmv<CB_AT[r->cb]) r->cb++;
         while(r->cb>0 && r->fmv>=CB_AT[r->cb-1]+20) r->cb--;
-        if(r->cb==3) sag=256;                      /* under 3.40 V = bloom pinned open */
+        /* 6.9t: demand from the stick, scaled by what this pack has been seen to sag at full throttle */
+        float dt=fresh?0.016f:LV_MIN(ms-r->bms,100u)/1000.0f;
+        r->bms=ms;
+        if(fresh) r->gain=RET_GAIN0, r->bx=r->bv=0;
+        float x=in->thr>=0?LV_MIN(100,in->thr)/100.0f:0, f=0.5f*x+0.5f*x*x;
+        if(f>0.3f && in->age_ms<300 && smv>=RET_SAG_MIN/2){
+            float est=LV_MAX(40.0f,LV_MIN(500.0f,(float)smv/f));
+            r->gain+=(est-r->gain)*(1-expf(-dt/0.6f));
+        }
+        float pred=(r->gain*f-RET_SAG_MIN)/(float)(RET_SAG_FULL-RET_SAG_MIN);
+        /* with a live stick the bloom follows the stick only: measured sag arrives late and would hold it open after the
+           punch is over, so it just teaches `gain`. Without sticks it falls back to measured sag. */
+        float tgt=in->thr>=0?LV_MAX(0.0f,LV_MIN(1.0f,pred)):meas;
+        if(r->cb==3) tgt=1;                        /* under 3.40 V = bloom pinned open */
+        if(fresh) r->bx=tgt;
+        {   /* critically-ish damped spring, fast out, quick back; sub-stepped so it is stable at any frame rate */
+            float w=tgt>r->bx?RET_W_ATTACK:RET_W_RELEASE;
+            int n=(int)(dt/0.004f)+1; float h=dt/n;
+            for(int i=0;i<n;i++){
+                r->bv+=(w*w*(tgt-r->bx)-2*RET_ZETA*w*r->bv)*h;
+                r->bx+=r->bv*h;
+            }
+            if(r->bx<0) r->bx=0, r->bv=0;
+            if(r->bx>1.05f) r->bx=1.05f, r->bv=0;
+        }
+        int strain=(int)(256*LV_MIN(1.0f,r->bx)+0.5f);
         int fuel=animate(&r->fuel,charge*100,ms,350,fresh);
-        int strain=animate(&r->strain,sag,ms,sag>r->strain.value?25:60,fresh);
         int alarm=animate(&r->alarm,alert*256,ms,alert==3?400:350,fresh);
         animate(&r->centre,alert==3?256:0,ms,400,fresh);
         uint32_t age=ms-r->pop;
@@ -281,6 +322,6 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
 void ret_tick(lv_obj_t *obj,uint32_t ms,const ret_in_t *in)
 {
     if(!in) return;
-    ret_power_t p={*in,-1,-1,0};
+    ret_power_t p={*in,-1,-1,0,-1};
     ret_tick_power(obj,ms,&p);
 }
