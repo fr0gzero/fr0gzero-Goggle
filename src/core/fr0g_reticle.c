@@ -30,6 +30,7 @@ typedef struct {
     rgb_t c;            // eased colour
     float a;            // eased opacity
     float rad, kick;    // radius; pulse envelope 0..1
+    float morph;        // 6.9g: shape, 0 circle .. 3 triangle (eased)
     float live, rest;   // cell: fast follower, resting peak-follower
     float last_sag;
     bool have_v;
@@ -56,6 +57,46 @@ static rgb_t volt_col(float v) {
     return C_DEEP;
 }
 
+// 6.9g: shapes, as signed distances (px, negative inside) at "radius" r. The dot morphs through them as the cell
+// drops: circle (healthy) -> diamond (yellow) -> four-point star (orange) -> warning triangle (red / deep red),
+// and back the same way as it recovers. Blending two neighbouring distances gives a smooth in-between shape.
+static float sd_circle(float x, float y, float r) { return sqrtf(x * x + y * y) - r; }
+static float sd_diamond(float x, float y, float r) { return (fabsf(x) + fabsf(y) - r * 1.30f) * 0.70710678f; }
+static float star_f(float x, float y, float r) {   // a p-norm "astroid": concave sides, sharp points
+    const float q = 0.62f;
+    return powf(powf(fabsf(x) + 1e-4f, q) + powf(fabsf(y) + 1e-4f, q), 1.0f / q) - r * 1.55f;
+}
+static float sd_star(float x, float y, float r) {   // the p-norm scaled by its gradient, so its edge is ~1 px soft
+    const float h = 0.25f, f = star_f(x, y, r);
+    const float gx = (star_f(x + h, y, r) - star_f(x - h, y, r)) / (2 * h), gy = (star_f(x, y + h, r) - star_f(x, y - h, r)) / (2 * h);
+    return f / fmaxf(sqrtf(gx * gx + gy * gy), 0.3f);
+}
+static float sd_tri(float x, float y, float r) {   // equilateral, point up (screen y down)
+    const float k = 1.7320508f;
+    r *= 1.25f;
+    float px = fabsf(x) - r, py = -y + r / k;
+    if (px + k * py > 0) {
+        const float nx = (px - k * py) * 0.5f, ny = (-k * px - py) * 0.5f;
+        px = nx, py = ny;
+    }
+    px -= clampf_(px, -2 * r, 0);
+    const float l = sqrtf(px * px + py * py);
+    return py < 0 ? l : -l;
+}
+static float sd_shape(float x, float y, float r, float m) {   // m: 0 circle, 1 diamond, 2 star, 3 triangle
+    if (m <= 0.001f)
+        return sd_circle(x, y, r);
+    const int i = m >= 3 ? 2 : (int)m;
+    const float t = m - i;
+    float a, b;
+    switch (i) {
+    case 0: a = sd_circle(x, y, r), b = sd_diamond(x, y, r); break;
+    case 1: a = sd_diamond(x, y, r), b = sd_star(x, y, r); break;
+    default: a = sd_star(x, y, r), b = sd_tri(x, y, r); break;
+    }
+    return a + (b - a) * t;
+}
+
 static void over(float *r, float *g, float *b, float *a, float cr, float cg, float cb, float ca) {
     if (ca <= 0)
         return;
@@ -80,12 +121,13 @@ static void draw_cb(lv_event_t *e) {
     const float rc = R->rad * R->s, rh = rc + HALO_W * R->s;
     for (int y = clip.y1; y <= clip.y2; y++)
         for (int x = clip.x1; x <= clip.x2; x++) {
-            const float px = x + 0.5f - cx, py = y + 0.5f - cy, len = sqrtf(px * px + py * py);
-            if (len > rh + 1.0f)
+            const float px = x + 0.5f - cx, py = y + 0.5f - cy;
+            if (px * px + py * py > (rh + 2.5f * R->s) * (rh + 2.5f * R->s))
                 continue;
+            const float sd = sd_shape(px, py, rc, R->morph);
             float orr = 0, og = 0, ob = 0, oa = 0;
-            over(&orr, &og, &ob, &oa, 0, 0, 0, R->a * HALO_A * clampf_(rh + 0.5f - len, 0, 1));
-            over(&orr, &og, &ob, &oa, R->c.r, R->c.g, R->c.b, R->a * clampf_(rc + 0.5f - len, 0, 1));
+            over(&orr, &og, &ob, &oa, 0, 0, 0, R->a * HALO_A * clampf_(HALO_W * R->s + 0.5f - sd, 0, 1));
+            over(&orr, &og, &ob, &oa, R->c.r, R->c.g, R->c.b, R->a * clampf_(0.5f - sd, 0, 1));
             if (oa <= 0.002f)
                 continue;
             lv_color_t *d = &buf[(y - dc->buf_area->y1) * bw + (x - dc->buf_area->x1)];
@@ -103,7 +145,7 @@ static void free_cb(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_targ
 lv_obj_t *ret_create(lv_obj_t *parent, int cx, int cy, float s) {
     ret_t *R = calloc(1, sizeof(*R));
     R->s = s, R->c = C_WHITE, R->rad = DOT_R, R->prev_armed = -1;
-    const int box = (int)ceilf(2 * (BIG_R + HALO_W + 1.2f) * s) + 2;
+    const int box = (int)ceilf(2 * (BIG_R * 1.6f + HALO_W + 1.2f) * s) + 2;   // room for the star's points
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -155,8 +197,10 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
     float base = DOT_R;
     if (R->have_v && in->armed) {
         const float lv = R->live;
-        base = lv >= 3.45f ? DOT_R
-             : lv >= 3.40f ? DOT_R + (1.9f - DOT_R) * (3.45f - lv) / 0.05f
+        // 6.9g: a touch bigger through the diamond / star range (3.85 -> 3.45 V) so the shape reads
+        base = lv >= 3.85f ? DOT_R
+             : lv >= 3.45f ? DOT_R + 0.3f * (3.85f - lv) / 0.40f
+             : lv >= 3.40f ? 1.5f + (1.9f - 1.5f) * (3.45f - lv) / 0.05f
              : lv >= 3.35f ? 1.9f + 0.5f * (3.40f - lv) / 0.05f
              : lv >= 3.30f ? 2.4f + 0.4f * (3.35f - lv) / 0.05f
                            : 2.8f;
@@ -165,10 +209,20 @@ void ret_tick(lv_obj_t *o, uint32_t ms, const ret_in_t *in) {
     const float tr = fminf(base + KICK_R * R->kick, BIG_R);
     R->rad += (tr - R->rad) * (tr > R->rad ? 1 - expf(-dt * 45.0f) : 1 - expf(-dt * 18.0f));   // fast out, quick back
     R->c = mixc(R->c, R->have_v ? volt_col(R->live) : C_WHITE, kc);
+    {   // 6.9g: the shape follows the voltage slowly (~350 ms), so it visibly morphs rather than snapping
+        const float lv = R->live;
+        const float tm = !R->have_v || !in->armed ? 0
+                       : lv >= 3.85f ? 0
+                       : lv >= 3.65f ? (3.85f - lv) / 0.20f
+                       : lv >= 3.45f ? 1 + (3.65f - lv) / 0.20f
+                       : lv >= 3.30f ? 2 + (3.45f - lv) / 0.15f
+                                     : 3;
+        R->morph += (tm - R->morph) * (1 - expf(-dt * 3.0f));
+    }
     R->a += ((!in->show ? 0 : in->armed ? 0.95f : 0.55f) - R->a) * ka;
 
     const uint32_t sig = ((uint32_t)lrintf(R->c.r * 63) | (uint32_t)lrintf(R->c.g * 63) << 6 | (uint32_t)lrintf(R->c.b * 63) << 12 |
-                          (uint32_t)lrintf(R->a * 63) << 18) ^ (uint32_t)lrintf(R->rad * 40) << 24;
+                          (uint32_t)lrintf(R->a * 63) << 18) ^ (uint32_t)lrintf(R->rad * 40) << 24 ^ (uint32_t)lrintf(R->morph * 50) << 8;
     if (sig != R->sig) {
         R->sig = sig;
         lv_obj_invalidate(o);
