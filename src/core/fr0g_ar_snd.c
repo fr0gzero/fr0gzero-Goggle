@@ -57,11 +57,11 @@ typedef struct {
     int rough;                    // percent of chance in the lengths: 0 buzzes, 90 is a crackle
 } beep_part;
 static const beep_part BEEPS[ARS_KINDS][5] = {
-    [ARS_SHOT] = {{28, 2600, 150, 1800, 250, 40}, {60, 900, 500, 500, 1300, 90}, {110, 450, 1500, 200, 5500, 90}},   // crack, then a crackle dying away
+    [ARS_SHOT] = {{42, 6000, 100, 4000, 150, 20}, {36, 1500, 300, 800, 700, 80}, {90, 500, 1200, 200, 5000, 90}},    // a hard slam, then a crackle dying away
     [ARS_RACK] = {{9, 9000, 0, 9000, 0, 0}, {95, 0, 5000, 0, 5000, 0}, {14, 14000, 0, 14000, 0, 0}},                 // click, clack
     [ARS_HURT] = {{70, 700, 700, 1300, 1300, 10}, {50, 1300, 1300, 2300, 2300, 10}},                                // a yelp
-    [ARS_DIE] = {{120, 600, 600, 1100, 1100, 15}, {180, 1100, 1100, 2600, 2600, 30}, {260, 2400, 3000, 1500, 14000, 60}},   // falls apart
-    [ARS_BURST] = {{90, 900, 300, 700, 700, 90}, {220, 700, 900, 500, 4000, 95}, {160, 400, 5000, 300, 16000, 95}}, // wet
+    [ARS_DIE] = {{90, 500, 500, 1000, 1000, 10}, {130, 1000, 1000, 3000, 3000, 25}, {80, 3000, 5000, 1500, 14000, 40}},      // falls apart
+    [ARS_BURST] = {{70, 1400, 250, 900, 600, 90}, {150, 800, 800, 500, 4000, 95}, {70, 500, 5000, 300, 16000, 95}},  // wet
     [ARS_SPOT] = {{110, 2200, 2200, 1100, 1100, 25}},                                                              // a growl coming up
 };                                                                                                                  // ARS_THUD: the shot says it already
 typedef struct {
@@ -136,7 +136,7 @@ void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume) {
     if (!live || s < 0 || s >= ARS_KINDS)
         return;
     if (BEEPS[s][0].ms) {
-        const uint64_t from = ar_now_us() + (uint64_t)(delay_ms + (s == ARS_HURT || s == ARS_DIE || s == ARS_BURST ? 60 : 0)) * 1000;   // let the bang out first
+        const uint64_t from = ar_now_us() + (uint64_t)(delay_ms + (s == ARS_HURT || s == ARS_DIE || s == ARS_BURST ? 70 : 0)) * 1000;   // let the bang out first
         pthread_mutex_lock(&mx);
         int o = 0;
         for (int i = 0; i < 8; i++) {

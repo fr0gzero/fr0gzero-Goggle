@@ -352,6 +352,7 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
             }
         }
     } else {
+        record_pending = false; // Cancel a queued start even if capture has not begun.
         if (dvr_is_recording) {
             dvr_is_recording = false;
             system_script(REC_STOP);

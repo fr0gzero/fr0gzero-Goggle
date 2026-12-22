@@ -72,7 +72,7 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
     }
     return m;
 }
-static void put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
+static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
     int16_t s[2 * MAXB][2];
     static uint32_t line[W];
     const uint32_t *restrict p = plane + y * W, *restrict u = under + y * W;
@@ -86,6 +86,7 @@ static void put_row(int y) {   // monsters + HUD -> screen, each pixel written o
             line[x] = EMPTY(u[x]) ? line[x] : u[x];
         memcpy(fb_row[y] + x0, line + x0, (size_t)(x1 - x0) * 4);
     }
+    return n > 0;
 }
 void fr0g_ar_lock(void) {
     if (on)
@@ -204,9 +205,18 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < n_old; i++)
             dirty = ad_join(dirty, old_b[i]);
         if (video && dirty.y1 > dirty.y0 && fb_row[dirty.y0] && fb_row[dirty.y1 - 1]) {
-            for (int y = dirty.y0; y < dirty.y1; y++)
-                put_row(y);
-            sync_rows(dirty.y0, dirty.y1);
+            int from = -1, to = -1;   // hand over only the bands that changed: the score is at the top and the gun at the bottom, with a lot of nothing between
+            for (int y = dirty.y0; y < dirty.y1; y++) {
+                if (!put_row(y))
+                    continue;
+                if (from >= 0 && y - to > 12)
+                    sync_rows(from, to + 1), from = -1;
+                if (from < 0)
+                    from = y;
+                to = y;
+            }
+            if (from >= 0)
+                sync_rows(from, to + 1);
         }
         // The gun moves with the screen, not the room: tell the tracker where it has been lately (the camera's picture runs a few behind)
         guns[gi++ % 14] = game.gun_box;

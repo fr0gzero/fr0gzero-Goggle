@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 23:20 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): only the changed bands of the screen are handed over each refresh; stopping the DVR also cancels a queued start (cancel-pending.patch from the handoff); harder beeper shot, shorter deaths. Rooms can use several markers at once: Tom's own room file stays off this repo.
+Tested: on a PC. A stand-in screen fed only the handed-over bands never went stale. The 5ba10e3 build flew on the goggles.
+Next / needs Tom: run it; tell whether DVR stop now sticks.
+
 ## 2026-12-22 22:55 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): "flat 1" in the room file lays monsters against the wall, turning with it, with some thickness. Gun greys kept clear of the screen's see-through grey (it had holes), blood 30% bigger.
 Tested: on a PC only: rendered from several angles, shots land at up to 65 degrees, no see-through greys left through a whole shot and reload. On a flown recording monsters show 992 of 1440 frames (was 860).
