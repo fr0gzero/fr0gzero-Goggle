@@ -43,6 +43,27 @@ int ar_kill[8];
 #ifndef ITERS
 #define ITERS 2
 #endif
+#ifndef DOUBT
+#define DOUBT 2                   /* frames in a row the markers must object before we listen */
+#endif
+#ifndef DOUBTX
+#define DOUBTX 3.0f
+#endif
+#ifndef HARD
+#define HARD 8
+#endif
+#ifndef W0
+#define W0 .0005f                  /* pull of a corner whose distance is still a guess */
+#endif
+#ifndef RELW
+#define RELW .5f
+#endif
+#ifndef FORGET
+#define FORGET .8f
+#endif
+#ifndef OLDW
+#define OLDW .5f
+#endif
 #ifndef LOOK
 #define LOOK 14
 #endif
@@ -404,35 +425,74 @@ void ar_pose_reset(ar_pose *a) {
     a->nkf = a->since = 0;
     for (int i = 0; i < AR_MAXP; i++) a->pt[i].w = 0;
 }
+#ifndef NW
+#define NW 4
+#endif
+#ifndef NV
+#define NV 5
+#endif
+#ifndef GW
+#define GW .5f
+#endif
+#ifndef GV
+#define GV .5f
+#endif
+/* slope from the newest nl samples, bend from all n of them; gain = how much of the bend to believe */
+static void curve(const float *t, const float x[][3], int nl, int n, float gain, float *v, float *ac) {
+    float tm = 0, stt = 0, a[3] = {0};
+    if (gain > 0 && n >= 5) {   /* least squares for x = p + q t + r t^2, times in milliseconds x 10 for good numbers */
+        double s0 = n, s1 = 0, s2 = 0, s3 = 0, s4 = 0, b0[3] = {0}, b1[3] = {0}, b2[3] = {0};
+        for (int i = 0; i < n; i++) {
+            const double u = t[i] * 100, u2 = u * u;
+            s1 += u, s2 += u2, s3 += u2 * u, s4 += u2 * u2;
+            for (int k = 0; k < 3; k++) b0[k] += x[i][k], b1[k] += u * x[i][k], b2[k] += u2 * x[i][k];
+        }
+        const double A = s2 - s1 * s1 / s0, B = s3 - s1 * s2 / s0, C = s4 - s2 * s2 / s0, D = A * C - B * B;
+        if (D > 1e-9)
+            for (int k = 0; k < 3; k++) {
+                const double p = b1[k] - s1 * b0[k] / s0, q = b2[k] - s2 * b0[k] / s0;
+                a[k] = gain * (float)(2 * (A * q - B * p) / D * 1e4);
+            }
+    }
+    for (int i = 0; i < nl; i++) tm += t[i] / (float)nl;
+    float s[3] = {0}, xm[3] = {0};
+    for (int i = 0; i < nl; i++) for (int k = 0; k < 3; k++) xm[k] += (x[i][k] - .5f * a[k] * t[i] * t[i]) / (float)nl;
+    for (int i = 0; i < nl; i++) {
+        stt += (t[i] - tm) * (t[i] - tm);
+        for (int k = 0; k < 3; k++) s[k] += (t[i] - tm) * (x[i][k] - .5f * a[k] * t[i] * t[i] - xm[k]);
+    }
+    const float g = stt < 1e-9f ? 0 : 1 / stt;
+    for (int k = 0; k < 3; k++) v[k] = s[k] * g, ac[k] = a[k];
+}
 static bool motion(const ar_pose *a, ar_motion *m) {
     if (a->state != AR_TRACKING || a->nhist < 1) return false;
     const ar_se3 *p = &a->hist[0].p;
     memset(m, 0, sizeof *m);
     m->p = *p, m->t = a->hist[0].t;
     centre(p, m->c);
-    /* straight-line fit through the recent poses, relative to the newest */
-    const int n = a->nhist < 5 ? a->nhist : 5;
+    /* A curve through the recent poses: how fast, and how the speed itself is changing.
+     * A straight line gives the speed in the middle of the window, already late; a hard stick input then swings the
+     * monsters past their place. Turns are measured cleanly, so they may use most of the curve; moves are noisier. */
+    const int n = a->nhist;
     if (n < 3) return true;
-    float w[AR_HIST][3], c[AR_HIST][3], tm = 0, t[AR_HIST], stt = 0;
+    float w[AR_HIST][3], c[AR_HIST][3], t[AR_HIST];
     for (int i = 0; i < n; i++) {
         float d[9], ci[3];
         mmt(a->hist[i].p.R, p->R, d);
         rlog(d, w[i]);
         centre(&a->hist[i].p, ci);
         for (int k = 0; k < 3; k++) c[i][k] = ci[k] - m->c[k];
-        t[i] = -(float)(a->hist[0].t - a->hist[i].t) * 1e-6f, tm += t[i] / (float)n;
+        t[i] = -(float)(a->hist[0].t - a->hist[i].t) * 1e-6f;
     }
-    for (int i = 0; i < n; i++) {
-        stt += (t[i] - tm) * (t[i] - tm);
-        for (int k = 0; k < 3; k++) m->w[k] += (t[i] - tm) * w[i][k], m->v[k] += (t[i] - tm) * c[i][k];
-    }
-    const float g = stt < 1e-9f ? 0 : 1 / stt;
-    for (int k = 0; k < 3; k++) m->w[k] *= g, m->v[k] *= g;
+    curve(t, w, n < NW ? n : NW, n, GW, m->w, m->aw);
+    curve(t, c, n < NV ? n : NV, n, GV, m->v, m->av);
     return true;
 }
 void ar_motion_at(const ar_motion *m, uint64_t t_us, ar_se3 *out) {
     const float dt = t_us > m->t ? (float)(t_us - m->t) * 1e-6f : 0;
-    const float w[3] = {m->w[0] * dt, m->w[1] * dt, m->w[2] * dt}, c[3] = {m->c[0] + m->v[0] * dt, m->c[1] + m->v[1] * dt, m->c[2] + m->v[2] * dt};
+    const float h = .5f * (dt < .04f ? dt * dt : .04f * (2 * dt - .04f));   /* a bend is only believed for a little while */
+    float w[3], c[3];
+    for (int k = 0; k < 3; k++) w[k] = m->w[k] * dt + m->aw[k] * h, c[k] = m->c[k] + m->v[k] * dt + m->av[k] * h;
     float dR[9], tt[3];
     rexp(w, dR), mm(dR, m->p.R, out->R), mv(out->R, c, tt);
     for (int k = 0; k < 3; k++) out->t[k] = -tt[k];
@@ -658,7 +718,50 @@ static void refine(ar_pose *a, int iters, bool loose) {
         const float *I = Vi[i], x = d[0] * n, y = d[1] * n, z = d[2] * n;
         const float var = I[0] * x * x + I[3] * y * y + I[5] * z * z + 2 * (I[1] * x * y + I[2] * x * z + I[4] * y * z);   /* x noise^2 */
         const float rel = var > 0 ? sqrtf(var / n2) * .0025f : 1;   /* relative distance error for half a pixel of noise */
-        q->w = rel < .02f ? 1 : rel > .4f ? .05f : .02f / rel;
+        q->w = rel > .4f ? W0 : RELW * .02f / rel > 1 ? 1 : RELW * .02f / rel;
+    }
+}
+/* where do all the sightings of a young corner cross? Straight arithmetic, no first guess needed.
+ * Refining from a guessed distance could settle at the wrong scale: a room that looks right but too small. */
+#ifndef YOUNG
+#define YOUNG 6
+#endif
+#ifndef MINPAR
+#define MINPAR .02f               /* radians of real sideways view change before a crossing means anything */
+#endif
+static void cross(ar_pose *a) {
+    const int K = a->nkf;
+    float c[AR_KF][3];
+    for (int k = 0; k < K; k++) centre(&a->kf[k].p, c[k]);
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0 || q->nk < 2 || q->nk > YOUNG) continue;
+        float r[AR_KF][3], x[3] = {q->X[0], q->X[1], q->X[2]}, spread = 1;
+        int see[AR_KF], n = 0;
+        for (int k = 0; k < K; k++)
+            if (sees(&a->kf[k], i)) mtv(a->kf[k].p.R, a->kf[k].b[i], r[n]), see[n++] = k;
+        if (n < 2) continue;
+        for (int m = 0; m < n - 1; m++) { const float d = dot3(r[m], r[n - 1]); spread = d < spread ? d : spread; }
+        if (spread > 1 - .5f * MINPAR * MINPAR) { q->w = W0; continue; }   /* rays still side by side */
+        bool good = true;
+        for (int it = 0; it < 2 && good; it++) {
+            double A[6] = {0}, b[3] = {0}, I[6];
+            for (int m = 0; m < n; m++) {
+                const float *C = c[see[m]], *z = r[m], d[3] = {x[0] - C[0], x[1] - C[1], x[2] - C[2]};
+                const double s = it ? 1 / (dot3(d, d) + 1e-6f) : 1;
+                const double M[6] = {s * (1 - z[0] * z[0]), -s * z[0] * z[1], -s * z[0] * z[2], s * (1 - z[1] * z[1]), -s * z[1] * z[2], s * (1 - z[2] * z[2])};
+                for (int k = 0; k < 6; k++) A[k] += M[k];
+                b[0] += M[0] * C[0] + M[1] * C[1] + M[2] * C[2], b[1] += M[1] * C[0] + M[3] * C[1] + M[4] * C[2], b[2] += M[2] * C[0] + M[4] * C[1] + M[5] * C[2];
+            }
+            if (!inv3(A, I)) { good = false; break; }
+            x[0] = (float)(I[0] * b[0] + I[1] * b[1] + I[2] * b[2]), x[1] = (float)(I[1] * b[0] + I[3] * b[1] + I[4] * b[2]), x[2] = (float)(I[2] * b[0] + I[4] * b[1] + I[5] * b[2]);
+        }
+        for (int m = 0; m < n && good; m++) {   /* in front of every camera that saw it */
+            const float *C = c[see[m]], d[3] = {x[0] - C[0], x[1] - C[1], x[2] - C[2]};
+            good = dot3(d, r[m]) > .05f * a->depth;
+        }
+        if (good) memcpy(q->X, x, sizeof q->X);
+        else q->w = W0;
     }
 }
 /* oldest key picture leaves: keep what it knew about the corners */
@@ -671,8 +774,12 @@ static void drop_oldest(ar_pose *a) {
         if (!q->live || q->w <= 0 || !sees(k, i)) continue;
         float r[3];
         mtv(k->p.R, k->b[i], r);
-        const float d[3] = {q->X[0] - c[0], q->X[1] - c[1], q->X[2] - c[2]}, s = .5f / dot3(d, d);
+        const float d[3] = {q->X[0] - c[0], q->X[1] - c[1], q->X[2] - c[2]}, s = OLDW / dot3(d, d);
         const float m[6] = {s * (1 - r[0] * r[0]), -s * r[0] * r[1], -s * r[0] * r[2], s * (1 - r[1] * r[1]), -s * r[1] * r[2], s * (1 - r[2] * r[2])};
+        if (FORGET < 1) {   /* old news fades, so it can never outvote a marker */
+            for (int z = 0; z < 6; z++) q->A[z] *= FORGET;
+            for (int z = 0; z < 3; z++) q->b[z] *= FORGET;
+        }
         for (int z = 0; z < 6; z++) q->A[z] += m[z];
         q->b[0] += m[0] * c[0] + m[1] * c[1] + m[2] * c[2];
         q->b[1] += m[1] * c[0] + m[3] * c[1] + m[4] * c[2];
@@ -691,7 +798,7 @@ static void seed(ar_pose *a, ar_pt *q) {
     const float x = dot3(r, q->X) * s;
     q->A[0] = s * r[0] * r[0], q->A[1] = s * r[0] * r[1], q->A[2] = s * r[0] * r[2], q->A[3] = s * r[1] * r[1], q->A[4] = s * r[1] * r[2], q->A[5] = s * r[2] * r[2];
     for (int k = 0; k < 3; k++) q->b[k] = r[k] * x;
-    q->w = .05f, q->nk = 0;
+    q->w = W0, q->nk = 0;
 }
 static void add_key(ar_pose *a, const ar_ref *refs, int nref) {
     if (a->nkf == AR_KF) drop_oldest(a);
@@ -811,8 +918,20 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         a->n3d = good;
         if (good < 7) ok = false;
         if (ok) a->pose = p;
+        /* would the markers alone put the camera somewhere that fits them far better? then the corners are pulling us off */
+        if (ok && nref >= 4 && DOUBT) {
+            ar_se3 only = a->pose;
+            const float all = marker_err(a, refs, nref);
+            if (all > .12f && solve(o, nref, f, &only, 4) >= 0) {
+                const ar_se3 keep = a->pose;
+                a->pose = only;
+                const float alone = marker_err(a, refs, nref);
+                a->pose = keep;
+                a->doubt = all > DOUBTX * alone + .1f ? a->doubt + 1 : 0;
+            } else a->doubt = 0;
+        }
         a->tagoff = tbad > 1 ? a->tagoff + 1 : nref ? 0 : a->tagoff;
-        relock = nref >= 4 && (a->tagoff >= 3 || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
+        relock = nref >= 4 && (a->tagoff >= 3 || a->doubt >= HARD || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
     }
     if (!ok || relock) {
         ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
@@ -843,7 +962,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                     a->depth = sqrtf(dot3(d, d));
                     ar_pose_reset(a);
                 }
-                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->proven = 0, ok = true;
+                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->doubt = 0, a->proven = 0, ok = true;
             }
         }
     }
@@ -862,7 +981,8 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                 else fresh++;
             }
         a->since++;
-        if (!a->nkf || (a->since >= KFMIN && (mv_ > KFMOVE * nm || nm < 25 || fresh > nm)) || a->since > 45 || (nref >= 4 && a->since >= 2 && a->nkf && a->kf[a->nkf - 1].nref == 0)) {
+        const bool pulled = DOUBT && a->doubt >= DOUBT && nref >= 4 && a->since >= 2;
+        if (!a->nkf || pulled || (a->since >= KFMIN && (mv_ > KFMOVE * nm || nm < 25 || fresh > nm)) || a->since > 45 || (nref >= 4 && a->since >= 2 && a->nkf && a->kf[a->nkf - 1].nref == 0)) {
             add_key(a, refs, nref);
             const float off = marker_err(a, refs, nref);
             int seen = 0;
@@ -872,7 +992,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
             static float bX[AR_MAXP][10];
             for (int q = 0; q < a->nkf; q++) kp[q] = a->kf[q].p;
             for (int q = 0; q < AR_MAXP; q++) memcpy(bX[q], a->pt[q].X, 12), memcpy(bX[q] + 3, a->pt[q].A, 24), bX[q][9] = a->pt[q].w;
-            const bool loose = nref >= 4 && off > LOOSE && seen >= 1;
+            const bool loose = nref >= 4 && (off > LOOSE || pulled) && seen >= 1;
             if (loose)   /* what older pictures said was in the drifted frame: keep the shape, drop the grip */
                 for (int i = 0; i < AR_MAXP; i++) {
                     ar_pt *q = &a->pt[i];
@@ -881,12 +1001,13 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                     memset(q->A, 0, sizeof q->A), q->A[0] = q->A[3] = q->A[5] = s_;
                     for (int k = 0; k < 3; k++) q->b[k] = s_ * q->X[k];
                 }
+            if (YOUNG) cross(a);
             refine(a, loose ? 2 * ITERS : ITERS, loose);
             a->pose = a->kf[a->nkf - 1].p;
             {   /* never accept a correction that fits worse, or throws the camera somewhere else */
                 float dR_[9], w_[3], a_[3], b_[3];
                 mmt(a->pose.R, was.R, dR_), rlog(dR_, w_), centre(&a->pose, a_), centre(&was, b_);
-                const float df[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]}, lim = off > LOOSE ? .35f : .08f;
+                const float df[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]}, lim = loose ? .35f : .08f;
                 const bool sane = dot3(w_, w_) < lim * lim && dot3(df, df) < a->depth * a->depth * lim * lim;
                 if (!sane || !(marker_err(a, refs, nref) <= off + .3f)) {
                     a->pose = was;

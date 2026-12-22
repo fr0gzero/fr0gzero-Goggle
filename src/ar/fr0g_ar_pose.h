@@ -17,7 +17,9 @@
 #ifndef AR_MAXP
 #define AR_MAXP 96        /* corners followed at once */
 #endif
+#ifndef AR_HIST
 #define AR_HIST 6
+#endif
 #ifndef AR_KF
 #define AR_KF 6             /* recent key pictures refined together */
 #endif
@@ -26,7 +28,7 @@
 typedef struct { float R[9], t[3]; } ar_se3;                    /* x_cam = R * X_world + t */
 typedef struct { float fx, fy, cx, cy, k[4]; } ar_lens;         /* OpenCV fisheye, for the AR_W x AR_H picture */
 typedef struct { float u, v, X[3]; } ar_ref;                    /* a known point: where it is seen, where it really is */
-typedef struct { ar_se3 p; float c[3], w[3], v[3]; uint64_t t; } ar_motion;   /* newest pose, turn and move rates per second */
+typedef struct { ar_se3 p; float c[3], w[3], v[3], aw[3], av[3]; uint64_t t; } ar_motion;   /* newest pose; turn and move rates, and how fast those change */
 typedef enum { AR_LOST = 0, AR_TRACKING = 1 } ar_state;
 
 typedef struct {
@@ -57,7 +59,7 @@ typedef struct {
     ar_pt pt[AR_MAXP];
     int n3d, ntracked;    /* corners used for the pose, corners followed */
     float rms;            /* fit error, px in this picture */
-    int weak, tagoff;
+    int weak, tagoff, doubt;
     uint64_t tag_us;      /* when a marker last agreed with the pose */
     int proven;           /* marker frames in a row that agreed since the last lock; monsters stay hidden until 5 */
     float tag_err;        /* px here, newest marker frame */
