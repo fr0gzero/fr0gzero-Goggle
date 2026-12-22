@@ -29,7 +29,7 @@ bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], flo
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
     const bool pull = trigger && (!g->held || ms - g->last_shot >= FIRE_MS * 2);   /* tap for speed, hold to keep firing */
-    g->held = trigger, g->nev = 0;
+    g->held = trigger, g->nev = 0, g->nbox = 0;
     if (!pose) return used;
     /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
     uint32_t mask = ~0u;
@@ -81,7 +81,9 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         const int f = !m->alive ? 5 + (int)((ms - m->dead_at) * 4 / BOOM_MS) : m->hurt_at && ms - m->hurt_at < HURT_MS ? 4 : (int)(ms / 130) & 3;
         const float d = at[ord[k]].dist / g->unit;
         const int light = d < 2 ? 256 : d > 9 ? 120 : (int)(256 - (d - 2) * 19.4f);
-        used = ad_join(used, ad_draw(p, &KIND[m->kind].art[f > 8 ? 8 : f], &at[ord[k]], light));
+        const ad_box b = ad_draw(p, &KIND[m->kind].art[f > 8 ? 8 : f], &at[ord[k]], light);
+        if (b.x1 > b.x0 && b.y1 > b.y0) g->box[g->nbox++] = b;
+        used = ad_join(used, b);
     }
     return used;
 }

@@ -51,8 +51,8 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
     for (lv_coord_t y = area->y1 + disp_orbit_y; y <= area->y2; y++) {
         fbdev.fb_mem_offset = (y * (disp_drv.hor_res - DISP_OVERSCAN) + disp_orbit_x) * 4;
         fbdev.fb_fix.smem_len = 4 * (area->x2 - area->x1 + 1 - DISP_OVERSCAN);
-        memcpy(fbdev.fb_mem + fbdev.fb_mem_offset, ((char *)color_p), fbdev.fb_fix.smem_len);
-        fr0g_ar_row(y, (const uint32_t *)color_p, (uint32_t *)(fbdev.fb_mem + fbdev.fb_mem_offset), disp_drv.hor_res - DISP_OVERSCAN);
+        if (!fr0g_ar_row(y, (const uint32_t *)color_p, (uint32_t *)(fbdev.fb_mem + fbdev.fb_mem_offset), disp_drv.hor_res - DISP_OVERSCAN))
+            memcpy(fbdev.fb_mem + fbdev.fb_mem_offset, ((char *)color_p), fbdev.fb_fix.smem_len);
         color_p += (area->x2 - area->x1 + 1);
     }
     fr0g_ar_unlock();

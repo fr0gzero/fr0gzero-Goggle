@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 20:47 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): first runs on real goggles. Fixed: recorder crash (the driver's mStride[0] is the plane size, not the row length), stock recorder ignoring an early quit, missing libawmd.so, tracker masking out most of the picture, and monsters hidden by the HUD (its empty colour is 0x7f7f7f, not 0).
+Tested: on the goggles, props off - camera frames at a steady 60 fps with none dropped, marker read on 1071 of 1075 frames. The drawing fix has only run on a PC.
+Next / needs Tom: props-off run of the new HDZGOGGLE. Nobody flies it yet.
+
 ## 2026-12-22 13:00 AEDT - Claude - STATUS: done
 Changed: fr0gOS 7.0 (5e4701c). The Arcade cabinet is the standard HUD on every quad, with the current pilot, crosshair, LAND NOW, link rows, VTX line and quad name. Fixed the crosshair's voltage sticking about 95 mV high (6.9s to 6.9u). Added this log and HANDOFF.md.
 Tested: strict compile, CI, simulator at 720p and 1080p, HDZero and analog. Not flown.

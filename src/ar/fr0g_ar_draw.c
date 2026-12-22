@@ -51,7 +51,10 @@ void ad_wipe(const ad_plane *p, ad_box b) {
 static void shade(const uint32_t *pal, int light, uint32_t *o) {   /* darker with distance, once per monster, not per pixel */
     for (int i = 0; i < 256; i++) {
         const uint32_t c = pal[i];
-        o[i] = i ? 0xff000000u | ((((c & 0xff00ff) * (uint32_t)light) >> 8) & 0xff00ff) | ((((c & 0x00ff00) * (uint32_t)light) >> 8) & 0x00ff00) : 0;
+        uint32_t v = ((((c & 0xff00ff) * (uint32_t)light) >> 8) & 0xff00ff) | ((((c & 0x00ff00) * (uint32_t)light) >> 8) & 0x00ff00);
+        /* the screen removes mid grey (0x7f7f7f) to show the video: keep monsters clear of it, or they get holes */
+        if (((v >> 16) & 255) - 0x74u < 0x17u && ((v >> 8) & 255) - 0x74u < 0x17u && (v & 255) - 0x74u < 0x17u) v -= 0x181818u;
+        o[i] = i ? 0xff000000u | v : 0;
     }
 }
 ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int light) {

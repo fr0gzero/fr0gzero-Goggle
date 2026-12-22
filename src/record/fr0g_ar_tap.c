@@ -86,7 +86,7 @@ static void *grab_proc(void *arg) {
         const uint8_t *y = (const uint8_t *)fr.VFrame.mpVirAddr[0];
         const int w = (int)fr.VFrame.mWidth, h = (int)fr.VFrame.mHeight;
         int stride = (int)fr.VFrame.mStride[0];
-        if (stride < w)
+        if (stride < w || stride >= 2 * w)   // Goggle 2's driver puts the plane's size in bytes here (921600), not the row length
             stride = w;
         const bool good = slot >= 0 && y && w >= PX + PW && h >= PH;
         if (!T.n_got)
@@ -134,13 +134,8 @@ static void *track_proc(void *arg) {
         if (T.sh) {   // our own drawings, from 1280 x 720 to the 480 x 300 tracking picture; plus the crosshair
             ar_pose *p = &T.live->pose;
             int n = 0;
-            for (int i = 0; i < 6; i++) {
-                const int16_t *q = (const int16_t *)T.sh->box[i];
-                if (q[2] > q[0]) {
-                    p->mask[n][0] = (int16_t)((q[0] - PX) / 2 - 8), p->mask[n][1] = (int16_t)(q[1] / 2 - 8);
-                    p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 8), p->mask[n][3] = (int16_t)(q[3] / 2 + 8), n++;
-                }
-            }
+            // Monsters are not masked. The HUD only sends one box around all of them, which covers most of the picture: every
+            // corner went with it, the tracker kept starting again and the monsters blinked. Their own boxes would be fine.
             p->mask[n][0] = 240 - 26, p->mask[n][1] = 180 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = 180 + 26, n++;
             p->nmask = n;
         }

@@ -36,41 +36,90 @@ extern volatile float fr0g_radio_ch[16];
 
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on;
-static uint32_t *plane, *under;      // monsters; the HUD's own pixels in the picture area
-static uint8_t text_row[H];          // rows of the picture where the HUD has anything
+#define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
+#define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
+#define MAXB (AG_MAX + 1)            // monsters, plus the score
+
+static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
+static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
 static uint32_t *fb_row[H];          // where each row went last time (follows the screen-shift that protects the OLEDs)
-static ad_box shown;                 // what is on the screen now
+static bool video;                   // the HUD is in its 720p layout
+static ad_box now_b[MAXB], old_b[MAXB];   // what is on the screen now, and what was before
+static int n_now, n_old;
 static ar_room room;
 static ar_game game;
 
-static void put_row(int y, int x0, int x1) {   // plane + HUD text -> screen
-    uint32_t *d = fb_row[y];
-    if (!d || x1 <= x0)
-        return;
-    const uint32_t *s = plane + y * W;
-    memcpy(d + x0, s + x0, (size_t)(x1 - x0) * 4);
-    if (text_row[y]) {
-        const uint32_t *u = under + y * W;
+// the stretches of row y that these boxes cover, left to right, joined up
+static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_t (*s)[2]) {
+    int n = 0;
+    for (int i = 0; i < na + nb; i++) {
+        const ad_box *q = i < na ? &a[i] : &b[i - na];
+        if (y < q->y0 || y >= q->y1)
+            continue;
+        int j = n++;
+        for (; j && s[j - 1][0] > q->x0; j--)
+            s[j][0] = s[j - 1][0], s[j][1] = s[j - 1][1];
+        s[j][0] = (int16_t)q->x0, s[j][1] = (int16_t)q->x1;
+    }
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (m && s[i][0] <= s[m - 1][1] + 8) {
+            if (s[i][1] > s[m - 1][1])
+                s[m - 1][1] = s[i][1];
+        } else
+            s[m][0] = s[i][0], s[m][1] = s[i][1], m++;
+    }
+    return m;
+}
+static void put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
+    int16_t s[2 * MAXB][2];
+    static uint32_t line[W];
+    const uint32_t *restrict p = plane + y * W, *restrict u = under + y * W;
+    const int n = spans(y, now_b, n_now, old_b, n_old, s);
+    for (int i = 0; i < n; i++) {
+        const int x0 = s[i][0], x1 = s[i][1];
         for (int x = x0; x < x1; x++)
-            if (u[x])
-                d[x] = u[x];
+            line[x] = p[x] ? p[x] : KEY;
+        const int t0 = text_x[y][0] > x0 ? text_x[y][0] : x0, t1 = text_x[y][1] < x1 ? text_x[y][1] : x1;
+        for (int x = t0; x < t1; x++)
+            line[x] = EMPTY(u[x]) ? line[x] : u[x];
+        memcpy(fb_row[y] + x0, line + x0, (size_t)(x1 - x0) * 4);
     }
 }
 void fr0g_ar_lock(void) {
     if (on)
         pthread_mutex_lock(&mx);
 }
-void fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width) {
-    if (!on || width != W || y < 0 || y >= H)
-        return;
+bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width) {
+    if (!on)
+        return false;
+    video = width == W;
+    if (!video || y < 0 || y >= H)
+        return false;
     uint32_t any = 0;
     for (int x = PX; x < PX + PW; x++)
-        any |= hud[x];
-    fb_row[y] = fb, text_row[y] = any != 0;
-    if (any)
-        memcpy(under + y * W + PX, hud + PX, PW * 4);
-    if (y >= shown.y0 && y < shown.y1)
-        put_row(y, shown.x0, shown.x1);
+        any |= (hud[x] ^ KEY) & 0xffffffu;
+    int a = PX, b = PX;
+    if (any) {
+        for (b = PX + PW; EMPTY(hud[a]); a++)
+            ;
+        for (; EMPTY(hud[b - 1]); b--)
+            ;
+        memcpy(under + y * W + a, hud + a, (size_t)(b - a) * 4);
+    }
+    text_x[y][0] = (int16_t)a, text_x[y][1] = (int16_t)b, fb_row[y] = fb;
+    int16_t s[MAXB][2];
+    const int n = spans(y, now_b, n_now, NULL, 0, s);
+    if (!n)
+        return false;
+    static uint32_t line[W];
+    const uint32_t *restrict p = plane + y * W;
+    memcpy(line, hud, sizeof(line));
+    for (int i = 0; i < n; i++)
+        for (int x = s[i][0]; x < s[i][1]; x++)
+            line[x] = p[x] && EMPTY(line[x]) ? p[x] : line[x];
+    memcpy(fb, line, sizeof(line));
+    return true;
 }
 void fr0g_ar_unlock(void) {
     if (on)
@@ -102,13 +151,12 @@ static void *show_proc(void *arg) {
     if (!sh)
         return NULL;
     const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
-    ad_box last = {0, 0, 0, 0};
-    uint32_t seen = 0, n = 0, late = 0, wmax = 0, slot = 0;
+    uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     uint64_t wsum = 0, t_log = ar_now_us(), t_draw = 0;
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
-        if ((q & 1) || (q == seen && now - t_draw < 10500)) {   // a new position, or time for the next refresh anyway
+        if ((q & 1) || (q == seen && now - t_draw < 20000)) {   // wait for a new position; carry on alone if none comes
             usleep(700);
             continue;
         }
@@ -124,29 +172,37 @@ static void *show_proc(void *arg) {
             ar_motion_at(&m, now + (uint64_t)room.lead_us, &pose);
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         pthread_mutex_lock(&mx);
-        ad_wipe(&p, last);
-        ad_box b = ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
-        const ad_box mon = b;
-        if (game.shots)
-            b = ad_join(b, digits(game.score, PX + 24, 96, 4, 0xff9bee42));
-        const ad_box dirty = ad_join(last, b);
-        shown = b, last = b;
-        for (int y = dirty.y0; y < dirty.y1; y++)
-            put_row(y, dirty.x0, dirty.x1);
-        sync_rows(dirty.y0, dirty.y1);
+        for (int i = 0; i < n_now; i++)
+            ad_wipe(&p, old_b[i] = now_b[i]);
+        n_old = n_now, n_now = 0;
+        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
+        for (int i = 0; i < game.nbox; i++)
+            now_b[n_now++] = game.box[i];
+        if (game.shots && ok)
+            now_b[n_now++] = digits(game.score, PX + 24, 96, 4, 0xff9bee42);
+        ad_box dirty = {0, 0, 0, 0};
+        for (int i = 0; i < n_now; i++)
+            dirty = ad_join(dirty, now_b[i]);
+        for (int i = 0; i < n_old; i++)
+            dirty = ad_join(dirty, old_b[i]);
+        if (video && dirty.y1 > dirty.y0 && fb_row[dirty.y0] && fb_row[dirty.y1 - 1]) {
+            for (int y = dirty.y0; y < dirty.y1; y++)
+                put_row(y);
+            sync_rows(dirty.y0, dirty.y1);
+        }
+        n_old = 0;
+        shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);
-        int16_t *o = (int16_t *)sh->box[slot++ % 6];   // tell the tracker what isn't scenery
-        o[0] = (int16_t)mon.x0, o[1] = (int16_t)mon.y0, o[2] = (int16_t)mon.x1, o[3] = (int16_t)mon.y1;
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
             FILE *f = fopen(AR_DIR "/show.txt", "a");
             if (f) {
-                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %d, tracker %u us, waited %u us, frame period %u us | score %u\n", (double)n * 1e6 / (double)(now - t_log),
-                        n ? (uint32_t)(wsum / n) : 0, wmax, late, v, sh->track_us, sh->wait_us, sh->period_us, game.score);
+                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u\n", (double)n * 1e6 / (double)(now - t_log),
+                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score);
                 fclose(f);
             }
-            n = 0, wsum = 0, wmax = 0, late = 0, t_log = ar_now_us();
+            n = 0, wsum = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }
     return NULL;

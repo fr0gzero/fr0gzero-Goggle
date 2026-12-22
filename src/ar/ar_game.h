@@ -27,6 +27,8 @@ typedef struct {
     bool held;                               /* trigger was down last time */
     ag_event ev[AG_EVENTS];
     int nev;
+    ad_box box[AG_MAX];                      /* what each monster covered in the last frame */
+    int nbox;
 } ar_game;
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);
