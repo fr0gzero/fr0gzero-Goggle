@@ -38,7 +38,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on;
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
-#define MAXB (AG_MAX + 2)            // monsters, the gun, plus the score
+#define MAXB (AG_MAX + 5)            // monsters, the gun with its flash, smoke and shell, plus the score
 
 static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
@@ -152,6 +152,8 @@ static void *show_proc(void *arg) {
         return NULL;
     const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
+    ad_box guns[14] = {{0, 0, 0, 0}};
+    uint32_t gi = 0;
     uint32_t live_n = sh->frames;
     uint64_t wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
@@ -174,8 +176,6 @@ static void *show_proc(void *arg) {
         if (sh->frames != live_n)
             live_n = sh->frames, t_live = now;
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
-        int16_t *o = (int16_t *)sh->box[0];              // it sits still on the screen: tell the tracker it isn't scenery
-        o[0] = AG_GUN_X, o[1] = AG_GUN_Y, o[2] = game.gun ? AG_GUN_X + 400 : 0, o[3] = H;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         pthread_mutex_lock(&mx);
         for (int i = 0; i < n_now; i++)
@@ -184,7 +184,7 @@ static void *show_proc(void *arg) {
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
-        if (game.shots && ok)
+        if (game.gun ? game.lift > 0 && game.shots : game.shots && ok)
             now_b[n_now++] = digits(game.score, PX + 24, 96, 4, 0xff9bee42);
         ad_box dirty = {0, 0, 0, 0};
         for (int i = 0; i < n_now; i++)
@@ -196,6 +196,13 @@ static void *show_proc(void *arg) {
                 put_row(y);
             sync_rows(dirty.y0, dirty.y1);
         }
+        // The gun moves with the screen, not the room: tell the tracker where it has been lately (the camera's picture runs a few behind)
+        guns[gi++ % 14] = game.gun_box;
+        ad_box all = {0, 0, 0, 0};
+        for (int i = 0; i < 14; i++)
+            all = ad_join(all, guns[i]);
+        int16_t *o = (int16_t *)sh->box[0];
+        o[0] = (int16_t)all.x0, o[1] = (int16_t)all.y0, o[2] = (int16_t)all.x1, o[3] = (int16_t)all.y1;
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);

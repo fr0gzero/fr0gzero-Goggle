@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 22:00 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): the gun stays away until a monster shows, comes up, and goes down 1.5 s after it has gone. Shotgun with its own reload timing, ten pellets with marks where they land, a centipede with two deaths. Monster and shotgun pictures are from Freedoom (BSD), licence and credits in misc/fr0g/art; shell, smoke and hit marks are ours.
+Tested: on a PC over real recordings. The build before this one ran on the goggles, trigger included.
+Next / needs Tom: props-off run.
+
 ## 2026-12-22 21:26 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): monsters seen live on the goggles. New: the Wickling, one at a time beside the marker; the Croaker pump gun; faster close-up drawing; marker searches at most every second frame. Original art, generator in misc/fr0g/art.
 Tested: drawing and shooting on a PC over real recordings only. The previous build ran on the goggles.
