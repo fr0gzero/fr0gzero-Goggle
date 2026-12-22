@@ -182,14 +182,27 @@ bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, f
 static uint8_t *lev(ar_pose *a, int which, int l) {
     return a->pyr[which] + (l == 0 ? 0 : l == 1 ? AR_W * AR_H : AR_W * AR_H + AR_W * AR_H / 4);
 }
-static void halve(const uint8_t *restrict s, int w, int h, uint8_t *restrict d) {
+/* half size, each pixel the average of four. Sixteen at a time on the goggles; the plain version gives the very same numbers */
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+void ar_half(const uint8_t *restrict s, int stride, int w, int h, uint8_t *restrict d) {
     for (int y = 0; y < h / 2; y++) {
-        const uint8_t *p = s + 2 * y * w, *q = p + w;
-        for (int x = 0; x < w / 2; x++)
-            d[x] = (uint8_t)((p[2 * x] + p[2 * x + 1] + q[2 * x] + q[2 * x + 1] + 2) >> 2);
+        const uint8_t *restrict p = s + 2 * y * stride, *restrict q = p + stride;
+        int x = 0;
+#ifdef __ARM_NEON
+        for (; x + 16 <= w / 2; x += 16) {
+            __builtin_prefetch(p + 2 * x + 160), __builtin_prefetch(q + 2 * x + 160);
+            const uint16x8_t a = vpadalq_u8(vpaddlq_u8(vld1q_u8(p + 2 * x)), vld1q_u8(q + 2 * x));
+            const uint16x8_t b = vpadalq_u8(vpaddlq_u8(vld1q_u8(p + 2 * x + 16)), vld1q_u8(q + 2 * x + 16));
+            vst1q_u8(d + x, vcombine_u8(vrshrn_n_u16(a, 2), vrshrn_n_u16(b, 2)));
+        }
+#endif
+        for (; x < w / 2; x++) d[x] = (uint8_t)((p[2 * x] + p[2 * x + 1] + q[2 * x] + q[2 * x + 1] + 2) >> 2);
         d += w / 2;
     }
 }
+static void halve(const uint8_t *restrict s, int w, int h, uint8_t *restrict d) { ar_half(s, w, w, h, d); }
 /* 9 x 9 (+ border) samples at a sub-pixel spot, 5 fractional bits */
 static void grab(const uint8_t *im, int w, float x, float y, int half, int16_t *restrict o) {
     const int ix = (int)floorf(x), iy = (int)floorf(y);
@@ -873,6 +886,7 @@ static void add_key(ar_pose *a, const ar_ref *refs, int nref) {
     a->since = 0, a->key = a->cur;
 }
 
+void ar_ray(const ar_lens *l, float u, float v, float r[3]) { lens_ray(l, u, v, r); }
 static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
     float off = 0;
     for (int i = 0; i < nref; i++) {
@@ -883,6 +897,13 @@ static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
 }
 
 ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us, const ar_ref *refs, int nref) {
+#ifndef KEEP_LOST
+    if (a->state == AR_LOST && nref < 4 && !(a->pend_n > 0 && t_us - a->pend_us < 200000)) {   /* no place and no marker lately: corners would be work for nothing. The time goes to looking for markers */
+        for (int i = 0; i < AR_MAXP; i++) a->pt[i].live = 0;
+        a->t_us = t_us, a->ntracked = a->n3d = 0;
+        return AR_LOST;
+    }
+#endif
     const float f = (a->lens.fx + a->lens.fy) * .5f;
     const int prev = a->cur;
     int cur = 0;
@@ -1084,7 +1105,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         }
         if (nref >= 4) {
             a->tag_err = marker_err(a, refs, nref);
-            if (a->tag_err < 2.5f) a->tag_us = t_us, a->proven += a->proven < 100;
+            if (a->tag_err < 2.5f) a->tag_us = t_us, a->proven += nref >= 8 ? 3 : 1, a->proven = a->proven < 100 ? a->proven : 100;   /* two markers saying the same is worth more than one saying it twice */
             else a->proven = a->proven > 3 ? a->proven - 3 : 0;
         }
     } else if (a->state == AR_TRACKING && ++a->weak > 2)

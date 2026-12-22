@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-23 10:42 AEDT - Claude (Dev chat) - STATUS: working
+Changed (branch fr0g-ar): Tom's idea, several markers round one monster: `ring <monster> <width> <height> <markers>` in the room file, two or four 170 mm markers. The tracker learns where hand-hung sheets really are. Single `wall` markers still work, both can be used together. Looks for markers in every picture while lost. Skips corner following while there is nothing to follow. Halving the picture uses NEON. A strip at the bottom is masked: with the camera level the prop guards show there. Idle monsters hold one picture, no bobbing, no lunges. Ammo pickup 0.5 m (was 0.9), and it hangs still at half the monster's height.
+Tested on a PC only: monsters 9.3 pictures after the marker on Tom's level-camera flight (17.5 in the build he flew). Simulated flights: four markers show the monster 98% of the time against 87% for one, size error 0.4% against 1.6%. Four small 80 mm markers are worse than one big one (57%). Idle monsters: 0 pixels change in 10 s with the camera still. The scripted fight and the screen test pass.
+Next / needs Tom: fly it.
+
 ## 2026-12-23 10:00 AEDT - Claude (Dev chat) - STATUS: working
 Changed (branch fr0g-ar): from two flown recordings with the markers spread over a whole house. Monsters hang lower and tight to the wall: from below they covered their own marker (read only 48% of the time). Lighter drawing (it took 15 to 25 ms a picture near a monster). A place that isn't sure yet is looked at in every picture, so the monster shows sooner.
 Tested: the build before this flew twice on the goggles. This one on a PC: marker covered in 0 of 4900 views (was 1914), drawing 2.4x lighter, monsters 13 frames after the marker on the second flight (was 20). The scripted fight passes.

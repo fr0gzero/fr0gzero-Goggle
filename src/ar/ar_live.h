@@ -12,7 +12,8 @@ typedef struct {
     int last, searches, guided, tried; /* markers read last frame, and counters */
     int wait;
     bool walls;                      /* every marker is a wall of its own, with its own coordinates: only one counts at a time */
-    int at, look;                    /* index of that one, -1 = none yet; frames since the others were looked for */
+    int group[AR_WALL];              /* which wall a marker is on: a wall can have several, round one monster */
+    int at, look;                    /* the wall we are at, -1 = none yet; frames since the others were looked for */
     int suspect, missed;                      /* frames in a row where markers should have been readable and none was */
     uint8_t half[AR_W * AR_H];
 } ar_live;

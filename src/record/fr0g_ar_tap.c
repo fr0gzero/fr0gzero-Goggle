@@ -144,6 +144,7 @@ static void *track_proc(void *arg) {
                 p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 4), p->mask[n][3] = (int16_t)(q[3] / 2 + 4), n++;
             }
             p->mask[n][0] = 240 - 26, p->mask[n][1] = 180 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = 180 + 26, n++;
+            p->mask[n][0] = 0, p->mask[n][1] = AR_H - 14, p->mask[n][2] = AR_W, p->mask[n][3] = AR_H, n++;   // with the camera level, the quad's own prop guards peek in here
             p->nmask = n;
         }
         ar_live_frame(T.live, &pic, NULL, t);
@@ -215,6 +216,7 @@ void ar_tap_start(int viDev, int viChn) {
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
     T.live->walls = T.room.walls;
+    memcpy(T.live->group, T.room.tag_wall, sizeof(T.room.tag_wall));
     T.sh = ar_share_open();
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);

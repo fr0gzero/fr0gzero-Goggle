@@ -9,9 +9,15 @@ trigger 9
 weapons 10
 gun 1
 flat 1
-reach 0.9
+reach 0.5
 respawn_ms 5000
+# ring <monster> <width> <height> <markers>   steadier: the monster sits between its markers, four round it (top left, top right, bottom left,
+# bottom right) or two either side (left, right). Metres between the middles of the sheets, give or take 5 cm: the game works out the rest
 wall 0 eye
 wall 1 maw
 wall 2 eye
 wall 3 maw
+ring eye 1.0 0.9 4 5 6 7
+ring maw 1.0 0.9 8 9 10 11
+ring eye 1.0 0 12 13
+ring maw 1.0 0 14 15

@@ -34,7 +34,7 @@ ar_share *ar_share_open(void) {
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 25000, r->trigger_ch = 9, r->reach = .9f, r->weapon_ch = 10;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 25000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10;
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
@@ -64,9 +64,26 @@ bool ar_room_load(ar_room *r, const char *path) {
             // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
             static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
             const float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
-            r->walls = true, r->mon_wall[r->nmon] = r->ntag, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
+            r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
+        } else if (strncmp(l, "ring ", 5) == 0) {
+            // ring <monster> <width> <height> <markers>: four round the monster (top left, top right, bottom left, bottom right) or two either side of it.
+            // Metres between the middles of the sheets. Near enough is fine: the tracker works out where they really hang
+            int m[4];
+            const int n = sscanf(l, "ring %15s %f %f %d %d %d %d", k, v, v + 1, m, m + 1, m + 2, m + 3) - 3;
+            bool ok = (n == 2 || n == 4) && v[0] >= .3f && v[0] <= 3 && v[1] >= 0 && v[1] <= 3 && r->ntag + n <= 32 && r->nmon < 24;
+            for (int i = 0; i < n && ok; i++) ok = m[i] >= 0 && m[i] < 100;
+            if (!ok)
+                continue;
+            for (int i = 0; i < n; i++) {
+                const float x = (i & 1 ? .5f : -.5f) * v[0], y = n == 2 ? 0 : (i & 2 ? -.5f : .5f) * v[1], h = .085f;
+                const float sq[4][3] = {{x - h, y + h, 0}, {x + h, y + h, 0}, {x + h, y - h, 0}, {x - h, y - h, 0}};
+                r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
+            }
+            const float at[7] = {0, -.425f, .005f, 1, 0, 0, 0};   // right in the middle
+            r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
+            memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
             r->reach = v[0];
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)

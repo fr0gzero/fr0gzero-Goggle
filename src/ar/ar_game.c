@@ -12,7 +12,7 @@
 static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; int die_n, die_ms, mess_n, bite_n; uint32_t lie_ms; float reel, bob; ag_weapon drops; } KIND[AG_KINDS] = {
     {AR_CENTIPEDE, .36f, 3, 200, 5, 110, 8, 3, 1700, 1, 0, AG_SHOTGUN},
     /* floaters: the art hangs in a bigger square, so `tall` is more than the body */
-    {AR_EYE, .85f, 8, 300, 6, 110, 0, 3, 1000, 1, .022f, AG_SHOTGUN}, {AR_MAW, .85f, 8, 400, 6, 100, 0, 3, 0, 1, .022f, AG_MINIGUN}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
+    {AR_EYE, .85f, 8, 300, 6, 110, 0, 3, 1000, 1, 0, AG_SHOTGUN}, {AR_MAW, .85f, 8, 400, 6, 100, 0, 3, 0, 1, 0, AG_MINIGUN}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
 enum { FIRE_MS = 140, HURT_MS = 110, BITE_EVERY = 3200, BITE_MS = 170, RAISE_MS = 300, LOWER_MS = 380, REEL_MS = 190 };   /* REEL_MS: it flinches this long before it falls, so the hits can be seen */
 #define MESSY_M 1.4f
 
@@ -29,6 +29,7 @@ static int picture(const ag_monster *m, uint32_t ms) {
         return 5 + (m->messy ? dn : 0) + (f < n ? f : n - 1);
     }
     if (m->hurt_at && ms - m->hurt_at < HURT_MS) return 4;
+    if (m->wander <= 0) return 0;   /* it stands still: one picture, held. Changing pictures shift its outline a little, which looks like bad tracking */
     if (bn) {
         const uint32_t b = ms % BITE_EVERY;
         if (b < (uint32_t)(bn * BITE_MS)) return 5 + dn + mn + (int)b / BITE_MS;
@@ -60,7 +61,7 @@ void ag_init(ar_game *g, const ar_lens *l, float ox, float oy, const float up[3]
     memset(g, 0, sizeof *g);
     g->lens = *l, g->ox = ox, g->oy = oy, g->unit = unit;
     memcpy(g->up, up, sizeof g->up);
-    g->ammo[AG_SHOTGUN] = AG_SHELLS, g->ammo[AG_MINIGUN] = AG_BULLETS, g->reach = .9f, g->wall = -1;
+    g->ammo[AG_SHOTGUN] = AG_SHELLS, g->ammo[AG_MINIGUN] = AG_BULLETS, g->reach = .5f, g->wall = -1;
 }
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m) {
     if (g->n >= AG_MAX || k >= AG_KINDS) return false;
@@ -319,9 +320,11 @@ static bool lying(const ar_game *g) {
     return false;
 }
 #define DROP_MS 380   /* the body is seen to give first, then the ammo falls out of it */
-/* where a drop is now: it falls from the body and then bobs in place */
+/* where a drop is now: it falls out of the body and stays put. What floated leaves it hanging at half its height, still near the marker, so
+ * the marker is in view all the way to it */
 static void drop_pos(const ar_game *g, const ag_monster *m, uint32_t ms, float X[3]) {
-    const float t = (float)(ms - m->drop_at - DROP_MS) * .001f, fall = m->tall * .55f - 1.8f * g->unit * t * t, lift = fall > 0 ? fall : (1 + sinf(t * 4)) * .012f * g->unit;
+    const float t = (float)(ms - m->drop_at - DROP_MS) * .001f, rest = m->kind == AG_CENTIPEDE ? .012f * g->unit : m->tall * .42f;
+    const float fall = m->tall * .55f - 1.8f * g->unit * t * t, lift = fall > rest ? fall : rest;
     for (int i = 0; i < 3; i++) X[i] = m->drop[i] + g->up[i] * lift;
 }
 static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
@@ -330,7 +333,9 @@ static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
         for (int i = 0; i < g->n; i++) {
             ag_monster *m = &g->m[i];
             if (!m->drop_at || m->wall != g->wall || ms - m->drop_at < DROP_MS + 450) continue;   /* let it land first */
-            const float x = m->drop[0] - c[0], y = m->drop[1] - c[1], z = m->drop[2] - c[2], r = g->reach * g->unit;
+            float D[3];
+            drop_pos(g, m, ms, D);
+            const float x = D[0] - c[0], y = D[1] - c[1], z = D[2] - c[2], r = g->reach * g->unit;
             if (x * x + y * y + z * z > r * r) continue;
             m->drop_at = 0, g->got = KIND[m->kind].drops, g->got_at = ms ? ms : 1;
             if (g->got == AG_SHOTGUN) g->ammo[AG_SHOTGUN] = AG_SHELLS;

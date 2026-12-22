@@ -90,5 +90,7 @@ bool ar_pose_guess(const ar_pose *a, uint64_t t_us, ar_se3 *out);
 /* the same split in two, so another process can do the second half */
 bool ar_pose_motion(const ar_pose *a, ar_motion *m);
 void ar_motion_at(const ar_motion *m, uint64_t t_us, ar_se3 *out);
+void ar_half(const uint8_t *s, int stride, int w, int h, uint8_t *d);
+void ar_ray(const ar_lens *l, float u, float v, float r[3]);   /* the direction a pixel looks in */
 bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, float *v);
 #endif

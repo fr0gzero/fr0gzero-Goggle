@@ -25,7 +25,8 @@ typedef struct {
     float up[3], unit;
     int ntag, tag_id[32];
     float tag[32][4][3];
-    bool walls;                /* "wall" lines: every marker by itself, a monster under each, nothing to measure */
+    int tag_wall[32], nwall;   /* which wall each marker is on */
+    bool walls;                /* "wall" and "ring" lines: every monster by itself, with its own marker or markers */
     int nmon, mon_kind[24], mon_wall[24];
     float mon[24][7];          /* feet xyz, walking direction xyz, metres to wander */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
