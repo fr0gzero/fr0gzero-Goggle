@@ -134,8 +134,13 @@ static void *track_proc(void *arg) {
         if (T.sh) {   // our own drawings, from 1280 x 720 to the 480 x 300 tracking picture; plus the crosshair
             ar_pose *p = &T.live->pose;
             int n = 0;
-            // Monsters are not masked. The HUD only sends one box around all of them, which covers most of the picture: every
-            // corner went with it, the tracker kept starting again and the monsters blinked. Their own boxes would be fine.
+            // Only the gun is masked, because it sits still on the screen. Monsters stand still in the room, so corners on them do no
+            // harm; one box around all of them covered most of the picture and kept the tracker starting again.
+            const int16_t *q = (const int16_t *)T.sh->box[0];
+            if (q[2] > q[0]) {
+                p->mask[n][0] = (int16_t)((q[0] - PX) / 2 - 4), p->mask[n][1] = (int16_t)(q[1] / 2 - 4);
+                p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 4), p->mask[n][3] = (int16_t)(q[3] / 2 + 4), n++;
+            }
             p->mask[n][0] = 240 - 26, p->mask[n][1] = 180 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = 180 + 26, n++;
             p->nmask = n;
         }

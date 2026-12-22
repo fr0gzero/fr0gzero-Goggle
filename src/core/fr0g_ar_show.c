@@ -38,7 +38,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on;
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
-#define MAXB (AG_MAX + 1)            // monsters, plus the score
+#define MAXB (AG_MAX + 2)            // monsters, the gun, plus the score
 
 static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
@@ -152,7 +152,8 @@ static void *show_proc(void *arg) {
         return NULL;
     const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
-    uint64_t wsum = 0, t_log = ar_now_us(), t_draw = 0;
+    uint32_t live_n = sh->frames;
+    uint64_t wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
@@ -170,6 +171,11 @@ static void *show_proc(void *arg) {
         const bool ok = v && now - m.t < 90000;   // stale: hide everything
         if (ok)
             ar_motion_at(&m, now + (uint64_t)room.lead_us, &pose);
+        if (sh->frames != live_n)
+            live_n = sh->frames, t_live = now;
+        game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
+        int16_t *o = (int16_t *)sh->box[0];              // it sits still on the screen: tell the tracker it isn't scenery
+        o[0] = AG_GUN_X, o[1] = AG_GUN_Y, o[2] = game.gun ? AG_GUN_X + 400 : 0, o[3] = H;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         pthread_mutex_lock(&mx);
         for (int i = 0; i < n_now; i++)
@@ -217,6 +223,7 @@ void fr0g_ar_start(void) {
     l.fx *= 2, l.fy *= 2, l.cx = l.cx * 2 + .5f, l.cy = l.cy * 2 + .5f;
     ag_init(&game, &l, PX, 0, room.up, room.unit);
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
+    game.respawn_ms = (uint32_t)room.respawn_ms;
     for (int i = 0; i < room.nmon; i++)
         ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]);
     on = true;

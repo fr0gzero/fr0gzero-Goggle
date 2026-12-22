@@ -29,7 +29,8 @@ typedef struct {
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];
-    int lead_us, trigger_ch;
+    int lead_us, trigger_ch, respawn_ms;
+    bool gun;
     bool ok;
 } ar_room;
 bool ar_room_load(ar_room *r, const char *path);

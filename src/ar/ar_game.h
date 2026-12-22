@@ -5,7 +5,7 @@
 #include "fr0g_ar_draw.h"
 #define AG_MAX 24
 #define AG_EVENTS 8
-typedef enum { AG_BOGBOT, AG_GULPER, AG_KINDS } ag_kind;
+typedef enum { AG_BOGBOT, AG_GULPER, AG_WICKLING, AG_KINDS } ag_kind;
 typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR } ag_event;
 typedef struct {
     ag_kind kind;
@@ -27,9 +27,15 @@ typedef struct {
     bool held;                               /* trigger was down last time */
     ag_event ev[AG_EVENTS];
     int nev;
-    ad_box box[AG_MAX];                      /* what each monster covered in the last frame */
+    bool gun;                                /* the pump gun is in the frog's hands: one blast, then it has to pump */
+    bool want;                               /* a pull that came while tracking blinked or the gun was nearly ready */
+    uint32_t want_at, respawn_ms;            /* respawn_ms: a dead monster comes back after this long; 0 = never */
+    ad_box box[AG_MAX + 1];                  /* what each monster, and the gun, covered in the last frame */
     int nbox;
 } ar_game;
+#define AG_GUN_X 512                         /* where the gun's picture sits, and how much of it the tracker must ignore */
+#define AG_GUN_Y 400
+#define AG_GUN_MS 850                        /* bang to ready */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);
 /* One frame. pose = NULL when tracking isn't trusted: nothing is drawn and the trigger does nothing.

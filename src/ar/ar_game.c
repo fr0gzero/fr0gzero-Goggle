@@ -4,9 +4,10 @@
 #include <string.h>
 
 #include "monsters.inc"
+#include "art2.inc"
 
 static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; } KIND[AG_KINDS] = {
-    {AR_BOGBOT, .75f, 2, 100}, {AR_GULPER, .95f, 4, 250}};
+    {AR_BOGBOT, .75f, 2, 100}, {AR_GULPER, .95f, 4, 250}, {AR_WICKLING, .30f, 1, 150}};
 enum { FIRE_MS = 140, HURT_MS = 110, BOOM_MS = 360 };
 
 static void say(ar_game *g, ag_event e) {
@@ -26,11 +27,57 @@ bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], flo
     g->alive++;
     return true;
 }
+/* the pump gun: which picture, so many ms after the bang */
+static int gun_picture(uint32_t since) {
+    static const struct { uint16_t until; uint8_t pic; } G[] = {{60, 1}, {120, 2}, {270, 3}, {390, 4}, {590, 5}, {710, 6}, {780, 3}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++)
+        if (since < G[i].until) return G[i].pic;
+    return 0;
+}
+static ad_box draw_gun(const ad_plane *p, int pic) {   /* each art pixel is 2 x 2 on the screen */
+    const uint8_t *a = AR_GUN[pic];
+    int top = AR_GUN_H, x0 = AR_GUN_W, x1 = 0;
+    for (int y = 0; y < AR_GUN_H; y++, a += AR_GUN_W) {
+        uint32_t *d = p->px + (AG_GUN_Y + 2 * y) * p->stride + AG_GUN_X, *e = d + p->stride;
+        for (int x = 0; x < AR_GUN_W; x++) {
+            if (!a[x]) continue;
+            d[2 * x] = d[2 * x + 1] = e[2 * x] = e[2 * x + 1] = AR_GPAL[a[x]];
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < top) top = y;
+        }
+    }
+    return (ad_box){AG_GUN_X + 2 * x0, AG_GUN_Y + 2 * top, AG_GUN_X + 2 * x1 + 2, AG_GUN_Y + 2 * AR_GUN_H};
+}
+static bool blast(const ad_sprite *s, const ad_spot *a, float x, float y) {   /* pellets: the middle and a ring around it */
+    static const float R[9][2] = {{0, 0}, {30, 0}, {-30, 0}, {0, 30}, {0, -30}, {21, 21}, {-21, 21}, {21, -21}, {-21, -21}};
+    for (int i = 0; i < 9; i++)
+        if (ad_hit(s, a, x + R[i][0], y + R[i][1])) return true;
+    return false;
+}
+static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used) {   /* in front of everything else */
+    if (!g->gun) return used;
+    const ad_box b = draw_gun(p, g->last_shot ? gun_picture(ms - g->last_shot) : 0);
+    g->box[g->nbox++] = b;
+    return ad_join(used, b);
+}
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
-    const bool pull = trigger && (!g->held || ms - g->last_shot >= FIRE_MS * 2);   /* tap for speed, hold to keep firing */
+    bool pull;
+    if (g->gun) {   /* a pull is remembered for a moment, so a quick tap near the end of a reload still counts */
+        if (trigger && !g->held) g->want = true, g->want_at = ms;
+        if (g->want && ms - g->want_at > 300) g->want = false;
+        pull = trigger || g->want;
+    } else
+        pull = trigger && (!g->held || ms - g->last_shot >= FIRE_MS * 2);   /* tap for speed, hold to keep firing */
     g->held = trigger, g->nev = 0, g->nbox = 0;
-    if (!pose) return used;
+    const bool fire = pull && (!g->last_shot || ms - g->last_shot >= (uint32_t)(g->gun ? AG_GUN_MS : FIRE_MS));
+    if (fire && (pose || g->gun)) g->last_shot = ms ? ms : 1, g->shots++, g->want = false, say(g, AGE_SHOT);
+    for (int i = 0; i < g->n && g->respawn_ms; i++) {
+        ag_monster *m = &g->m[i];
+        if (!m->alive && ms - m->dead_at >= g->respawn_ms) m->alive = true, m->hp = KIND[m->kind].hp, m->hurt_at = 0, g->alive++;
+    }
+    if (!pose) return gun_last(g, ms, p, used);
     /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
     uint32_t mask = ~0u;
     if (g->nsee) {
@@ -57,13 +104,10 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         for (; j && at[ord[j - 1]].dist < at[i].dist; j--) ord[j] = ord[j - 1];   /* far ones first */
         ord[j] = i;
     }
-    const bool fire = pull && (!g->last_shot || ms - g->last_shot >= FIRE_MS);
     if (fire) {
-        g->last_shot = ms ? ms : 1, g->shots++;
-        say(g, AGE_SHOT);
         for (int k = n - 1; k >= 0; k--) {   /* nearest first */
             ag_monster *m = &g->m[ord[k]];
-            if (!m->alive || !ad_hit(&KIND[m->kind].art[(ms / 130) & 3], &at[ord[k]], ax, ay)) continue;
+            if (!m->alive || !(g->gun ? blast : ad_hit)(&KIND[m->kind].art[(ms / 130) & 3], &at[ord[k]], ax, ay)) continue;
             m->hurt_at = ms ? ms : 1;
             if (--m->hp > 0) {
                 g->score += 10;
@@ -85,5 +129,5 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (b.x1 > b.x0 && b.y1 > b.y0) g->box[g->nbox++] = b;
         used = ad_join(used, b);
     }
-    return used;
+    return gun_last(g, ms, p, used);
 }

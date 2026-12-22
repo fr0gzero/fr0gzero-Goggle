@@ -52,12 +52,16 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->unit = v[0];
         else if (sscanf(l, "lead_ms %f", v) == 1 && v[0] >= 0 && v[0] <= 100)
             r->lead_us = (int)(v[0] * 1000);
+        else if (sscanf(l, "gun %d", &id) == 1)
+            r->gun = id != 0;
+        else if (sscanf(l, "respawn_ms %d", &id) == 1 && id >= 400 && id <= 60000)
+            r->respawn_ms = id;
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
             r->trigger_ch = id;
         else if (sscanf(l, "tag %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13 && r->ntag < 32 && id >= 0 && id < 100)
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], v, 48);
         else if (sscanf(l, "monster %15s %f %f %f %f %f %f %f", k, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) == 8 && r->nmon < 24)
-            r->mon_kind[r->nmon] = k[0] == 'g' ? 1 : 0, memcpy(r->mon[r->nmon++], v, 28);
+            r->mon_kind[r->nmon] = k[0] == 'g' ? 1 : k[0] == 'w' ? 2 : 0, memcpy(r->mon[r->nmon++], v, 28);
         else if (sscanf(l, "see %f %f %f %x", v, v + 1, v + 2, &mask) == 4 && r->nsee < 256)
             memcpy(r->see[r->nsee], v, 12), r->see_mask[r->nsee++] = mask;
     }

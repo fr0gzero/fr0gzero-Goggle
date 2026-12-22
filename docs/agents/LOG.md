@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 21:26 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): monsters seen live on the goggles. New: the Wickling, one at a time beside the marker; the Croaker pump gun; faster close-up drawing; marker searches at most every second frame. Original art, generator in misc/fr0g/art.
+Tested: drawing and shooting on a PC over real recordings only. The previous build ran on the goggles.
+Next / needs Tom: props-off run of this build. Tom approved uploads of game builds to this branch.
+
 ## 2026-12-22 20:47 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): first runs on real goggles. Fixed: recorder crash (the driver's mStride[0] is the plane size, not the row length), stock recorder ignoring an early quit, missing libawmd.so, tracker masking out most of the picture, and monsters hidden by the HUD (its empty colour is 0x7f7f7f, not 0).
 Tested: on the goggles, props off - camera frames at a steady 60 fps with none dropped, marker read on 1071 of 1075 frames. The drawing fix has only run on a PC.
