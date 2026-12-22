@@ -294,6 +294,12 @@ void fr0g_ar_start(void) {
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
             game.m[game.n - 1].wall = room.mon_wall[i];
+    if (!ag_art_load(AR_DIR "/art.bin")) {
+        FILE *f = fopen(AR_DIR "/show.txt", "a");
+        if (f)
+            fprintf(f, "art.bin is missing or doesn't match this build: no monsters\n"), fclose(f);
+        return;
+    }
     fr0g_ar_snd_start();
     on = true;
     pthread_t t;

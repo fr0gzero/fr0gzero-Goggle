@@ -1,6 +1,7 @@
 #include "ar_game.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "art3.inc"
@@ -42,6 +43,18 @@ static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
 }
 static void say(ar_game *g, ag_event e) {
     if (g->nev < AG_EVENTS) g->ev[g->nev++] = e;
+}
+bool ag_art_load(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    char id[4];
+    uint32_t h[2], sum = 0;
+    const bool ok = fread(id, 1, 4, f) == 4 && !memcmp(id, "FRA1", 4) && fread(h, 4, 2, f) == 2 && h[0] == sizeof AR_ART && fread(AR_ART, 1, sizeof AR_ART, f) == sizeof AR_ART;
+    fclose(f);
+    for (size_t i = 0; ok && i < sizeof AR_ART; i++) sum += AR_ART[i];
+    if (ok && sum == h[1]) return true;
+    memset(AR_ART, 0, sizeof AR_ART);
+    return false;
 }
 void ag_init(ar_game *g, const ar_lens *l, float ox, float oy, const float up[3], float unit) {
     memset(g, 0, sizeof *g);
