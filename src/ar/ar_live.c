@@ -80,7 +80,8 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[8];
         const int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
-        a->searches++, a->wait = a->pose.state == AR_LOST || (a->missed >= 4 && a->missed < 24) ? 0 : blind > 500000 ? 3 : 7;
+        /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
+        a->searches++, a->wait = a->pose.state == AR_LOST || (a->missed >= 4 && a->missed < 24) ? 1 : blind > 500000 ? 3 : 7;
         const int had = a->last;
         for (int q = 0; q < f; q++) {
             bool dup = false;

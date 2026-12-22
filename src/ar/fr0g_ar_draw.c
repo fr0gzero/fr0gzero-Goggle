@@ -109,6 +109,42 @@ ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int ligh
         }
         return b;
     }
+    /* Close up, one art pixel covers many screen pixels: sample every second one each way and paint 2 x 2. A quarter of the work,
+     * and the art's own squares are still bigger than the steps. */
+    if (a->size >= 2.2f * (float)n) {
+        b.x0 &= ~1, b.y0 &= ~1;   /* the same grid for every monster and every frame, or edges shimmer */
+        const int64_t dS = 2 * (int64_t)m.sx, dT = 2 * (int64_t)m.tx;
+        for (int y = b.y0; y < b.y1; y += 2) {
+            int64_t S = m.s0 + (int64_t)m.sy * y + (int64_t)m.sx * b.x0, T = m.t0 + (int64_t)m.ty * y + (int64_t)m.tx * b.x0;
+            const int cnt = (b.x1 - b.x0 + 1) / 2;
+            float lo = 0, hi = (float)cnt;
+            const float q[2][2] = {{(float)S, (float)dS}, {(float)T, (float)dT}};
+            for (int k = 0; k < 2; k++) {
+                if (fabsf(q[k][1]) < 1) {
+                    if (q[k][0] < 0 || q[k][0] >= (float)lim) hi = -1;
+                    continue;
+                }
+                float u = -q[k][0] / q[k][1], w = ((float)lim - 1 - q[k][0]) / q[k][1];
+                if (u > w) { const float s2 = u; u = w, w = s2; }
+                if (u > lo) lo = u;
+                if (w < hi) hi = w;
+            }
+            int i = (int)ceilf(lo), e = (int)floorf(hi) + 1;
+            if (e > cnt) e = cnt;
+            while (i < e && ((uint64_t)(S + dS * i) >= lim || (uint64_t)(T + dT * i) >= lim)) i++;
+            while (i < e && ((uint64_t)(S + dS * (e - 1)) >= lim || (uint64_t)(T + dT * (e - 1)) >= lim)) e--;
+            if (i >= e) continue;
+            uint32_t su = (uint32_t)(S + dS * i), tu = (uint32_t)(T + dT * i);
+            const uint32_t ds = (uint32_t)dS, dt = (uint32_t)dT;
+            uint32_t *d = p->px + y * p->stride + b.x0 + 2 * i, *d2 = y + 1 < b.y1 ? d + p->stride : d;
+            for (int c = e - i; c; c--, d += 2, d2 += 2, su += ds, tu += dt) {
+                const uint8_t v = art->px[(tu >> 16) * (uint32_t)n + (su >> 16)];
+                if (v) d[0] = d[1] = d2[0] = d2[1] = pal[v];
+            }
+        }
+        if (b.x1 & 1) b.x1++;   /* the last pair may reach one further; the clip edge is even */
+        return b;
+    }
     for (int y = b.y0; y < b.y1; y++) {   /* leaning: work out where this row enters and leaves the square, then step */
         int64_t S = m.s0 + (int64_t)m.sy * y + (int64_t)m.sx * b.x0 , T = m.t0 + (int64_t)m.ty * y + (int64_t)m.tx * b.x0;
         float lo = 0, hi = (float)(b.x1 - b.x0);
