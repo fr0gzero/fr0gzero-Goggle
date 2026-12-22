@@ -134,10 +134,12 @@ static void *track_proc(void *arg) {
         if (T.sh) {   // our own drawings, from 1280 x 720 to the 480 x 300 tracking picture; plus the crosshair
             ar_pose *p = &T.live->pose;
             int n = 0;
-            // Only the gun is masked, because it sits still on the screen. Monsters stand still in the room, so corners on them do no
+            // Only the gun and the words are masked, because they sit still on the screen. Monsters stand still in the room, so corners on them do no
             // harm; one box around all of them covered most of the picture and kept the tracker starting again.
-            const int16_t *q = (const int16_t *)T.sh->box[0];
-            if (q[2] > q[0]) {
+            for (int i = 0; i < 3; i++) {   // the gun, the ammo counter and the message
+                const int16_t *q = (const int16_t *)T.sh->box[i];
+                if (q[2] <= q[0])
+                    continue;
                 p->mask[n][0] = (int16_t)((q[0] - PX) / 2 - 4), p->mask[n][1] = (int16_t)(q[1] / 2 - 4);
                 p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 4), p->mask[n][3] = (int16_t)(q[3] / 2 + 4), n++;
             }
@@ -153,6 +155,7 @@ static void *track_proc(void *arg) {
             __sync_synchronize();
             if (v)
                 T.sh->motion = m;
+            T.sh->wall = T.room.walls ? T.live->at : -1;
             T.sh->valid = v, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
             __sync_synchronize();
             T.sh->seq++;
@@ -211,6 +214,7 @@ void ar_tap_start(int viDev, int viChn) {
     if (!T.room.ok)   // no room file yet: 5-1's lens, no markers. Still measures the video tap
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
+    T.live->walls = T.room.walls;
     T.sh = ar_share_open();
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);

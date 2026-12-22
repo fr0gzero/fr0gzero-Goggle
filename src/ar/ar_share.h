@@ -5,12 +5,13 @@
 #define AR_SHARE_PATH "/tmp/fr0g_ar.shm"
 #define AR_DIR        "/mnt/extsd/AR"
 #define AR_ROOM_PATH  AR_DIR "/room.txt"
-#define AR_MAGIC      0x46524733u
+#define AR_MAGIC      0x46524734u
 typedef struct {
     uint32_t magic;
     /* tracker -> HUD. seq is odd while being written */
     volatile uint32_t seq;
     ar_motion motion;
+    int32_t wall;              /* which marker the position is for, when each is a wall of its own; -1 = one room */
     uint32_t valid, frames, tags, track_us, wait_us, period_us;
     /* HUD -> tracker: where we drew lately, in 1280 x 720 pixels, so it isn't followed as scenery */
     volatile uint32_t box_seq;
@@ -24,12 +25,14 @@ typedef struct {
     float up[3], unit;
     int ntag, tag_id[32];
     float tag[32][4][3];
-    int nmon, mon_kind[24];
+    bool walls;                /* "wall" lines: every marker by itself, a monster under each, nothing to measure */
+    int nmon, mon_kind[24], mon_wall[24];
     float mon[24][7];          /* feet xyz, walking direction xyz, metres to wander */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];
-    int lead_us, trigger_ch, respawn_ms;
+    int lead_us, trigger_ch, weapon_ch, respawn_ms;
+    float reach;               /* metres: how close to fly to pick shells up */
     bool gun, flat;
     bool ok;
 } ar_room;

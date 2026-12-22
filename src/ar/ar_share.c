@@ -34,7 +34,7 @@ ar_share *ar_share_open(void) {
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 25000, r->trigger_ch = 9;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 25000, r->trigger_ch = 9, r->reach = .9f, r->weapon_ch = 10;
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
@@ -58,12 +58,23 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->gun = id != 0;
         else if (sscanf(l, "respawn_ms %d", &id) == 1 && id >= 400 && id <= 60000)
             r->respawn_ms = id;
+        else if (sscanf(l, "weapons %d", &id) == 1 && id >= 5 && id <= 16)
+            r->weapon_ch = id;
+        else if (sscanf(l, "wall %d %15s", &id, k) == 2 && r->ntag < 32 && r->nmon < 24 && id >= 0 && id < 100) {
+            // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
+            static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
+            const float m[7] = {0, -.83f, .04f, 1, 0, 0, 0};   // hangs under the marker. Any closer and it brushes the marker, which can then not be read
+            r->walls = true, r->mon_wall[r->nmon] = r->ntag, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
+            memcpy(r->mon[r->nmon++], m, sizeof(m));
+            r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
+        } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
+            r->reach = v[0];
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
             r->trigger_ch = id;
         else if (sscanf(l, "tag %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13 && r->ntag < 32 && id >= 0 && id < 100)
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], v, 48);
         else if (sscanf(l, "monster %15s %f %f %f %f %f %f %f", k, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) == 8 && r->nmon < 24)
-            r->mon_kind[r->nmon] = k[0] == 'g' ? 1 : k[0] == 'w' ? 2 : k[0] == 'c' ? 3 : 0, memcpy(r->mon[r->nmon++], v, 28);
+            r->mon_kind[r->nmon] = k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : 1, r->mon_wall[r->nmon] = -1, memcpy(r->mon[r->nmon++], v, 28);
         else if (sscanf(l, "see %f %f %f %x", v, v + 1, v + 2, &mask) == 4 && r->nsee < 256)
             memcpy(r->see[r->nsee], v, 12), r->see_mask[r->nsee++] = mask;
     }

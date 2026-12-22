@@ -39,7 +39,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on;
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
-#define MAXB (AG_MAX + 5)            // monsters, the gun with its flash, smoke and shell, plus the score
+#define MAXB (2 * AG_MAX + 11)        // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
 static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
@@ -47,6 +47,8 @@ static uint32_t *fb_row[H];          // where each row went last time (follows t
 static bool video;                   // the HUD is in its 720p layout
 static ad_box now_b[MAXB], old_b[MAXB];   // what is on the screen now, and what was before
 static int n_now, n_old;
+#define GLOW 0xffffd23fu
+static int glow_now, glow_old;       // picked shells up: every how many rows the picture gets a yellow one; 0 = none. Rows, so you can still see where you fly
 static ar_room room;
 static ar_game game;
 
@@ -72,15 +74,21 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
     }
     return m;
 }
+static bool glows(int y, int step) {
+    return step && y % step == 0;
+}
 static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
     int16_t s[2 * MAXB][2];
     static uint32_t line[W];
     const uint32_t *restrict p = plane + y * W, *restrict u = under + y * W;
-    const int n = spans(y, now_b, n_now, old_b, n_old, s);
+    int n = spans(y, now_b, n_now, old_b, n_old, s);
+    const uint32_t back = glows(y, glow_now) ? GLOW : KEY;
+    if (glows(y, glow_now) || glows(y, glow_old))
+        s[0][0] = PX, s[0][1] = PX + PW, n = 1;
     for (int i = 0; i < n; i++) {
         const int x0 = s[i][0], x1 = s[i][1];
         for (int x = x0; x < x1; x++)
-            line[x] = p[x] ? p[x] : KEY;
+            line[x] = p[x] ? p[x] : back;
         const int t0 = text_x[y][0] > x0 ? text_x[y][0] : x0, t1 = text_x[y][1] < x1 ? text_x[y][1] : x1;
         for (int x = t0; x < t1; x++)
             line[x] = EMPTY(u[x]) ? line[x] : u[x];
@@ -111,7 +119,10 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width) {
     }
     text_x[y][0] = (int16_t)a, text_x[y][1] = (int16_t)b, fb_row[y] = fb;
     int16_t s[MAXB][2];
-    const int n = spans(y, now_b, n_now, NULL, 0, s);
+    int n = spans(y, now_b, n_now, NULL, 0, s);
+    const bool glow = glows(y, glow_now);
+    if (glow)
+        s[0][0] = PX, s[0][1] = PX + PW, n = 1;
     if (!n)
         return false;
     static uint32_t line[W];
@@ -119,7 +130,7 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width) {
     memcpy(line, hud, sizeof(line));
     for (int i = 0; i < n; i++)
         for (int x = s[i][0]; x < s[i][1]; x++)
-            line[x] = p[x] && EMPTY(line[x]) ? p[x] : line[x];
+            line[x] = !EMPTY(line[x]) ? line[x] : p[x] ? p[x] : glow ? GLOW : line[x];
     memcpy(fb, line, sizeof(line));
     return true;
 }
@@ -167,6 +178,7 @@ static void *show_proc(void *arg) {
         }
         ar_motion m = sh->motion;
         const bool v = sh->valid;
+        const int wall = sh->wall;
         __sync_synchronize();
         if (sh->seq != q)
             continue;
@@ -179,12 +191,20 @@ static void *show_proc(void *arg) {
             live_n = sh->frames, t_live = now;
         game.flat = room.flat;
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
+        if (ok)
+            game.wall = wall;
+        const float w3 = fr0g_radio_ch[room.weapon_ch - 1];   // MK5-1's right trim: up 1190 = shotgun, left 2000 = minigun; right 1508 is kept for a third one, down 1000 changes nothing
+        if (w3 > -.85f && w3 < -.35f)
+            game.next = AG_SHOTGUN;
+        else if (w3 > .6f)
+            game.next = AG_MINIGUN;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         pthread_mutex_lock(&mx);
         for (int i = 0; i < n_now; i++)
             ad_wipe(&p, old_b[i] = now_b[i]);
-        n_old = n_now, n_now = 0;
+        n_old = n_now, n_now = 0, glow_old = glow_now;
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
+        glow_now = ag_flash(&game, (uint32_t)(now / 1000));
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
         fr0g_ar_snd_live(game.gun);
@@ -195,6 +215,13 @@ static void *show_proc(void *arg) {
             case AGE_KILL: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 90, 160); break;
             case AGE_BURST: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 60, 110), fr0g_ar_snd_play(ARS_BURST, 190, 190); break;
             case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
+            case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
+            case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
+            case AGE_BOX:
+            case AGE_GOT: fr0g_ar_snd_play(ARS_GOT, 0, 200); break;
+            case AGE_EMPTY: fr0g_ar_snd_play(ARS_EMPTY, 0, 150); break;
+            case AGE_OVER: fr0g_ar_snd_play(ARS_DIE, 0, 150); break;
+            case AGE_AGAIN: fr0g_ar_snd_play(ARS_RACK, 0, 170); break;
             default: break;
             }
         if (game.gun ? game.lift > 0 && game.shots : game.shots && ok)
@@ -204,6 +231,8 @@ static void *show_proc(void *arg) {
             dirty = ad_join(dirty, now_b[i]);
         for (int i = 0; i < n_old; i++)
             dirty = ad_join(dirty, old_b[i]);
+        if (glow_now || glow_old)
+            dirty = (ad_box){PX, 0, PX + PW, H};
         if (video && dirty.y1 > dirty.y0 && fb_row[dirty.y0] && fb_row[dirty.y1 - 1]) {
             int from = -1, to = -1;   // hand over only the bands that changed: the score is at the top and the gun at the bottom, with a lot of nothing between
             for (int y = dirty.y0; y < dirty.y1; y++) {
@@ -225,6 +254,15 @@ static void *show_proc(void *arg) {
             all = ad_join(all, guns[i]);
         int16_t *o = (int16_t *)sh->box[0];
         o[0] = (int16_t)all.x0, o[1] = (int16_t)all.y0, o[2] = (int16_t)all.x1, o[3] = (int16_t)all.y1;
+        for (int k = 0; k < 2; k++) {   // the ammo counter and the message don't move about: a box each, held a little longer than they show
+            static ad_box last[2];
+            static uint64_t at[2];
+            if (game.hud_box[k].x1 > game.hud_box[k].x0)
+                last[k] = game.hud_box[k], at[k] = now;
+            const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
+            int16_t *e = (int16_t *)sh->box[k + 1];
+            e[0] = (int16_t)b.x0, e[1] = (int16_t)b.y0, e[2] = (int16_t)b.x1, e[3] = (int16_t)b.y1;
+        }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);
@@ -252,9 +290,10 @@ void fr0g_ar_start(void) {
     l.fx *= 2, l.fy *= 2, l.cx = l.cx * 2 + .5f, l.cy = l.cy * 2 + .5f;
     ag_init(&game, &l, PX, 0, room.up, room.unit);
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
-    game.respawn_ms = (uint32_t)room.respawn_ms;
+    game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
     for (int i = 0; i < room.nmon; i++)
-        ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]);
+        if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
+            game.m[game.n - 1].wall = room.mon_wall[i];
     fr0g_ar_snd_start();
     on = true;
     pthread_t t;

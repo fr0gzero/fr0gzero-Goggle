@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-23 09:20 AEDT - Claude (Dev chat) - STATUS: working
+Changed (branch fr0g-ar): ammo. The shotgun has 4 shells; a new minigun starts with 50 bullets and fires 10 a second after spinning up. The radio's channel 10 picks the gun (MK5-1's right trim: up shotgun, left minigun, right kept for a third). Kills drop shells or 50 bullets; fly within 0.9 m to pick them up, the picture glows and says what you got. Out of both with nothing left to find ends the run; the trigger starts a new one. Two floating monsters replace the three hand-drawn ones (room for them in the app partition); minigun and pick-ups from Freedoom (BSD). More blood. "wall" lines in the room file: every marker is its own little world with a monster under it, so markers can go anywhere unmeasured; only the wall in view is played. Needs matching HDZGOGGLE and record.
+Tested: on a PC only. A scripted fight checks every rule under the address and undefined-behaviour sanitizers. Replayed over a flown recording with the drawings fed back to the tracker: position known 3425 of 5700 frames, against 3439 with nothing drawn.
+Next / needs Tom: props-off run with the markers spread out; MK5-1 4.5 for LEDs that strobe with the minigun.
+
 ## 2026-12-22 23:20 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): only the changed bands of the screen are handed over each refresh; stopping the DVR also cancels a queued start (cancel-pending.patch from the handoff); harder beeper shot, shorter deaths. Rooms can use several markers at once: Tom's own room file stays off this repo.
 Tested: on a PC. A stand-in screen fed only the handed-over bands never went stale. The 5ba10e3 build flew on the goggles.

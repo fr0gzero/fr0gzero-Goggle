@@ -1,0 +1,17 @@
+# fr0gOS live AR: spread the markers out anywhere, a floating monster under each. Nothing to measure.
+# Black square 170 mm, flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
+# wall <marker> <monster>    eye drops 4 shells, maw drops 50 bullets
+lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
+up 0 1 0
+unit 1
+lead_ms 25
+trigger 9
+weapons 10
+gun 1
+flat 1
+reach 0.9
+respawn_ms 5000
+wall 0 eye
+wall 1 maw
+wall 2 eye
+wall 3 maw

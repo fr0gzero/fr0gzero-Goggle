@@ -63,6 +63,9 @@ static const beep_part BEEPS[ARS_KINDS][5] = {
     [ARS_DIE] = {{90, 500, 500, 1000, 1000, 10}, {130, 1000, 1000, 3000, 3000, 25}, {80, 3000, 5000, 1500, 14000, 40}},      // falls apart
     [ARS_BURST] = {{70, 1400, 250, 900, 600, 90}, {150, 800, 800, 500, 4000, 95}, {70, 500, 5000, 300, 16000, 95}},  // wet
     [ARS_SPOT] = {{110, 2200, 2200, 1100, 1100, 25}},                                                              // a growl coming up
+    [ARS_GOT] = {{45, 700, 700, 700, 700, 0}, {25, 0, 5000, 0, 5000, 0}, {90, 350, 350, 350, 350, 0}},             // two notes, up
+    [ARS_EMPTY] = {{6, 6000, 0, 6000, 0, 0}},                                                                      // a dry click
+    [ARS_GAT] = {{14, 3000, 150, 2000, 300, 20}, {34, 700, 500, 250, 1500, 85}},                                   // one of many: short enough to hear the next
 };                                                                                                                  // ARS_THUD: the shot says it already
 typedef struct {
     int s;

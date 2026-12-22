@@ -11,10 +11,13 @@ typedef struct {
     float X[AR_WALL][4][3];          /* each marker's corners in the room */
     int last, searches, guided, tried; /* markers read last frame, and counters */
     int wait;
+    bool walls;                      /* every marker is a wall of its own, with its own coordinates: only one counts at a time */
+    int at, look;                    /* index of that one, -1 = none yet; frames since the others were looked for */
     int suspect, missed;                      /* frames in a row where markers should have been readable and none was */
     uint8_t half[AR_W * AR_H];
 } ar_live;
 void ar_live_init(ar_live *a, const ar_lens *lens480, int n, const int *id, const float X[][4][3]);
+/* The marker (index) the pose belongs to when every marker is its own wall. */
 /* pic: 960 x 600 grey. half: the same at 480 x 300, or NULL to have it made here. */
 ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us);
 /* pose to draw with, for the moment the picture is shown. False = hide every monster, ignore hits. */

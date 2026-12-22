@@ -18,8 +18,30 @@ void ar_live_init(ar_live *a, const ar_lens *l, int n, const int *id, const floa
     ar_pose_init(&a->pose, l);
     a->full = *l;
     a->full.fx *= 2, a->full.fy *= 2, a->full.cx = l->cx * 2 + .5f, a->full.cy = l->cy * 2 + .5f;
-    a->n = n < AR_WALL ? n : AR_WALL;
+    a->n = n < AR_WALL ? n : AR_WALL, a->at = -1;
     memcpy(a->id, id, sizeof(int) * (size_t)a->n), memcpy(a->X, X, sizeof(float) * 12 * (size_t)a->n);
+}
+/* Walls: markers that are nowhere near each other, or never measured. Keep to the one we are at; go over to another when ours is out of
+ * sight, or when the other is plainly the one being looked at. Everything known about the old wall is dropped: it means nothing here. */
+static int choose_wall(ar_live *a, const ar_tag *t, int f) {
+    int best = -1, ours = -1;
+    float bd = 1e9f, od = 1e9f;
+    for (int q = 0; q < f; q++)
+        for (int i = 0; i < a->n; i++) {
+            if (a->id[i] != t[q].id) continue;
+            const float x = (t[q].u[0] + t[q].u[2]) * .5f - 480, y = (t[q].v[0] + t[q].v[2]) * .5f - 360;
+            const float s = hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]), d = hypotf(x, y) - s;   /* near the middle, and big */
+            if (i == a->at) ours = q, od = d;
+            else if (d < bd) best = q, bd = d;
+        }
+    if (ours >= 0 && !(best >= 0 && bd + 130 < od)) return ours;
+    if (best < 0) return -1;
+    for (int i = 0; i < a->n; i++)
+        if (a->id[i] == t[best].id) a->at = i;
+    ar_pose_reset(&a->pose);
+    for (int i = 0; i < AR_MAXP; i++) a->pose.pt[i].live = 0;
+    a->pose.pend_n = 0, a->missed = 0, a->suspect = 0;
+    return best;
 }
 static void shrink(const ar_img *p, uint8_t *restrict d) {
     for (int y = 0; y < AR_H; y++) {
@@ -40,7 +62,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         int ord[AR_WALL], m = 0;
         float sz[AR_WALL], U[AR_WALL][4], V[AR_WALL][4];
         for (int i = 0; i < a->n; i++) {
-            bool ok = true;
+            bool ok = !a->walls || i == a->at;
             float area = 0, s = 1e9f;
             for (int k = 0; k < 4 && ok; k++) ok = ar_project(&a->full, &g, a->X[i][k], &U[i][k], &V[i][k]) && U[i][k] > 6 && V[i][k] > 6 && U[i][k] < (float)pic->w - 7 && V[i][k] < (float)pic->h - 7;
             if (!ok) continue;
@@ -72,14 +94,23 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
      * wrong place and that one marker fits by luck (a small flat square looks nearly the same from two sides). A full
      * look now and then settles it. */
     a->suspect = nr && nread * 2 <= near_ && near_ - nread >= 1 && near_ >= 2 ? a->suspect + 1 : 0;
-    const bool check = a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0;
+    a->look = a->walls && nr ? a->look + 1 : 0;
+    const bool others = a->look >= 24;   /* two or three times a second: is another wall in front of us by now? */
+    const bool check = others || (a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0);
     /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
     /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
     const uint64_t blind = a->pose.state == AR_LOST || t_us < a->pose.tag_us ? 0 : t_us - a->pose.tag_us;
     if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[8];
-        const int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
+        int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
+        a->look = 0;
+        if (a->walls && f) {
+            const int was = a->at, q = choose_wall(a, t, f);
+            if (a->at != was) nr = a->last = 0;
+            if (q >= 0) t[0] = t[q];
+            f = q >= 0;
+        }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
         a->searches++, a->wait = a->pose.state == AR_LOST || (a->missed >= 4 && a->missed < 24) ? 1 : blind > 500000 ? 3 : 7;
         const int had = a->last;
