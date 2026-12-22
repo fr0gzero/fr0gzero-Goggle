@@ -180,36 +180,60 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     static blob B[24000];
     const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / 6, th = h / 6;
     int nr = 0, found = 0;
-    for (int ty = 0; ty < th; ty++)
+    /* darkest and brightest of every 6 x 6 tile: six rows squeezed into one first (16 pixels per instruction), then sideways */
+    for (int ty = 0; ty < th; ty++) {
+        uint8_t mn[SW], mx[SW];
+        memset(mn, 255, sizeof mn), memset(mx, 0, sizeof mx);
+        for (int y = 0; y < 6; y++) {
+            const uint8_t *restrict p = im->px + (ty * 6 + y) * im->stride;
+            for (int x = 0; x < SW; x++) mn[x] = p[x] < mn[x] ? p[x] : mn[x];
+            for (int x = 0; x < SW; x++) mx[x] = p[x] > mx[x] ? p[x] : mx[x];
+        }
         for (int tx = 0; tx < tw; tx++) {
+            const uint8_t *p = mn + tx * 6, *q = mx + tx * 6;
             uint8_t a = 255, b = 0;
-            for (int y = 0; y < 6; y++) {
-                const uint8_t *p = im->px + (ty * 6 + y) * im->stride + tx * 6;
-                for (int x = 0; x < 6; x++) a = p[x] < a ? p[x] : a, b = p[x] > b ? p[x] : b;
-            }
+            for (int x = 0; x < 6; x++) a = p[x] < a ? p[x] : a, b = q[x] > b ? q[x] : b;
             lo[ty][tx] = a, hi[ty][tx] = b;
         }
+    }
     /* dark runs, joined to the row above */
     int prev = 0, prevn = 0;
+    uint8_t thr[SW], dark[SW + 8];   /* a pixel is dark when it is below thr; 0 = nothing here worth a look */
+    memset(thr, 0, sizeof thr), memset(dark, 0, sizeof dark);
     for (int y = 0; y < th * 6; y++) {
-        const uint8_t *p = im->px + y * im->stride;
+        const uint8_t *restrict p = im->px + y * im->stride;
         const int ty = y / 6, start = nr;
-        int open = -1;
-        for (int tx = 0; tx < tw; tx++) {
-            int a = 255, b = 0;
-            for (int j = ty ? ty - 1 : 0; j <= ty + 1 && j < th; j++)
-                for (int i = tx ? tx - 1 : 0; i <= tx + 1 && i < tw; i++) a = lo[j][i] < a ? lo[j][i] : a, b = hi[j][i] > b ? hi[j][i] : b;
-            const int t = b - a < 22 ? -1 : a + (b - a) * 45 / 100;
-            for (int x = tx * 6; x < tx * 6 + 6; x++) {
-                const bool d = p[x] <= t;
-                if (d && open < 0) open = x;
-                if (!d && open >= 0) {
-                    if (nr < 24000) R[nr].y = (int16_t)y, R[nr].a = (int16_t)open, R[nr].b = (int16_t)(x - 1), par[nr] = nr, nr++;
-                    open = -1;
-                }
+        if (y % 6 == 0) {
+            uint8_t cl[SW / 6 + 2], ch[SW / 6 + 2];
+            for (int i = 0; i < tw; i++) {
+                cl[i] = lo[ty][i], ch[i] = hi[ty][i];
+                if (ty) cl[i] = lo[ty - 1][i] < cl[i] ? lo[ty - 1][i] : cl[i], ch[i] = hi[ty - 1][i] > ch[i] ? hi[ty - 1][i] : ch[i];
+                if (ty + 1 < th) cl[i] = lo[ty + 1][i] < cl[i] ? lo[ty + 1][i] : cl[i], ch[i] = hi[ty + 1][i] > ch[i] ? hi[ty + 1][i] : ch[i];
+            }
+            for (int tx = 0; tx < tw; tx++) {
+                int a = cl[tx], b = ch[tx];
+                if (tx) a = cl[tx - 1] < a ? cl[tx - 1] : a, b = ch[tx - 1] > b ? ch[tx - 1] : b;
+                if (tx + 1 < tw) a = cl[tx + 1] < a ? cl[tx + 1] : a, b = ch[tx + 1] > b ? ch[tx + 1] : b;
+                memset(thr + tx * 6, b - a < 22 ? 0 : a + (b - a) * 45 / 100 + 1, 6);
             }
         }
-        if (open >= 0 && nr < 24000) R[nr].y = (int16_t)y, R[nr].a = (int16_t)open, R[nr].b = (int16_t)(tw * 6 - 1), par[nr] = nr, nr++;
+        for (int x = 0; x < SW; x++) dark[x] = p[x] < thr[x] ? 255 : 0;
+        /* only the places where dark starts or stops matter: eight pixels at a time until one turns up */
+        const int e = tw * 6;
+        for (int x = 0; x < e;) {
+            uint64_t z;
+            memcpy(&z, dark + x, 8);
+            if (!z) { x += 8; continue; }
+            x += __builtin_ctzll(z) >> 3;
+            if (x >= e) break;
+            const int open = x;
+            for (; x < e; x += 8) {
+                memcpy(&z, dark + x, 8);
+                if (~z) { x += __builtin_ctzll(~z) >> 3; break; }
+            }
+            if (x > e) x = e;
+            if (nr < 24000) R[nr].y = (int16_t)y, R[nr].a = (int16_t)open, R[nr].b = (int16_t)(x - 1), par[nr] = nr, nr++;
+        }
         for (int i = start, j = prev; i < nr && j < prev + prevn;) {
             if (R[i].a <= R[j].b && R[j].a <= R[i].b) {
                 const int a = find(par, i), b = find(par, j);
