@@ -56,7 +56,10 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     ar_se3 g;
     if (!half) shrink(pic, a->half), half = a->half;
     a->last = 0;
-    if (ar_pose_guess(&a->pose, t_us, &g)) {   /* the quick path: we know where they should be */
+    bool know = ar_pose_guess(&a->pose, t_us, &g);
+    /* not sure of the place yet, but there is a candidate from a moment ago: look just there, so every picture gets a vote instead of every other */
+    if (!know && a->pose.pend_n > 0 && t_us > a->pose.pend_us && t_us - a->pose.pend_us < 60000) g = a->pose.pend, know = true;
+    if (know) {   /* the quick path: we know where they should be */
         const float slack = 3 + 3.0f * (a->pose.tag_err > 2 ? 2 : 1) + (float)(t_us - a->pose.tag_us) * 1e-6f * 12;
         /* biggest first: near markers say the most */
         int ord[AR_WALL], m = 0;

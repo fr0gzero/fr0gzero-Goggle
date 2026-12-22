@@ -63,7 +63,7 @@ bool ar_room_load(ar_room *r, const char *path) {
         else if (sscanf(l, "wall %d %15s", &id, k) == 2 && r->ntag < 32 && r->nmon < 24 && id >= 0 && id < 100) {
             // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
             static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
-            const float m[7] = {0, -.83f, .04f, 1, 0, 0, 0};   // hangs under the marker. Any closer and it brushes the marker, which can then not be read
+            const float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
             r->walls = true, r->mon_wall[r->nmon] = r->ntag, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));

@@ -218,7 +218,7 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
     f.ok = area > 50 && f.size >= 5 && f.size < 3000;
     return f;
 }
-ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light) {
+ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough) {
     const ad_box none = {0, 0, 0, 0};
     if (!f->ok) return none;
     float lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;
@@ -226,7 +226,7 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
     const ad_box c = p->clip;
     if (hx <= (float)c.x0 || lx >= (float)c.x1 || hy <= (float)c.y0 || ly >= (float)c.y1) return none;
     const ad_art *art = pick(s, f->size);
-    const int n = art->n, st = f->size >= 4.4f * (float)n ? 4 : f->size >= 2.2f * (float)n ? 2 : 1;   /* screen pixels per look-up, each way */
+    const int n = art->n, st = (rough ? 2 : 1) * (f->size >= 4.4f * (float)n ? 4 : f->size >= 2.2f * (float)n ? 2 : 1);   /* screen pixels per look-up, each way */
     ad_box b = {(int)fmaxf(floorf(lx), (float)c.x0) & -st, (int)fmaxf(floorf(ly), (float)c.y0) & -st, (int)fminf(ceilf(hx) + 1, (float)c.x1), (int)fminf(ceilf(hy) + 1, (float)c.y1)};
     if (b.x0 < c.x0) b.x0 = c.x0;
     if (b.y0 < c.y0) b.y0 = c.y0;

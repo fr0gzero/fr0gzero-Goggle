@@ -268,10 +268,19 @@ static ad_box text(const ad_plane *p, const char *t, int x, int y, int k, uint32
     return fit(p, (ad_box){x0, y, x0 + text_w(t, k) + k, y + 8 * k});
 }
 static ad_box pixels(const ad_plane *p, const uint32_t *a, int w, int h, int x, int y, int k, bool spent) {
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++)
-            if (a[j * w + i]) block(p, x + i * k, y + j * k, k, k, spent ? 0xff241c1cu : a[j * w + i]);
-    return fit(p, (ad_box){x, y, x + w * k, y + h * k});
+    const ad_box c = p->clip, b = fit(p, (ad_box){x, y, x + w * k, y + h * k});
+    for (int j = 0; j < h && b.x1 > b.x0; j++) {
+        const int y0 = y + j * k < c.y0 ? c.y0 : y + j * k, y1 = y + (j + 1) * k > c.y1 ? c.y1 : y + (j + 1) * k;
+        if (y0 >= y1) continue;
+        for (int i = 0; i < w; i++) {
+            if (!a[j * w + i]) continue;
+            const uint32_t v = spent ? 0xff241c1cu : a[j * w + i];
+            const int x0 = x + i * k < c.x0 ? c.x0 : x + i * k, x1 = x + (i + 1) * k > c.x1 ? c.x1 : x + (i + 1) * k;
+            for (int r = y0; r < y1; r++)
+                for (int u = x0; u < x1; u++) p->px[r * p->stride + u] = v;
+        }
+    }
+    return b;
 }
 static ad_box pic(const ad_plane *p, const ar_pic *a, int x, int y, int z) { return pixels(p, a->px, a->w, a->h, x + a->x * z, y + a->y * z, z, false); }
 /* AMMO, and one shell for each left or how many bullets, bottom right; it comes and goes with the gun */
@@ -388,10 +397,10 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
     draw_ammo(g, ms, p, &used);
     return ad_join(used, g->gun_box);
 }
-enum { LAYERS = 4 };
+enum { LAYERS = 3 };
 /* one slice of a monster lying against the wall: 0 on it, LAYERS - 1 the front */
 static ad_flat layer(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, int i) {
-    const float *r = m->side, *u = g->up, t = m->tall * .024f * (float)i;
+    const float *r = m->side, *u = g->up, t = m->tall * .015f * (float)i;
     const float P[3] = {X[0] + (r[1] * u[2] - r[2] * u[1]) * t, X[1] + (r[2] * u[0] - r[0] * u[2]) * t, X[2] + (r[0] * u[1] - r[1] * u[0]) * t};
     return ad_place_flat(&g->lens, g->ox, g->oy, pose, P, r, u, m->tall);
 }
@@ -497,7 +506,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
                     float X[3];
                     where(g, ord[k], ms, X);
                     const float out[3] = {a[1] * u[2] - a[2] * u[1], a[2] * u[0] - a[0] * u[2], a[0] * u[1] - a[1] * u[0]};
-                    for (int q = 0; q < 3; q++) m->drop[q] = X[q] + g->unit * (out[q] * .10f - u[q] * .02f);
+                    for (int q = 0; q < 3; q++) m->drop[q] = X[q] + g->unit * (out[q] * .05f - u[q] * .02f);
                     m->drop_at = ms ? ms : 1;
                 }
                 if (!g->alive) say(g, AGE_CLEAR);
@@ -516,9 +525,9 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             where(g, ord[k], ms, X);
             for (int i = 0; i < LAYERS - 1; i++) {
                 const ad_flat f = layer(g, pose, X, m, i);
-                b = ad_join(b, ad_draw_flat(p, art, &f, light * (22 + 14 * i) / 100));
+                b = ad_join(b, ad_draw_flat(p, art, &f, light * (24 + 20 * i) / 100, true));
             }
-            b = ad_join(b, ad_draw_flat(p, art, &fl[ord[k]], light));
+            b = ad_join(b, ad_draw_flat(p, art, &fl[ord[k]], light, false));
         } else
             b = ad_draw(p, art, &at[ord[k]], light);
         b = draw_hits(p, m, &at[ord[k]], &fl[ord[k]], ms, b);

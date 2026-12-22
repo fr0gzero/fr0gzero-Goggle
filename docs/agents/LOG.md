@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-23 10:00 AEDT - Claude (Dev chat) - STATUS: working
+Changed (branch fr0g-ar): from two flown recordings with the markers spread over a whole house. Monsters hang lower and tight to the wall: from below they covered their own marker (read only 48% of the time). Lighter drawing (it took 15 to 25 ms a picture near a monster). A place that isn't sure yet is looked at in every picture, so the monster shows sooner.
+Tested: the build before this flew twice on the goggles. This one on a PC: marker covered in 0 of 4900 views (was 1914), drawing 2.4x lighter, monsters 13 frames after the marker on the second flight (was 20). The scripted fight passes.
+Next / needs Tom: fly it.
+
 ## 2026-12-23 09:20 AEDT - Claude (Dev chat) - STATUS: working
 Changed (branch fr0g-ar): ammo. The shotgun has 4 shells; a new minigun starts with 50 bullets and fires 10 a second after spinning up. The radio's channel 10 picks the gun (MK5-1's right trim: up shotgun, left minigun, right kept for a third). Kills drop shells or 50 bullets; fly within 0.9 m to pick them up, the picture glows and says what you got. Out of both with nothing left to find ends the run; the trigger starts a new one. Two floating monsters replace the three hand-drawn ones (room for them in the app partition); minigun and pick-ups from Freedoom (BSD). More blood. "wall" lines in the room file: every marker is its own little world with a monster under it, so markers can go anywhere unmeasured; only the wall in view is played. The monsters' pictures are in AR/art.bin on the card (the app partition is full; generator misc/fr0g/art/art5.py). Needs HDZGOGGLE, record, art.bin and sounds.bin from the same build.
 Tested: on a PC only. A scripted fight checks every rule under the address and undefined-behaviour sanitizers. Replayed over a flown recording with the drawings fed back to the tracker: position known 3425 of 5700 frames, against 3439 with nothing drawn.
