@@ -1,13 +1,15 @@
 /*
  * fr0gOS live AR: sounds. A small mixer and a thread that feeds the sound card (48 kHz stereo).
  *
- * The goggles have no loudspeaker, only the headphone jack. The sound library is looked up while running, so the HUD
+ * The recordings go to the headphone jack. The goggles' beeper gets its own version: it has one note and can only be
+ * switched on and off, so each sound is a pattern of short pulses. The sound library is looked up while running, so the HUD
  * still starts if it isn't there, and nothing in here is ever waited for by the drawing or the HUD.
  * What happened is written to /mnt/extsd/AR/sound.txt.
  */
 #include "fr0g_ar_snd.h"
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -16,6 +18,7 @@
 #include <unistd.h>
 
 #include "ar/ar_share.h"
+#include "core/defines.h"
 #include "fr0g_ar_snd.inc"
 
 #define RATE   48000
@@ -33,9 +36,117 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool live;
 static bool started;
 
+static void note(const char *fmt, ...) {
+    FILE *f = fopen(AR_DIR "/sound.txt", "a");
+    if (!f)
+        return;
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(f, fmt, a);
+    va_end(a);
+    fputc('\n', f);
+    fclose(f);
+}
+/* ---- the beeper ---- */
+typedef struct {
+    int ms;                       // how long this part lasts; 0 ends the pattern
+    int on0, off0, on1, off1;     // pulse and gap in microseconds, sliding from the first pair to the second
+    int rough;                    // percent of chance in the lengths: 0 buzzes, 90 is a crackle
+} beep_part;
+static const beep_part BEEPS[ARS_KINDS][5] = {
+    [ARS_SHOT] = {{28, 2600, 150, 1800, 250, 40}, {60, 900, 500, 500, 1300, 90}, {110, 450, 1500, 200, 5500, 90}},   // crack, then a crackle dying away
+    [ARS_RACK] = {{9, 9000, 0, 9000, 0, 0}, {95, 0, 5000, 0, 5000, 0}, {14, 14000, 0, 14000, 0, 0}},                 // click, clack
+    [ARS_HURT] = {{70, 700, 700, 1300, 1300, 10}, {50, 1300, 1300, 2300, 2300, 10}},                                // a yelp
+    [ARS_DIE] = {{120, 600, 600, 1100, 1100, 15}, {180, 1100, 1100, 2600, 2600, 30}, {260, 2400, 3000, 1500, 14000, 60}},   // falls apart
+    [ARS_BURST] = {{90, 900, 300, 700, 700, 90}, {220, 700, 900, 500, 4000, 95}, {160, 400, 5000, 300, 16000, 95}}, // wet
+    [ARS_SPOT] = {{110, 2200, 2200, 1100, 1100, 25}},                                                              // a growl coming up
+};                                                                                                                  // ARS_THUD: the shot says it already
+typedef struct {
+    int s;
+    uint64_t from;
+} beep_job;
+static beep_job BQ[8];
+static unsigned rnd = 0x2545f491u;
+static int chance(int us, int rough) {   // us, give or take
+    rnd ^= rnd << 13, rnd ^= rnd >> 17, rnd ^= rnd << 5;
+    return us + (int)((int64_t)us * rough * ((int)(rnd % 201) - 100) / 10000);
+}
+/* the pulse to give at this moment; false = nothing to play. Of several sounds the newest is heard: there is one note only */
+bool fr0g_ar_beep_at(uint64_t now, int *on, int *off) {
+    bool any = false;
+    uint64_t best = 0;
+    pthread_mutex_lock(&mx);
+    for (int i = 0; i < 8; i++) {
+        beep_job *j = &BQ[i];
+        if (j->s < 0 || now < j->from)
+            continue;
+        int64_t in = (int64_t)(now - j->from);
+        const beep_part *p = BEEPS[j->s];
+        while (p->ms && in >= p->ms * 1000)
+            in -= p->ms * 1000, p++;
+        if (!p->ms) {
+            j->s = -1;
+            continue;
+        }
+        if (any && j->from < best)
+            continue;
+        const int left = p->ms * 1000 - (int)in;
+        *on = chance(p->on0 + (int)((p->on1 - p->on0) * in / (p->ms * 1000)), p->rough);
+        *off = chance(p->off0 + (int)((p->off1 - p->off0) * in / (p->ms * 1000)), p->rough);
+        if (*on > left)
+            *on = left;
+        any = true, best = j->from;
+    }
+    pthread_mutex_unlock(&mx);
+    return any;
+}
+static void *beeper(void *arg) {
+    (void)arg;
+    char path[48];
+    snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/value", GPIO_BEEP);
+    const int fd = open(path, O_WRONLY);   // kept open: this is switched hundreds of times a second
+    if (fd < 0) {
+        note("no beeper");
+        return NULL;
+    }
+    for (;;) {
+        int on = 0, off = 0;
+        if (!live || !fr0g_ar_beep_at(ar_now_us(), &on, &off)) {
+            usleep(live ? 4000 : 50000);
+            continue;
+        }
+        if (on > 0) {
+            const bool up = pwrite(fd, "1", 1, 0) == 1;
+            usleep((useconds_t)on);
+            if (pwrite(fd, "0", 1, 0) != 1 || !up) {
+                note("the beeper stopped answering");
+                break;
+            }
+        }
+        usleep(off > 100 ? (useconds_t)off : 100);   // always a gap, so this can't take the processor for itself
+    }
+    close(fd);
+    return NULL;
+}
+
 void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume) {
     if (!live || s < 0 || s >= ARS_KINDS)
         return;
+    if (BEEPS[s][0].ms) {
+        const uint64_t from = ar_now_us() + (uint64_t)(delay_ms + (s == ARS_HURT || s == ARS_DIE || s == ARS_BURST ? 60 : 0)) * 1000;   // let the bang out first
+        pthread_mutex_lock(&mx);
+        int o = 0;
+        for (int i = 0; i < 8; i++) {
+            if (BQ[i].s < 0) {
+                o = i;
+                break;
+            }
+            if (BQ[i].from < BQ[o].from)
+                o = i;
+        }
+        BQ[o] = (beep_job){(int)s, from};
+        pthread_mutex_unlock(&mx);
+    }
     pthread_mutex_lock(&mx);
     int k = 0;
     for (int i = 0; i < VOICES; i++) {   // a free one, or else the one that has played longest
@@ -96,17 +207,6 @@ typedef struct {
     int (*close)(void *);
     const char *(*strerror)(int);
 } alsa;
-static void note(const char *fmt, ...) {
-    FILE *f = fopen(AR_DIR "/sound.txt", "a");
-    if (!f)
-        return;
-    va_list a;
-    va_start(a, fmt);
-    vfprintf(f, fmt, a);
-    va_end(a);
-    fputc('\n', f);
-    fclose(f);
-}
 static void route(bool on) {   // the HUD leaves the game's path to the jack muted while flying; the line input stays as it was
     if (system(on ? "(/mnt/app/script/audio_sel.sh out_on; /mnt/app/script/audio_sel.sh out_dac_on; amixer cset name='DACL Mixer AIF1DA0L Switch' 1; amixer cset name='DACR Mixer AIF1DA0R Switch' 1) > /dev/null 2>&1"
                   : "/mnt/app/script/audio_sel.sh out_dac_off > /dev/null 2>&1") != 0)
@@ -175,6 +275,8 @@ void fr0g_ar_snd_live(bool playing) {
         pthread_mutex_lock(&mx);
         for (int i = 0; i < VOICES; i++)
             V[i].s = -1;
+        for (int i = 0; i < 8; i++)
+            BQ[i].s = -1;
         pthread_mutex_unlock(&mx);
     }
     live = playing;
@@ -185,7 +287,11 @@ void fr0g_ar_snd_start(void) {
     started = true;
     for (int i = 0; i < VOICES; i++)
         V[i].s = -1;
+    for (int i = 0; i < 8; i++)
+        BQ[i].s = -1;
     pthread_t t;
     if (pthread_create(&t, NULL, player, NULL) == 0)
+        pthread_detach(t);
+    if (pthread_create(&t, NULL, beeper, NULL) == 0)
         pthread_detach(t);
 }
