@@ -11,3 +11,8 @@ typedef struct {
 } pilot_in_t;
 lv_obj_t *pilot_create(int f, lv_obj_t *parent, int x, int y, int w, int h, lv_color_t bg);
 void pilot_tick(int f, uint32_t now, const pilot_in_t *in);
+// 7.0: the Cabinet draws him itself, over its scenery: which frame he's on, whether he's blown back, and the art
+int pilot_frame(int f, bool *wind);
+const uint8_t *pilot_art(int sprite);        // 144 x 150, index 0 = clear
+const uint32_t *pilot_rgb(void);
+void pilot_headless(int f, bool on);         // keep his act running without painting the Apex portrait

@@ -1849,6 +1849,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 }
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
+#include "fr0g_cab.h"         // 7.0: the Arcade cabinet, the standard bars on every quad
 #include "fr0g_pilot.h"       // 6.7: the FR0GZERO pilot, on every quad
 static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the cabinet's throttle segments
 
@@ -2213,6 +2214,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
         u->fg_vw = S(15) + tw(t13, "VIDEO") + S(18), u->fg_shift = 0;   // analog: the LINK legend closes up
     }
     liv_make(fhd, u, L, Rb, Lc, Rc);   // 6.0: on top of the bars' own content, under every overlay
+    cab_create(fhd, R), cab_show(fhd, false);   // 7.0
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2392,7 +2394,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
-    const bool arc_on = false;   // 6.7: one look on every quad - the black Apex, with the pilot
+    const bool arc_on = true;    // 7.0: the Arcade cabinet on every quad (false brings the black Apex bars back)
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
@@ -3288,7 +3290,45 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
                                    .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C,
                                    .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .recovered = rec_ms, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
+            pilot_headless(f, arc_on);
             pilot_tick(f, ms, &pi);
+        }
+        {   // 7.0: the cabinet draws its own panels; Apex keeps the overlays, crosshair, boot and report
+            cab_show(f, arc_on);
+            if (arc_on) {
+                cab_in_t ci = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .thr_pk = (int)lrintf(spr_thr_pk * 100), .punch = thr_punch > 0.5f,
+                               .g10 = D.g10, .gpk10 = F3.peak_g10, .cv = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f, .mah = D.mah,
+                               .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = D.tenths,
+                               .rec = FG.rec, .armed = armed, .crash = crash, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .air = air,
+                               .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C, .recovered = rec_ms,
+                               .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f), .name = cn,
+                               .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
+                for (int k = 0; k < 4; k++)
+                    ci.rpm[k] = D.mot[k];
+                fr0g_packs(&ci.radio, &ci.gog);
+                const bool lf = fr0g_link_fresh(), rf = fr0g_radio_fresh();
+                snprintf(ci.lnk[0][0], sizeof(ci.lnk[0][0]), "%s", lf || rf ? fr0g_rate_name(FL.rate) : "NO LINK INFO");
+                if (rf && FL.tlm_denom > 0)
+                    snprintf(ci.lnk[0][1], sizeof(ci.lnk[0][1]), FL.tlm_denom > 1 ? "1:%d" : "TLM OFF", FL.tlm_denom);
+                if ((lf || rf) && FL.up_mw > 0) {
+                    if (rf && FL.max_mw > 0)
+                        snprintf(ci.lnk[1][0], sizeof(ci.lnk[1][0]), "%d/%dMW", FL.up_mw, FL.max_mw);
+                    else
+                        snprintf(ci.lnk[1][0], sizeof(ci.lnk[1][0]), "%dMW", FL.up_mw);
+                }
+                snprintf(ci.lnk[1][1], sizeof(ci.lnk[1][1]), "%s", rf ? (FL.dyn ? "DYN" : "FIXED") : "");
+                if (lf && FL.dn_lq >= 0)
+                    snprintf(ci.lnk[2][0], sizeof(ci.lnk[2][0]), "TLM %d%%", FL.dn_lq);
+                if (lf && FL.dn_rssi)
+                    snprintf(ci.lnk[2][1], sizeof(ci.lnk[2][1]), "%dDBM", FL.dn_rssi);
+                if (!an && FG.vtx_temp > 0)
+                    snprintf(ci.vtx, sizeof(ci.vtx), "%.4s VTX %d~C", FG.ch, FG.vtx_temp);
+                else
+                    snprintf(ci.vtx, sizeof(ci.vtx), "%.6s", FG.ch);
+                for (char *q = ci.lnk[0][0]; *q; q++)
+                    *q = (char)(*q >= 'a' && *q <= 'z' ? *q - 32 : *q);   // the pixel font has capitals only
+                cab_tick(f, ms, &ci);
+            }
         }
         report_tick(u, ms, rc, cn, lv_obj_get_style_text_font(u->rp_time, 0), lv_obj_get_style_text_font(u->rp_sv[0], 0));
     }

@@ -72,7 +72,7 @@ typedef struct {
     uint32_t since[5], last, pop;
     tween_t fuel, strain, alarm, centre, health;
     int hpk, cb; bool punching;
-    float bx, bv, gain; uint32_t bms;   /* 6.9t: bloom spring (position 0..1, velocity), learned mV of sag at full throttle */   /* 6.9q: worst sag-for-charge seen in the current punch */
+    float bx, bv, gain, fmvf; uint32_t bms;   /* 6.9t: bloom spring (position 0..1, velocity), learned mV of sag at full throttle */   /* 6.9q: worst sag-for-charge seen in the current punch */
     int fmv, rest; uint32_t fat;   /* 6.9n: smoothed cell mV for the continuous ring */
     uint8_t pixels[MAXSIDE*MAXSIDE];
     uint32_t color;
@@ -259,12 +259,16 @@ void ret_tick_power(lv_obj_t *obj,uint32_t ms,const ret_power_t *in)
         r->active=true;
         int mv=(int)(v*1000+0.5f);
         qualify(r,ms,mv);
-        if(fresh) r->fmv=r->rest=mv;
+        if(fresh) r->fmv=r->rest=mv, r->fmvf=mv;
         else {
             uint32_t dr=LV_MIN(ms-r->fat,1000u);
             r->rest=mv>r->rest?mv:r->rest-(int)((RET_REST_DECAY*dr+500)/1000);
             uint32_t dt=LV_MIN(ms-r->fat,1000u);
-            r->fmv+=(int)((int64_t)(mv-r->fmv)*(int64_t)dt/(RET_MV_TAU+(int64_t)dt));
+            /* 7.0: float - in whole mV each 16 ms step rounded to 0 within ~95 mV of the target, so the charge
+               stuck high and red came late. Falls over RET_MV_TAU, recovers quicker (a punch dip isn't charge used) */
+            float tau=mv>r->fmvf?400.0f:(float)RET_MV_TAU;
+            r->fmvf+=((float)mv-r->fmvf)*(float)dt/(tau+(float)dt);
+            r->fmv=(int)(r->fmvf+0.5f);
         }
         r->fat=ms;
         int pct=in->remaining_pct;

@@ -38,7 +38,8 @@ static int sprite_at(int c, uint32_t age, bool loop) {
 typedef struct {
     lv_obj_t *cv;
     lv_color_t *buf, bg;
-    int w, h, drawn;
+    int w, h, drawn, spr;
+    bool headless;
     // the show
     int a, b;                // clip a once, then b on repeat
     uint32_t t, arm_t, disarm_t, show_t, crash_t, pop_t;
@@ -189,7 +190,8 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
     int spr = u->a >= 0 && age < clen(u->a) ? sprite_at(u->a, age, false) : sprite_at(u->b, u->a >= 0 ? age - clen(u->a) : age, true);
     if (spr < 0 || spr >= FRAMES)
         spr = 0;
-    if (spr == u->drawn)
+    u->spr = spr;
+    if (u->headless || spr == u->drawn)
         return;
     u->drawn = spr;
     // nearest-neighbour into the canvas, his feet on the bottom edge
@@ -204,3 +206,11 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
     }
     lv_obj_invalidate(u->cv);
 }
+
+int pilot_frame(int f, bool *wind) {
+    *wind = P[f].wind == 1;
+    return P[f].spr;
+}
+const uint8_t *pilot_art(int sprite) { return portraits[sprite >= 0 && sprite < FRAMES ? sprite : 0]; }
+const uint32_t *pilot_rgb(void) { return portrait_rgb; }
+void pilot_headless(int f, bool on) { P[f].headless = on; }
