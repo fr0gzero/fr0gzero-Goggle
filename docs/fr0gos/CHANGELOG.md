@@ -2,6 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.0
+- The Arcade cabinet is the standard HUD on every quad (HDZero and analog), with the FlatStrap pilot's full act, LAND NOW, radio link rows, the VTX line and the quad's name.
+- Crosshair: the smoothed voltage no longer sticks about 95 mV high, so red comes on time. It also recovers faster after a punch.
+
+## 6.9k - 6.9u
+- 6.9k-6.9r: crosshair trials (ring drain, Orbit, dynamic plus) and the pixel skull at 3.30 V.
+- 6.9s: arm length and colour show charge (3.70 / 3.50 / 3.40 V), the gap shows sag.
+- 6.9t: the gap follows the throttle stick through a 60 fps spring; measured sag only scales it.
+- 6.9u: 6-1 spec sheet and 3S boot line.
+
 ## 6.9j
 - Right bar, layout A: BATTERY block (was QUAD); VIDEO graph with its detail row (VTX and FC temps) right under it; RADIO now a column graph like video, with its detail rows under it (rate + ratio | radio power, telemetry LQ + dBm | DYN); stick, then the log; the static parts list last, under a hairline. No label shows twice.
 - Goggle PLUG status in small cyan text, clear of the pips (it ran into them in the big numerals).
