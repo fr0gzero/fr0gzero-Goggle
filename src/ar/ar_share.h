@@ -26,6 +26,9 @@ typedef struct {
     float tag[32][4][3];
     int nmon, mon_kind[24];
     float mon[24][7];          /* feet xyz, walking direction xyz, metres to wander */
+    int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
+    float see[256][3];
+    uint32_t see_mask[256];
     int lead_us, trigger_ch;
     bool ok;
 } ar_room;

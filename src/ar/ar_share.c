@@ -42,6 +42,7 @@ bool ar_room_load(ar_room *r, const char *path) {
     while (fgets(l, sizeof l, f)) {
         float v[12];
         int id;
+        unsigned mask;
         char k[16];
         if (sscanf(l, "lens %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8)
             r->lens = (ar_lens){v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}}, lens = 1;
@@ -57,6 +58,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], v, 48);
         else if (sscanf(l, "monster %15s %f %f %f %f %f %f %f", k, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) == 8 && r->nmon < 24)
             r->mon_kind[r->nmon] = k[0] == 'g' ? 1 : 0, memcpy(r->mon[r->nmon++], v, 28);
+        else if (sscanf(l, "see %f %f %f %x", v, v + 1, v + 2, &mask) == 4 && r->nsee < 256)
+            memcpy(r->see[r->nsee], v, 12), r->see_mask[r->nsee++] = mask;
     }
     fclose(f);
     r->ok = lens && r->ntag > 0;

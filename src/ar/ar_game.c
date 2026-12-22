@@ -31,11 +31,24 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
     const bool pull = trigger && (!g->held || ms - g->last_shot >= FIRE_MS * 2);   /* tap for speed, hold to keep firing */
     g->held = trigger, g->nev = 0;
     if (!pose) return used;
+    /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
+    uint32_t mask = ~0u;
+    if (g->nsee) {
+        const float *R = pose->R, *t = pose->t, c[3] = {-(R[0] * t[0] + R[3] * t[1] + R[6] * t[2]), -(R[1] * t[0] + R[4] * t[1] + R[7] * t[2]), -(R[2] * t[0] + R[5] * t[1] + R[8] * t[2])};
+        float best = 1e30f;
+        for (int i = 0; i < g->nsee; i++) {
+            const float x = g->see[i][0] - c[0], y = g->see[i][1] - c[1], z = g->see[i][2] - c[2], d = x * x + y * y + z * z;
+            if (d < best) best = d, mask = g->see_mask[i];
+        }
+    }
     ad_spot at[AG_MAX];
     int ord[AG_MAX], n = 0;
     for (int i = 0; i < g->n; i++) {
         ag_monster *m = &g->m[i];
         if (!m->alive && ms - m->dead_at >= BOOM_MS) continue;
+        if (mask >> i & 1) m->sight += m->sight < 6;
+        else m->sight -= m->sight > 0;
+        if (m->sight < 3) continue;
         const float ph = (float)(m->alive ? ms : m->dead_at) * .0011f + (float)i * 1.7f, s = sinf(ph) * m->wander;
         const float X[3] = {m->home[0] + m->side[0] * s, m->home[1] + m->side[1] * s, m->home[2] + m->side[2] * s};
         at[i] = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, m->tall);

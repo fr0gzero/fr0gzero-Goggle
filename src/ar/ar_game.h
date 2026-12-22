@@ -13,12 +13,16 @@ typedef struct {
     int hp;
     uint32_t born, hurt_at, dead_at;         /* ms, 0 = no */
     bool alive, awake;
+    uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
     ar_lens lens;                            /* for the plane's pixels, picture starting at (ox, oy) */
     float ox, oy, up[3], unit;               /* unit: room units per metre */
     ag_monster m[AG_MAX];
     int n, alive;
+    int nsee;                                /* look-out points and what can be seen from each; 0 = no walls */
+    const float (*see)[3];
+    const uint32_t *see_mask;
     uint32_t score, kills, shots, last_shot;
     bool held;                               /* trigger was down last time */
     ag_event ev[AG_EVENTS];

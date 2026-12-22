@@ -160,6 +160,7 @@ void fr0g_ar_start(void) {
     ar_lens l = room.lens;   // tracking picture -> full 720p pixels
     l.fx *= 2, l.fy *= 2, l.cx = l.cx * 2 + .5f, l.cy = l.cy * 2 + .5f;
     ag_init(&game, &l, PX, 0, room.up, room.unit);
+    game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     for (int i = 0; i < room.nmon; i++)
         ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]);
     on = true;
