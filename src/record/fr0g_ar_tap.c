@@ -1,0 +1,241 @@
+/*
+ * fr0gOS live AR: the video tap and the tracking thread, inside the recorder.
+ *
+ * The recorder already owns the video input. This opens another virtual channel on it, the way the still-photo code
+ * does (jpegenc.c), borrows each frame just long enough to copy the picture's brightness out, and hands it straight
+ * back. A slow tracker only ever skips frames: it never holds one and never makes the recorder wait.
+ *
+ * Everything is measured and written to /mnt/extsd/AR/tap.txt when recording stops.
+ */
+#include "fr0g_ar_tap.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <log/log.h>
+
+#include "vi2venc.h"
+
+#include "../ar/ar_live.h"
+#include "../ar/ar_share.h"
+
+#define PW 960
+#define PH 600
+#define PX 160
+#define NS 20000   // samples kept for the report
+
+typedef struct {
+    int dev, chn;
+    volatile bool run;
+    bool on;
+    pthread_t grab, track;
+    pthread_mutex_t mx;
+    pthread_cond_t cv;
+    uint8_t *buf[3];
+    int fresh, busy;          // buffer index: newest picture, the one being tracked (-1 none)
+    uint64_t t_fresh, pts_fresh;
+    uint32_t n_got, n_fail, n_rel_fail, n_skip, n_track, n_lost_cnt;
+    uint32_t first_cnt, last_cnt;
+    int w, h, stride, fmt, comp;
+    uint32_t *gap, *copy, *wait, *work;
+    int ng, nw;
+    ar_live *live;
+    ar_room room;
+    ar_share *sh;
+} tap_t;
+static tap_t T = {.fresh = -1, .busy = -1};
+
+static int cmp(const void *a, const void *b) {
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+static void spread(FILE *f, const char *name, uint32_t *v, int n) {
+    if (n < 1) {
+        fprintf(f, "%s: no samples\n", name);
+        return;
+    }
+    qsort(v, (size_t)n, sizeof(*v), cmp);
+    fprintf(f, "%s us: p50 %u p90 %u p95 %u p99 %u max %u (n %d)\n", name, v[n / 2], v[(long)n * 90 / 100], v[(long)n * 95 / 100], v[(long)n * 99 / 100], v[n - 1], n);
+}
+static void *grab_proc(void *arg) {
+    (void)arg;
+    uint64_t last = 0;
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -5);
+    while (T.run) {
+        VIDEO_FRAME_INFO_S fr;
+        memset(&fr, 0, sizeof(fr));
+        const uint64_t t0 = ar_now_us();
+        if (AW_MPI_VI_GetFrame(T.dev, T.chn, &fr, 100) != SUCCESS) {   // nothing was lent: nothing to give back
+            T.n_fail++;
+            usleep(2000);
+            continue;
+        }
+        const uint64_t t1 = ar_now_us();
+        int slot = -1;
+        pthread_mutex_lock(&T.mx);
+        for (int i = 0; i < 3 && slot < 0; i++)
+            if (i != T.busy && i != T.fresh)
+                slot = i;
+        pthread_mutex_unlock(&T.mx);
+        const uint8_t *y = (const uint8_t *)fr.VFrame.mpVirAddr[0];
+        const int w = (int)fr.VFrame.mWidth, h = (int)fr.VFrame.mHeight;
+        int stride = (int)fr.VFrame.mStride[0];
+        if (stride < w)
+            stride = w;
+        const bool good = slot >= 0 && y && w >= PX + PW && h >= PH;
+        if (!T.n_got)
+            T.w = w, T.h = h, T.stride = (int)fr.VFrame.mStride[0], T.fmt = (int)fr.VFrame.mPixelFormat, T.comp = (int)fr.VFrame.mCompressMode, T.first_cnt = fr.VFrame.mFramecnt;
+        T.last_cnt = fr.VFrame.mFramecnt;
+        if (good)
+            for (int r = 0; r < PH; r++)
+                memcpy(T.buf[slot] + r * PW, y + r * stride + PX, PW);
+        const uint64_t pts = fr.VFrame.mpts;
+        if (AW_MPI_VI_ReleaseFrame(T.dev, T.chn, &fr) != SUCCESS)
+            T.n_rel_fail++;
+        const uint64_t t2 = ar_now_us();
+        T.n_got++;
+        if (T.ng < NS)
+            T.gap[T.ng] = last ? (uint32_t)(t1 - last) : 0, T.copy[T.ng] = (uint32_t)(t2 - t1), T.wait[T.ng] = (uint32_t)(t1 - t0), T.ng++;
+        const uint32_t per = last ? (uint32_t)(t1 - last) : 16667;
+        last = t1;
+        if (T.sh)
+            T.sh->period_us = per;
+        if (good) {
+            pthread_mutex_lock(&T.mx);
+            if (T.fresh >= 0)
+                T.n_skip++;
+            T.fresh = slot, T.t_fresh = t1, T.pts_fresh = pts;
+            pthread_cond_signal(&T.cv);
+            pthread_mutex_unlock(&T.mx);
+        }
+    }
+    return NULL;
+}
+static void *track_proc(void *arg) {
+    (void)arg;
+    while (T.run) {
+        pthread_mutex_lock(&T.mx);
+        while (T.run && T.fresh < 0)
+            pthread_cond_wait(&T.cv, &T.mx);
+        const int b = T.fresh;
+        const uint64_t t = T.t_fresh;
+        T.busy = b, T.fresh = -1;
+        pthread_mutex_unlock(&T.mx);
+        if (b < 0 || !T.run)
+            break;
+        const uint64_t t0 = ar_now_us();
+        const ar_img pic = {T.buf[b], PW, PH, PW};
+        if (T.sh) {   // our own drawings, from 1280 x 720 to the 480 x 300 tracking picture; plus the crosshair
+            ar_pose *p = &T.live->pose;
+            int n = 0;
+            for (int i = 0; i < 6; i++) {
+                const int16_t *q = (const int16_t *)T.sh->box[i];
+                if (q[2] > q[0]) {
+                    p->mask[n][0] = (int16_t)((q[0] - PX) / 2 - 8), p->mask[n][1] = (int16_t)(q[1] / 2 - 8);
+                    p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 8), p->mask[n][3] = (int16_t)(q[3] / 2 + 8), n++;
+                }
+            }
+            p->mask[n][0] = 240 - 26, p->mask[n][1] = 180 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = 180 + 26, n++;
+            p->nmask = n;
+        }
+        ar_live_frame(T.live, &pic, NULL, t);
+        const uint64_t t1 = ar_now_us();
+        if (T.sh) {
+            ar_motion m;
+            const bool v = ar_live_motion(T.live, &m);
+            T.sh->seq++;
+            __sync_synchronize();
+            if (v)
+                T.sh->motion = m;
+            T.sh->valid = v, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
+            __sync_synchronize();
+            T.sh->seq++;
+        }
+        T.n_track++;
+        if (T.live->pose.state != AR_TRACKING)
+            T.n_lost_cnt++;
+        if (T.nw < NS)
+            T.work[T.nw++] = (uint32_t)(t1 - t0);
+        pthread_mutex_lock(&T.mx);
+        T.busy = -1;
+        pthread_mutex_unlock(&T.mx);
+    }
+    return NULL;
+}
+static void report(void) {
+    FILE *f = fopen(AR_DIR "/tap.txt", "a");
+    if (!f)
+        return;
+    fprintf(f, "---- fr0g AR tap\nframe %d x %d stride %d format %d compressed %d | virtual channel %d\n", T.w, T.h, T.stride, T.fmt, T.comp, T.chn);
+    fprintf(f, "frames borrowed %u, failed gets %u, failed returns %u, skipped by the tracker %u, tracked %u, not locked %u\n", T.n_got, T.n_fail, T.n_rel_fail, T.n_skip, T.n_track, T.n_lost_cnt);
+    fprintf(f, "driver frame counter moved %u for %u frames\n", T.last_cnt - T.first_cnt, T.n_got ? T.n_got - 1 : 0);
+    if (T.ng > 1)
+        spread(f, "time between frames", T.gap + 1, T.ng - 1);
+    spread(f, "waiting for a frame", T.wait, T.ng);
+    spread(f, "copy the picture and give the frame back", T.copy, T.ng);
+    spread(f, "marker reader + tracker", T.work, T.nw);
+    fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches);
+    fclose(f);
+    sync();
+}
+void ar_tap_start(int viDev, int viChn) {
+    struct stat st;
+    if (T.on || viDev < 0 || stat(AR_DIR, &st) != 0)
+        return;
+    int c = viChn + 2, ret = -1;   // +1 is the still-photo channel
+    for (; c < 4 && ret != SUCCESS; c++)
+        ret = AW_MPI_VI_CreateVirChn(viDev, c, NULL);
+    if (ret != SUCCESS) {
+        LOGE("AR tap: no spare channel");
+        return;
+    }
+    c--;
+    if (AW_MPI_VI_SetVirChnAttr(viDev, c, NULL) != SUCCESS || AW_MPI_VI_EnableVirChn(viDev, c) != SUCCESS) {
+        AW_MPI_VI_DestoryVirChn(viDev, c);
+        LOGE("AR tap: channel %d refused", c);
+        return;
+    }
+    memset(&T, 0, sizeof(T));
+    T.dev = viDev, T.chn = c, T.fresh = T.busy = -1;
+    for (int i = 0; i < 3; i++)
+        T.buf[i] = calloc(1, PW * PH);
+    T.gap = calloc(NS, 4), T.copy = calloc(NS, 4), T.wait = calloc(NS, 4), T.work = calloc(NS, 4);
+    T.live = calloc(1, sizeof(ar_live));
+    ar_room_load(&T.room, AR_ROOM_PATH);
+    if (!T.room.ok)   // no room file yet: 5-1's lens, no markers. Still measures the video tap
+        T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
+    ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
+    T.sh = ar_share_open();
+    pthread_mutex_init(&T.mx, NULL);
+    pthread_cond_init(&T.cv, NULL);
+    T.run = true;
+    pthread_create(&T.grab, NULL, grab_proc, NULL);
+    pthread_create(&T.track, NULL, track_proc, NULL);
+    T.on = true;
+    LOGD("AR tap: dev %d chn %d", viDev, c);
+}
+void ar_tap_stop(void) {
+    if (!T.on)
+        return;
+    T.run = false;
+    pthread_join(T.grab, NULL);
+    pthread_mutex_lock(&T.mx);
+    pthread_cond_broadcast(&T.cv);
+    pthread_mutex_unlock(&T.mx);
+    pthread_join(T.track, NULL);
+    AW_MPI_VI_DisableVirChn(T.dev, T.chn);
+    AW_MPI_VI_DestoryVirChn(T.dev, T.chn);
+    if (T.sh)
+        T.sh->valid = 0;
+    report();
+    for (int i = 0; i < 3; i++)
+        free(T.buf[i]);
+    free(T.gap), free(T.copy), free(T.wait), free(T.work), free(T.live);
+    T.on = false;
+}

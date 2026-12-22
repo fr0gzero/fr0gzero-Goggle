@@ -11,6 +11,7 @@
 #include <lvgl/lvgl.h>
 #include <minIni.h>
 
+#include "core/fr0g_ar_show.h"
 #include "lang/language.h"
 
 #ifdef EMULATOR_BUILD
@@ -216,6 +217,8 @@ int main(int argc, char *argv[]) {
 
     // Head alarm
     head_alarm_init();
+
+    fr0g_ar_start();   // fr0gOS live AR: does nothing without /mnt/extsd/AR/room.txt
 
     // 10. Execute main loop
     g_init_done = 1;

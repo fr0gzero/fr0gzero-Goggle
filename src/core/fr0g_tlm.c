@@ -51,6 +51,7 @@ static uint32_t wall_ms(void) {
     gettimeofday(&tv, NULL);
     return (uint32_t)(tv.tv_sec * 1000u + tv.tv_usec / 1000u);
 }
+volatile float fr0g_radio_ch[16];   // every channel of the radio, -1..1 (live AR reads its trigger here)
 static void radio_sticks(const uint8_t *p, int pl) {
     if (pl < 22)
         return;
@@ -64,6 +65,7 @@ static void radio_sticks(const uint8_t *p, int pl) {
             const int v = (int)(acc & 0x7FF);
             float f = (v - 992) / 819.5f;
             f = f < -1 ? -1 : f > 1 ? 1 : f;
+            fr0g_radio_ch[ch] = f;
             if (ch < 4)
                 rs_raw[ch] = f;
             else

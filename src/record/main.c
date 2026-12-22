@@ -18,6 +18,7 @@
 #include "record.h"
 #include "version.h"
 #include "vi2venc_live.h"
+#include "fr0g_ar_tap.h"
 
 void show_version(int argc, char *argv[]) {
     if ((argc > 1) && (strcmp(argv[1], "-v") == 0)) {
@@ -252,6 +253,7 @@ void record_stop(RecordContext_t *recCtx) {
         ai2aenc_stop(recCtx->aa, !aoplay);
     }
 
+    ar_tap_stop();
     vi2venc_stop(recCtx->vv, !record_isGoing(recCtx->vvLive));
 
     pthread_mutex_lock(&recCtx->mutex);
@@ -452,6 +454,7 @@ int record_start(RecordContext_t *recCtx) {
         record_dumpAeParams(&aeParams);
     }
 
+    ar_tap_start(recCtx->vv->viDev, recCtx->vv->viChn);   // fr0gOS live AR (only with /mnt/extsd/AR on the card)
     return SUCCESS;
 
 failed:

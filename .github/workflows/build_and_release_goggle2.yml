@@ -34,19 +34,21 @@ jobs:
           name: HDZGOGGLE
           path: build_goggle2/out/HDZGOGGLE
 
-      - name: Publish to fr0g-builds (fr0gOS)
+      - name: Publish to fr0g-ar-builds (fr0gOS live AR)
         if: github.event_name == 'push'
         run: |
           mkdir -p pub && cp build_goggle2/out/HDZGOGGLE pub/ && cp misc/fr0g/develop.sh pub/
-          cp build_goggle2/out/*.bin pub/ 2>/dev/null || true
+          mkdir -p pub/AR && find build_goggle2 -type f -name record -perm -u+x | head -1 | xargs -I{} cp {} pub/AR/record
+          cp misc/fr0g/ar/* pub/AR/ 2>/dev/null || true
+          cp misc/fr0g/ar_develop.sh pub/develop.sh
           cd pub
-          git init -q -b fr0g-builds
+          git init -q -b fr0g-ar-builds
           git config user.name "fr0g-builds"
           git config user.email "builds@users.noreply.github.com"
           echo "${GITHUB_SHA}" > SOURCE_COMMIT
           git add -A
           git commit -qm "goggle2 build of ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-builds
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-ar-builds
 
       - name: Create Release
         uses: softprops/action-gh-release@v0.1.15

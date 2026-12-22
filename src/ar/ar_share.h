@@ -1,0 +1,33 @@
+/* What the recorder process (camera tracking) and the HUD process (drawing) tell each other, through a small file in RAM. */
+#ifndef AR_SHARE_H
+#define AR_SHARE_H
+#include "fr0g_ar_pose.h"
+#define AR_SHARE_PATH "/tmp/fr0g_ar.shm"
+#define AR_DIR        "/mnt/extsd/AR"
+#define AR_ROOM_PATH  AR_DIR "/room.txt"
+#define AR_MAGIC      0x46524733u
+typedef struct {
+    uint32_t magic;
+    /* tracker -> HUD. seq is odd while being written */
+    volatile uint32_t seq;
+    ar_motion motion;
+    uint32_t valid, frames, tags, track_us, wait_us, period_us;
+    /* HUD -> tracker: where we drew lately, in 1280 x 720 pixels, so it isn't followed as scenery */
+    volatile uint32_t box_seq;
+    int16_t box[6][4];
+} ar_share;
+ar_share *ar_share_open(void);
+uint64_t ar_now_us(void);
+/* room file */
+typedef struct {
+    ar_lens lens;
+    float up[3], unit;
+    int ntag, tag_id[32];
+    float tag[32][4][3];
+    int nmon, mon_kind[24];
+    float mon[24][7];          /* feet xyz, walking direction xyz, metres to wander */
+    int lead_us, trigger_ch;
+    bool ok;
+} ar_room;
+bool ar_room_load(ar_room *r, const char *path);
+#endif

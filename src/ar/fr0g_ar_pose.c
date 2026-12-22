@@ -1,0 +1,958 @@
+#include "fr0g_ar_pose.h"
+
+#include <math.h>
+#include <string.h>
+
+#ifndef KEYLOCK
+#define KEYLOCK 1
+#endif
+#ifndef WIN
+#define WIN 4                     /* 9 x 9 patch */
+#endif
+#define PN ((2 * WIN + 1) * (2 * WIN + 1))
+#ifdef AR_DEBUG
+int ar_kill[8];
+#define KILL(n) ar_kill[n]++
+#else
+#define KILL(n) (void)0
+#endif
+#ifndef CORNER_MIN
+#define CORNER_MIN 3000
+#endif
+#ifndef PERCELL
+#define PERCELL 2
+#endif
+#ifndef BAC
+#define BAC 2
+#endif
+#ifndef KFMOVE
+#define KFMOVE 9.0f
+#endif
+#ifndef KFMIN
+#define KFMIN 2
+#endif
+#ifndef LOOSE
+#define LOOSE .7f
+#endif
+#ifndef TAGW
+#define TAGW 20
+#endif
+#ifndef REFSTOP
+#define REFSTOP 1e-4f
+#endif
+#ifndef ITERS
+#define ITERS 2
+#endif
+#ifndef LOOK
+#define LOOK 14
+#endif
+#define MAX_PREDICT_US 120000     /* never guess further than this */
+
+/* ------------------------------------------------------------------ small maths */
+static void mv(const float *R, const float *x, float *o) {
+    for (int i = 0; i < 3; i++)
+        o[i] = R[3 * i] * x[0] + R[3 * i + 1] * x[1] + R[3 * i + 2] * x[2];
+}
+static void mtv(const float *R, const float *x, float *o) {
+    for (int i = 0; i < 3; i++)
+        o[i] = R[i] * x[0] + R[3 + i] * x[1] + R[6 + i] * x[2];
+}
+static void mm(const float *A, const float *B, float *o) {
+    float r[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            r[3 * i + j] = A[3 * i] * B[j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j];
+    memcpy(o, r, sizeof r);
+}
+static void mmt(const float *A, const float *B, float *o) {   /* A * B^T */
+    float r[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            r[3 * i + j] = A[3 * i] * B[3 * j] + A[3 * i + 1] * B[3 * j + 1] + A[3 * i + 2] * B[3 * j + 2];
+    memcpy(o, r, sizeof r);
+}
+static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static void rexp(const float *w, float *R) {
+    const float t2 = dot3(w, w), t = sqrtf(t2);
+    const float a = t < 1e-4f ? 1 - t2 / 6 : sinf(t) / t, b = t < 1e-4f ? .5f - t2 / 24 : (1 - cosf(t)) / t2;
+    const float x = w[0], y = w[1], z = w[2];
+    const float r[9] = {1 - b * (y * y + z * z), b * x * y - a * z, b * x * z + a * y,
+                        b * x * y + a * z, 1 - b * (x * x + z * z), b * y * z - a * x,
+                        b * x * z - a * y, b * y * z + a * x, 1 - b * (x * x + y * y)};
+    memcpy(R, r, sizeof r);
+}
+static void rlog(const float *R, float *w) {
+    float c = (R[0] + R[4] + R[8] - 1) * .5f;
+    c = c > 1 ? 1 : c < -1 ? -1 : c;
+    const float t = acosf(c), s = t < 1e-3f ? .5f + t * t / 12 : t / (2 * sinf(t));
+    w[0] = s * (R[7] - R[5]), w[1] = s * (R[2] - R[6]), w[2] = s * (R[3] - R[1]);
+}
+static void ortho(float *R) {   /* tidy rounding drift */
+    float n = 1 / sqrtf(dot3(R, R));
+    for (int i = 0; i < 3; i++) R[i] *= n;
+    const float d = dot3(R, R + 3);
+    for (int i = 0; i < 3; i++) R[3 + i] -= d * R[i];
+    n = 1 / sqrtf(dot3(R + 3, R + 3));
+    for (int i = 0; i < 3; i++) R[3 + i] *= n;
+    R[6] = R[1] * R[5] - R[2] * R[4], R[7] = R[2] * R[3] - R[0] * R[5], R[8] = R[0] * R[4] - R[1] * R[3];
+}
+static void centre(const ar_se3 *p, float *c) {
+    mtv(p->R, p->t, c);
+    c[0] = -c[0], c[1] = -c[1], c[2] = -c[2];
+}
+static bool chol_solve(double *A, double *b, int n) {   /* A n x n, symmetric positive; b becomes the answer */
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j <= i; j++) {
+            double s = A[i * n + j];
+            for (int k = 0; k < j; k++) s -= A[i * n + k] * A[j * n + k];
+            if (i == j) {
+                if (s <= 1e-12) return false;
+                A[i * n + i] = sqrt(s);
+            } else
+                A[i * n + j] = s / A[j * n + j];
+        }
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < i; k++) b[i] -= A[i * n + k] * b[k];
+        b[i] /= A[i * n + i];
+    }
+    for (int i = n - 1; i >= 0; i--) {
+        for (int k = i + 1; k < n; k++) b[i] -= A[k * n + i] * b[k];
+        b[i] /= A[i * n + i];
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------------ lens */
+static bool lens_px(const ar_lens *l, const float *x, float *u, float *v) {
+    const float r = sqrtf(x[0] * x[0] + x[1] * x[1]);
+    if (x[2] <= 0 && r < 1e-6f) return false;
+    const float th = atan2f(r, x[2]), t2 = th * th;
+    if (th > 1.45f) return false;
+    const float d = th * (1 + t2 * (l->k[0] + t2 * (l->k[1] + t2 * (l->k[2] + t2 * l->k[3])))), s = r > 1e-6f ? d / r : 1 / x[2];
+    *u = l->fx * x[0] * s + l->cx, *v = l->fy * x[1] * s + l->cy;
+    return true;
+}
+static void lens_ray(const ar_lens *l, float u, float v, float *b) {   /* unit direction */
+    const float x = (u - l->cx) / l->fx, y = (v - l->cy) / l->fy, d = sqrtf(x * x + y * y);
+    float th = d;
+    for (int i = 0; i < 4; i++) {
+        const float t2 = th * th;
+        const float f = th * (1 + t2 * (l->k[0] + t2 * (l->k[1] + t2 * (l->k[2] + t2 * l->k[3])))) - d;
+        const float g = 1 + t2 * (3 * l->k[0] + t2 * (5 * l->k[1] + t2 * (7 * l->k[2] + t2 * 9 * l->k[3])));
+        th -= f / g;
+    }
+    const float s = d > 1e-6f ? sinf(th) / d : 1;
+    b[0] = x * s, b[1] = y * s, b[2] = cosf(th);
+}
+bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, float *v) {
+    float x[3];
+    mv(p->R, X, x);
+    for (int i = 0; i < 3; i++) x[i] += p->t[i];
+    return lens_px(l, x, u, v);
+}
+
+/* ------------------------------------------------------------------ picture pyramid + corner following */
+static uint8_t *lev(ar_pose *a, int which, int l) {
+    return a->pyr[which] + (l == 0 ? 0 : l == 1 ? AR_W * AR_H : AR_W * AR_H + AR_W * AR_H / 4);
+}
+static void halve(const uint8_t *restrict s, int w, int h, uint8_t *restrict d) {
+    for (int y = 0; y < h / 2; y++) {
+        const uint8_t *p = s + 2 * y * w, *q = p + w;
+        for (int x = 0; x < w / 2; x++)
+            d[x] = (uint8_t)((p[2 * x] + p[2 * x + 1] + q[2 * x] + q[2 * x + 1] + 2) >> 2);
+        d += w / 2;
+    }
+}
+/* 9 x 9 (+ border) samples at a sub-pixel spot, 5 fractional bits */
+static void grab(const uint8_t *im, int w, float x, float y, int half, int16_t *restrict o) {
+    const int ix = (int)floorf(x), iy = (int)floorf(y);
+    const int fx = (int)((x - ix) * 64), fy = (int)((y - iy) * 64);
+    const int a = (64 - fx) * (64 - fy), b = fx * (64 - fy), c = (64 - fx) * fy, d = fx * fy, n = 2 * half + 1;
+    for (int j = 0; j < n; j++) {
+        const uint8_t *p = im + (iy - half + j) * w + ix - half, *q = p + w;
+        for (int i = 0; i < n; i++)
+            o[i] = (int16_t)((a * p[i] + b * p[i + 1] + c * q[i] + d * q[i + 1]) >> 7);
+        o += n;
+    }
+}
+/* follow one corner from picture p to picture c; (u,v) old spot, (*gu,*gv) first guess in, answer out */
+static bool follow(ar_pose *a, int p, int c, int top, float u, float v, float *gu, float *gv) {
+    float dx = *gu - u, dy = *gv - v;
+    for (int l = top; l >= 0; l--) {
+        const int w = AR_W >> l, h = AR_H >> l;
+        const float s = 1.0f / (1 << l), x = (u + .5f) * s - .5f, y = (v + .5f) * s - .5f, m = WIN + 2;
+        if (x < m || y < m || x > w - 2 - m || y > h - 2 - m) {
+            if (l) continue;
+            KILL(0);
+            return false;
+        }
+        int16_t t[(2 * WIN + 3) * (2 * WIN + 3)], gx[PN], gy[PN], tt[PN], im[PN];
+        grab(lev(a, p, l), w, x, y, WIN + 1, t);
+        const int n = 2 * WIN + 1, N = n + 2;
+        int32_t sxx = 0, sxy = 0, syy = 0;
+        float G0 = 0, G1 = 0, G2 = 0;
+        for (int j = 0; j < n; j++) {
+            const int16_t *r = t + (j + 1) * N + 1;
+            sxx = sxy = syy = 0;
+            for (int i = 0; i < n; i++) {
+                const int gX = (r[i + 1] - r[i - 1]) >> 1, gY = (r[i + N] - r[i - N]) >> 1;
+                gx[j * n + i] = (int16_t)gX, gy[j * n + i] = (int16_t)gY, tt[j * n + i] = r[i];
+                sxx += gX * gX, sxy += gX * gY, syy += gY * gY;
+            }
+            G0 += sxx, G1 += sxy, G2 += syy;
+        }
+        const float det = G0 * G2 - G1 * G1, tr = G0 + G2;
+        if (det < 1e-3f * tr * tr || tr < 2e4f) {
+            if (l) continue;
+            KILL(1);
+            return false;
+        }
+        float qx = x + dx * s, qy = y + dy * s;
+        for (int it = 0; it < 8; it++) {
+            if (!(qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m)) {
+                if (l) break;
+                KILL(2);
+                return false;
+            }
+            grab(lev(a, c, l), w, qx, qy, WIN, im);
+            float bx = 0, by = 0;
+            for (int j = 0; j < n; j++) {
+                int32_t ex = 0, ey = 0;
+                for (int i = 0; i < n; i++) {
+                    const int e = tt[j * n + i] - im[j * n + i];
+                    ex += e * gx[j * n + i], ey += e * gy[j * n + i];
+                }
+                bx += ex, by += ey;
+            }
+            const float mx = (G2 * bx - G1 * by) / det, my = (G0 * by - G1 * bx) / det;
+            qx += mx, qy += my;
+            if (mx * mx + my * my < .0009f) break;
+        }
+        if (l == 0) {   /* does it still look the same? */
+            if (!(qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m)) return false;
+            grab(lev(a, c, 0), w, qx, qy, WIN, im);
+            int32_t e = 0, mean = 0;
+            for (int i = 0; i < PN; i++) mean += tt[i] - im[i];
+            mean /= PN;
+            for (int i = 0; i < PN; i++) {
+                const int d = tt[i] - im[i] - mean;
+                e += d < 0 ? -d : d;
+            }
+            if (e > LOOK * 32 * PN) { KILL(3); return false; }
+        }
+        if (qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m) dx = (qx - x) / s, dy = (qy - y) / s;
+    }
+    *gu = u + dx, *gv = v + dy;
+    return true;
+}
+/* best corner inside one empty grid cell: smallest eigenvalue of the gradient over 5 x 5, sampled every 2nd pixel */
+static float corner(const uint8_t *im, int x0, int y0, int x1, int y1, int *bx, int *by) {
+    float best = 0;
+    for (int y = y0; y < y1; y += 2)
+        for (int x = x0; x < x1; x += 2) {
+            const uint8_t *c = im + y * AR_W + x;
+            const int q = c[3] - c[-3], r = c[3 * AR_W] - c[-3 * AR_W], s1 = c[2 * AR_W + 2] - c[-2 * AR_W - 2], s2 = c[2 * AR_W - 2] - c[-2 * AR_W + 2];
+            if (q * q + r * r + s1 * s1 + s2 * s2 < 500) continue;   /* flat: skip the real work */
+            int32_t a = 0, b = 0, d = 0;
+            for (int j = -2; j <= 2; j++)
+                for (int i = -2; i <= 2; i++) {
+                    const uint8_t *p = c + j * AR_W + i;
+                    const int gx = p[1] - p[-1], gy = p[AR_W] - p[-AR_W];
+                    a += gx * gx, b += gx * gy, d += gy * gy;
+                }
+            const float m = (a + d) * .5f - sqrtf((a - d) * .5f * (a - d) * .5f + (float)b * b);
+            if (m > best) best = m, *bx = x, *by = y;
+        }
+    return best;
+}
+
+/* ------------------------------------------------------------------ pose from known points */
+typedef struct { float b[3], X[3], w; int src; float e; } obs;
+/* weighted Gauss-Newton on direction error; robust. Returns rms in px, negative on failure */
+static float solve(const obs *o, int n, float f, ar_se3 *p, int iters) {
+    float rms = -1;
+    for (int it = 0; it < iters; it++) {
+        double H[36] = {0}, g[6] = {0};
+        float se = 0, sw = 0;
+        for (int i = 0; i < n; i++) {
+            float x[3], h[3];
+            mv(p->R, o[i].X, x);
+            for (int k = 0; k < 3; k++) x[k] += p->t[k];
+            const float d = sqrtf(dot3(x, x));
+            if (d < 1e-3f) continue;
+            for (int k = 0; k < 3; k++) h[k] = x[k] / d;
+            float e[3] = {h[0] - o[i].b[0], h[1] - o[i].b[1], h[2] - o[i].b[2]};
+            const float r = sqrtf(dot3(e, e)) * f, c = it < 2 ? 6.0f : 2.5f;
+            const float w = o[i].w / (1 + (r / c) * (r / c)) / (1 + (r / c) * (r / c));
+            se += w * r * r, sw += w;
+            /* J = (I - h h^T)/d * [ I | -[x]x ] */
+            float J[3][6];
+            for (int k = 0; k < 3; k++) {
+                float P[3];
+                for (int m = 0; m < 3; m++) P[m] = ((k == m) - h[k] * h[m]) / d;
+                J[k][0] = P[0], J[k][1] = P[1], J[k][2] = P[2];
+                J[k][3] = P[2] * x[1] - P[1] * x[2];
+                J[k][4] = P[0] * x[2] - P[2] * x[0];
+                J[k][5] = P[1] * x[0] - P[0] * x[1];
+            }
+            for (int r_ = 0; r_ < 6; r_++) {
+                for (int c_ = 0; c_ <= r_; c_++)
+                    H[r_ * 6 + c_] += w * (J[0][r_] * J[0][c_] + J[1][r_] * J[1][c_] + J[2][r_] * J[2][c_]);
+                g[r_] -= w * (J[0][r_] * e[0] + J[1][r_] * e[1] + J[2][r_] * e[2]);
+            }
+        }
+        if (sw <= 0) return -1;
+        rms = sqrtf(se / sw);
+        for (int i = 0; i < 6; i++) H[i * 7] *= 1.0001, H[i * 7] += 1e-9;
+        if (!chol_solve(H, g, 6)) return -1;
+        const float w3[3] = {(float)g[3], (float)g[4], (float)g[5]};
+        float dR[9], t[3];
+        rexp(w3, dR);
+        mv(dR, p->t, t);
+        mm(dR, p->R, p->R);
+        for (int k = 0; k < 3; k++) p->t[k] = t[k] + (float)g[k];
+        ortho(p->R);
+        if (fabs(g[0]) + fabs(g[1]) + fabs(g[2]) + fabs(g[3]) + fabs(g[4]) + fabs(g[5]) < 1e-5) break;
+    }
+    return rms;
+}
+/* first pose from one square marker, no prior: homography from its four corners */
+static bool from_marker(const obs *o, ar_se3 *p) {
+    float e1[3], e2[3], e3[3];
+    for (int k = 0; k < 3; k++) e1[k] = o[1].X[k] - o[0].X[k], e2[k] = o[3].X[k] - o[0].X[k];
+    const float s1 = sqrtf(dot3(e1, e1)), s2 = sqrtf(dot3(e2, e2));
+    if (s1 < 1e-6f || s2 < 1e-6f) return false;
+    for (int k = 0; k < 3; k++) e1[k] /= s1, e2[k] /= s2;
+    e3[0] = e1[1] * e2[2] - e1[2] * e2[1], e3[1] = e1[2] * e2[0] - e1[0] * e2[2], e3[2] = e1[0] * e2[1] - e1[1] * e2[0];
+    double A[64] = {0}, b[8] = {0};
+    for (int i = 0; i < 4; i++) {
+        if (o[i].b[2] < .1f) return false;
+        float d[3];
+        for (int k = 0; k < 3; k++) d[k] = o[i].X[k] - o[0].X[k];
+        const double x = dot3(d, e1), y = dot3(d, e2), u = o[i].b[0] / o[i].b[2], v = o[i].b[1] / o[i].b[2];
+        const double r[2][9] = {{x, y, 1, 0, 0, 0, -u * x, -u * y, u}, {0, 0, 0, x, y, 1, -v * x, -v * y, v}};
+        for (int q = 0; q < 2; q++)
+            for (int m = 0; m < 8; m++) {
+                for (int n = 0; n < 8; n++) A[m * 8 + n] += r[q][m] * r[q][n];
+                b[m] += r[q][m] * r[q][8];
+            }
+    }
+    if (!chol_solve(A, b, 8)) return false;
+    float h1[3] = {(float)b[0], (float)b[3], (float)b[6]}, h2[3] = {(float)b[1], (float)b[4], (float)b[7]}, h3[3] = {(float)b[2], (float)b[5], 1};
+    const float s = 2 / (sqrtf(dot3(h1, h1)) + sqrtf(dot3(h2, h2)));
+    for (int k = 0; k < 3; k++) h1[k] *= s, h2[k] *= s, h3[k] *= s;
+    float L[9] = {h1[0], h1[1], h1[2], h2[0], h2[1], h2[2], 0, 0, 0};   /* rows: marker axes in camera */
+    ortho(L);
+    const float E[9] = {e1[0], e1[1], e1[2], e2[0], e2[1], e2[2], e3[0], e3[1], e3[2]};
+    for (int i = 0; i < 3; i++)      /* R = L^T E */
+        for (int j = 0; j < 3; j++) p->R[3 * i + j] = L[i] * E[j] + L[3 + i] * E[3 + j] + L[6 + i] * E[6 + j];
+    float t[3];
+    mv(p->R, o[0].X, t);
+    for (int k = 0; k < 3; k++) p->t[k] = h3[k] - t[k];
+    return true;
+}
+
+/* lock from markers alone. One small square can be read as tilted two ways: try both, and refuse if they fit about equally */
+static float lock_on(const obs *o, int n, float f, ar_se3 *out) {
+    float best = 1e9f, second = 1e9f;
+    for (int m = 0; m + 4 <= n; m += 4) {
+        ar_se3 c[2];
+        if (!from_marker(o + m, &c[0])) continue;
+        float C[3], x[3], e1[3], e2[3], nw[3], nc[3], v[3];
+        for (int k = 0; k < 3; k++) {
+            C[k] = (o[m].X[k] + o[m + 1].X[k] + o[m + 2].X[k] + o[m + 3].X[k]) * .25f;
+            e1[k] = o[m + 1].X[k] - o[m].X[k], e2[k] = o[m + 3].X[k] - o[m].X[k];
+        }
+        nw[0] = e1[1] * e2[2] - e1[2] * e2[1], nw[1] = e1[2] * e2[0] - e1[0] * e2[2], nw[2] = e1[0] * e2[1] - e1[1] * e2[0];
+        const float l = 1 / sqrtf(dot3(nw, nw));
+        for (int k = 0; k < 3; k++) nw[k] *= l;
+        mv(c[0].R, C, x), mv(c[0].R, nw, nc);
+        for (int k = 0; k < 3; k++) x[k] += c[0].t[k];
+        const float d = 1 / sqrtf(dot3(x, x));
+        for (int k = 0; k < 3; k++) v[k] = x[k] * d;
+        const float vn = dot3(v, nc);
+        float g[3], ax[3], dR[9], t[3];
+        for (int k = 0; k < 3; k++) g[k] = 2 * vn * v[k] - nc[k];
+        ax[0] = nc[1] * g[2] - nc[2] * g[1], ax[1] = nc[2] * g[0] - nc[0] * g[2], ax[2] = nc[0] * g[1] - nc[1] * g[0];
+        const float sn = sqrtf(dot3(ax, ax)), an = atan2f(sn, dot3(nc, g));
+        for (int k = 0; k < 3; k++) ax[k] *= sn > 1e-6f ? an / sn : 0;
+        rexp(ax, dR), mm(dR, c[0].R, c[1].R), mv(c[1].R, C, t);
+        for (int k = 0; k < 3; k++) c[1].t[k] = x[k] - t[k];
+        for (int k = 0; k < 2; k++) {
+            const float r = solve(o, n, f, &c[k], 12);
+            if (r < 0) continue;
+            float w[3], q[9], a_[3], b_[3];
+            mmt(c[k].R, out->R, q), rlog(q, w), centre(&c[k], a_), centre(out, b_);
+            const float df[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]};
+            const bool same = best < 1e8f && dot3(w, w) < .003f && dot3(df, df) * d * d < .003f;
+            if (r < best) { if (!same) second = best; best = r, *out = c[k]; }
+            else if (!same && r < second) second = r;
+        }
+    }
+    if (best > 1.5f || (second < 1e8f && best > .15f && best > .6f * second)) return -1;
+    if (second < 1e8f && best <= .15f && second < .3f) return -1;
+    return best;
+}
+
+/* ------------------------------------------------------------------ public */
+void ar_pose_init(ar_pose *a, const ar_lens *lens) {
+    memset(a, 0, sizeof *a);
+    a->lens = *lens, a->key = 1, a->max_blind_us = 500000;
+}
+void ar_pose_reset(ar_pose *a) {
+    a->state = AR_LOST, a->nhist = 0, a->weak = a->tagoff = a->proven = 0;
+    a->nkf = a->since = 0;
+    for (int i = 0; i < AR_MAXP; i++) a->pt[i].w = 0;
+}
+static bool motion(const ar_pose *a, ar_motion *m) {
+    if (a->state != AR_TRACKING || a->nhist < 1) return false;
+    const ar_se3 *p = &a->hist[0].p;
+    memset(m, 0, sizeof *m);
+    m->p = *p, m->t = a->hist[0].t;
+    centre(p, m->c);
+    /* straight-line fit through the recent poses, relative to the newest */
+    const int n = a->nhist < 5 ? a->nhist : 5;
+    if (n < 3) return true;
+    float w[AR_HIST][3], c[AR_HIST][3], tm = 0, t[AR_HIST], stt = 0;
+    for (int i = 0; i < n; i++) {
+        float d[9], ci[3];
+        mmt(a->hist[i].p.R, p->R, d);
+        rlog(d, w[i]);
+        centre(&a->hist[i].p, ci);
+        for (int k = 0; k < 3; k++) c[i][k] = ci[k] - m->c[k];
+        t[i] = -(float)(a->hist[0].t - a->hist[i].t) * 1e-6f, tm += t[i] / (float)n;
+    }
+    for (int i = 0; i < n; i++) {
+        stt += (t[i] - tm) * (t[i] - tm);
+        for (int k = 0; k < 3; k++) m->w[k] += (t[i] - tm) * w[i][k], m->v[k] += (t[i] - tm) * c[i][k];
+    }
+    const float g = stt < 1e-9f ? 0 : 1 / stt;
+    for (int k = 0; k < 3; k++) m->w[k] *= g, m->v[k] *= g;
+    return true;
+}
+void ar_motion_at(const ar_motion *m, uint64_t t_us, ar_se3 *out) {
+    const float dt = t_us > m->t ? (float)(t_us - m->t) * 1e-6f : 0;
+    const float w[3] = {m->w[0] * dt, m->w[1] * dt, m->w[2] * dt}, c[3] = {m->c[0] + m->v[0] * dt, m->c[1] + m->v[1] * dt, m->c[2] + m->v[2] * dt};
+    float dR[9], tt[3];
+    rexp(w, dR), mm(dR, m->p.R, out->R), mv(out->R, c, tt);
+    for (int k = 0; k < 3; k++) out->t[k] = -tt[k];
+}
+static bool predict(const ar_pose *a, uint64_t t_us, ar_se3 *out) {
+    ar_motion m;
+    if (!motion(a, &m) || (t_us > m.t && t_us - m.t > MAX_PREDICT_US)) return false;
+    ar_motion_at(&m, t_us, out);
+    return true;
+}
+static bool trusted(const ar_pose *a) {
+    if (a->state != AR_TRACKING || a->nhist < 1) return false;
+    if (a->max_blind_us) {   /* 0 = show regardless (tests) */
+        const float c = a->n3d > 30 ? 1 : a->n3d < 9 ? .3f : (float)a->n3d / 30.0f;   /* fewer corners, less patience */
+        if (a->proven < 5 || a->tag_err > 4) return false;
+        if (a->hist[0].t > a->tag_us + (uint64_t)((float)a->max_blind_us * c)) return false;   /* following, but drifted too long to show */
+    }
+    return true;
+}
+bool ar_pose_motion(const ar_pose *a, ar_motion *m) { return trusted(a) && motion(a, m); }
+bool ar_pose_predict(const ar_pose *a, uint64_t t_us, ar_se3 *out) { return trusted(a) && predict(a, t_us, out); }
+bool ar_pose_guess(const ar_pose *a, uint64_t t_us, ar_se3 *out) { return predict(a, t_us, out); }
+static bool masked(const ar_pose *a, float x, float y) {
+    for (int i = 0; i < a->nmask; i++)
+        if (x >= a->mask[i][0] && y >= a->mask[i][1] && x < a->mask[i][2] && y < a->mask[i][3]) return true;
+    return false;
+}
+static void clear_vis(ar_pose *a, int i) {
+    for (int k = 0; k < a->nkf; k++) a->kf[k].vis[i >> 5] &= ~(1u << (i & 31));
+}
+static bool sees(const ar_kf *k, int i) { return k->vis[i >> 5] >> (i & 31) & 1; }
+static bool inv3(const double *A, double *o) {   /* symmetric 00 01 02 11 12 22 */
+    const double c0 = A[3] * A[5] - A[4] * A[4], c1 = A[2] * A[4] - A[1] * A[5], c2 = A[1] * A[4] - A[2] * A[3], d = A[0] * c0 + A[1] * c1 + A[2] * c2;
+    if (!(d > 1e-30)) return false;
+    o[0] = c0 / d, o[1] = c1 / d, o[2] = c2 / d, o[3] = (A[0] * A[5] - A[2] * A[2]) / d, o[4] = (A[1] * A[2] - A[0] * A[4]) / d, o[5] = (A[0] * A[3] - A[1] * A[1]) / d;
+    return true;
+}
+/* residual h - b of a world point in a camera, and its derivatives by pose (J) and by point (P * R) */
+static bool lin(const ar_se3 *p, const float *X, const float *b, float *e, float J[3][6], float Q[3][3]) {
+    float x[3];
+    mv(p->R, X, x);
+    for (int k = 0; k < 3; k++) x[k] += p->t[k];
+    const float d = sqrtf(dot3(x, x));
+    if (d < 1e-3f) return false;
+    const float h[3] = {x[0] / d, x[1] / d, x[2] / d};
+    for (int k = 0; k < 3; k++) {
+        float P[3];
+        e[k] = h[k] - b[k];
+        for (int m = 0; m < 3; m++) P[m] = ((k == m) - h[k] * h[m]) / d;
+        J[k][0] = P[0], J[k][1] = P[1], J[k][2] = P[2];
+        J[k][3] = P[2] * x[1] - P[1] * x[2], J[k][4] = P[0] * x[2] - P[2] * x[0], J[k][5] = P[1] * x[0] - P[0] * x[1];
+        mtv(p->R, P, Q[k]);
+    }
+    return true;
+}
+static float robust(const float *e, float f, float c) {
+    const float r2 = dot3(e, e) * f * f / (c * c), w = 1 / (1 + r2);
+    return w * w;
+}
+#define PRIOR 2e-5f               /* a new corner's guessed distance counts for almost nothing */
+/* refine the recent key pictures and every corner's position together.
+ * Hand-shaped for the goggles: single precision, four numbers at a time, only the upper half of the symmetric system. */
+typedef float v4 __attribute__((vector_size(16)));
+typedef struct { v4 a[2]; } v6;          /* six numbers, padded to eight */
+static inline v4 dup4(float x) { return (v4){x, x, x, x}; }
+static bool chol_f(float *A, float *b, int n, int st) {   /* rows are st apart, st a multiple of 4; uses the upper half */
+    for (int i = 0; i < n; i++) {
+        float *ri = A + i * st;
+        if (!(ri[i] > 1e-9f)) return false;
+        const float d = 1 / sqrtf(ri[i]);
+        const int j0 = i & ~3;
+        for (int j = j0; j < st; j += 4) *(v4 *)(ri + j) *= dup4(d);
+        b[i] *= d;
+        for (int k = i + 1; k < n; k++) {
+            const float f = ri[k];
+            if (f == 0) continue;
+            const v4 F = dup4(f);
+            float *rk = A + k * st;
+            for (int j = k & ~3; j < st; j += 4) *(v4 *)(rk + j) -= F * *(v4 *)(ri + j);
+            b[k] -= f * b[i];
+        }
+    }
+    for (int i = n - 1; i >= 0; i--) {
+        const float *ri = A + i * st;
+        float t = b[i];
+        for (int k = i + 1; k < n; k++) t -= ri[k] * b[k];
+        b[i] = t / ri[i];
+    }
+    return true;
+}
+static void refine(ar_pose *a, int iters, bool loose) {
+    const float f = (a->lens.fx + a->lens.fy) * .5f;
+    const int K = a->nkf, D = 6 * K, ST = (D + 3) & ~3;
+    /* one tracker, one thread */
+    static v6 B[AR_KF][AR_KF][6];              /* block (k, l), l >= k: rows of six */
+    static v6 W[AR_KF][3];                     /* for the corner in hand: pose-by-point, stored by point axis */
+    static v6 WS[AR_MAXP][AR_KF][3];
+    static float S[(6 * AR_KF + 4) * (6 * AR_KF + 4)] __attribute__((aligned(16)));
+    static float Vi[AR_MAXP][6], gp[AR_MAXP][3];
+    float g[6 * AR_KF + 4];
+    if (K < 2) return;
+    const ar_se3 p0 = a->kf[0].p;
+    for (int it = 0; it < iters; it++) {
+        memset(B, 0, sizeof B), memset(g, 0, sizeof g);
+        for (int k = 0; k < K; k++)
+            for (int r = 0; r < a->kf[k].nref; r++) {
+                float e[3], J[3][6], Q[3][3];
+                if (!lin(&a->kf[k].p, a->kf[k].rX[r], a->kf[k].rb[r], e, J, Q)) continue;
+                const float w = TAGW * .7f * robust(e, f, 4);
+                for (int i = 0; i < 6; i++) {
+                    float *q = (float *)B[k][k][i].a;
+                    for (int j = i; j < 6; j++) q[j] += w * (J[0][i] * J[0][j] + J[1][i] * J[1][j] + J[2][i] * J[2][j]);
+                    g[6 * k + i] -= w * (J[0][i] * e[0] + J[1][i] * e[1] + J[2][i] * e[2]);
+                }
+            }
+        {   /* hold the oldest picture still, softly, so nothing floats when no marker is in view */
+            float d[9], w3[3];
+            mmt(p0.R, a->kf[0].p.R, d), rlog(d, w3);
+            const float wr = loose ? 1e-4f : 40, wt = wr / (a->depth * a->depth + 1e-9f);
+            for (int i = 0; i < 3; i++) ((float *)B[0][0][i].a)[i] += wt, ((float *)B[0][0][i + 3].a)[i + 3] += wr, g[i + 3] += wr * w3[i], g[i] += wt * (p0.t[i] - a->kf[0].p.t[i]);
+        }
+        for (int i = 0; i < AR_MAXP; i++) {
+            ar_pt *q = &a->pt[i];
+            if (!q->live || q->w <= 0) continue;
+            float V[6], *G = gp[i];
+            for (int k = 0; k < 6; k++) V[k] = q->A[k];
+            G[0] = q->b[0] - (V[0] * q->X[0] + V[1] * q->X[1] + V[2] * q->X[2]);
+            G[1] = q->b[1] - (V[1] * q->X[0] + V[3] * q->X[1] + V[4] * q->X[2]);
+            G[2] = q->b[2] - (V[2] * q->X[0] + V[4] * q->X[1] + V[5] * q->X[2]);
+            int see[AR_KF], ns = 0;
+            for (int k = 0; k < K; k++) {
+                if (!sees(&a->kf[k], i)) continue;
+                float e[3], J[3][6], Q[3][3];
+                memset(W[k], 0, sizeof W[k]);
+                see[ns++] = k;
+                if (!lin(&a->kf[k].p, q->X, a->kf[k].b[i], e, J, Q)) continue;
+                const float w = robust(e, f, BAC);
+                v6 j[3];
+                for (int m = 0; m < 3; m++) j[m].a[0] = (v4){J[m][0], J[m][1], J[m][2], J[m][3]}, j[m].a[1] = (v4){J[m][4], J[m][5], 0, 0};
+                for (int r = 0; r < 6; r++) {
+                    const float x = w * J[0][r], y = w * J[1][r], z = w * J[2][r];
+                    v6 *o = &B[k][k][r];
+                    o->a[0] += dup4(x) * j[0].a[0] + dup4(y) * j[1].a[0] + dup4(z) * j[2].a[0];
+                    o->a[1] += dup4(x) * j[0].a[1] + dup4(y) * j[1].a[1] + dup4(z) * j[2].a[1];
+                    g[6 * k + r] -= x * e[0] + y * e[1] + z * e[2];
+                }
+                for (int c = 0; c < 3; c++) {
+                    const v4 x = dup4(w * Q[0][c]), y = dup4(w * Q[1][c]), z = dup4(w * Q[2][c]);
+                    W[k][c].a[0] = x * j[0].a[0] + y * j[1].a[0] + z * j[2].a[0];
+                    W[k][c].a[1] = x * j[0].a[1] + y * j[1].a[1] + z * j[2].a[1];
+                }
+                for (int r = 0, z = 0; r < 3; r++)
+                    for (int c = r; c < 3; c++, z++) V[z] += w * (Q[0][r] * Q[0][c] + Q[1][r] * Q[1][c] + Q[2][r] * Q[2][c]);
+                for (int r = 0; r < 3; r++) G[r] -= w * (Q[0][r] * e[0] + Q[1][r] * e[1] + Q[2][r] * e[2]);
+            }
+            {
+                const float tr = (V[0] + V[3] + V[5]) * 1e-6f;
+                const double v[6] = {(double)(V[0] + tr), V[1], V[2], (double)(V[3] + tr), V[4], (double)(V[5] + tr)};
+                double o[6];
+                if (!inv3(v, o)) { memset(Vi[i], 0, sizeof Vi[i]); continue; }
+                for (int k = 0; k < 6; k++) Vi[i][k] = (float)o[k];
+            }
+            const float *I = Vi[i], M[9] = {I[0], I[1], I[2], I[1], I[3], I[4], I[2], I[4], I[5]};
+            for (int s = 0; s < ns; s++) {
+                const int k = see[s];
+                memcpy(WS[i][k], W[k], sizeof W[k]);
+                v6 T[3];
+                for (int c = 0; c < 3; c++)
+                    for (int h = 0; h < 2; h++) T[c].a[h] = W[k][0].a[h] * dup4(M[c]) + W[k][1].a[h] * dup4(M[3 + c]) + W[k][2].a[h] * dup4(M[6 + c]);
+                const float *t0 = (const float *)T[0].a, *t1 = (const float *)T[1].a, *t2 = (const float *)T[2].a;
+                for (int r = 0; r < 6; r++) g[6 * k + r] -= t0[r] * G[0] + t1[r] * G[1] + t2[r] * G[2];
+                for (int z = s; z < ns; z++) {
+                    const int l = see[z];
+                    v6 *o = B[k][l];
+                    const v6 *u = W[l];
+                    for (int r = 0; r < 6; r++) {
+                        const v4 x = dup4(t0[r]), y = dup4(t1[r]), w_ = dup4(t2[r]);
+                        o[r].a[0] -= x * u[0].a[0] + y * u[1].a[0] + w_ * u[2].a[0];
+                        o[r].a[1] -= x * u[0].a[1] + y * u[1].a[1] + w_ * u[2].a[1];
+                    }
+                }
+            }
+        }
+        for (int k = 0; k < K; k++)
+            for (int r = 0; r < 6; r++) {
+                float *row = S + (6 * k + r) * ST;
+                memset(row, 0, sizeof(float) * (size_t)ST);
+                for (int l = k; l < K; l++) memcpy(row + 6 * l, B[k][l][r].a, 24);
+                row[6 * k + r] = row[6 * k + r] * 1.0003f + 1e-6f;
+            }
+        if (!chol_f(S, g, D, ST)) return;
+        float big = 0;
+        for (int i = 0; i < AR_MAXP; i++) {
+            ar_pt *q = &a->pt[i];
+            if (!q->live || q->w <= 0) continue;
+            float r[3] = {gp[i][0], gp[i][1], gp[i][2]};
+            for (int k = 0; k < K; k++)
+                if (sees(&a->kf[k], i))
+                    for (int c = 0; c < 3; c++) {
+                        const float *w = (const float *)WS[i][k][c].a, *u = g + 6 * k;
+                        r[c] -= w[0] * u[0] + w[1] * u[1] + w[2] * u[2] + w[3] * u[3] + w[4] * u[4] + w[5] * u[5];
+                    }
+            const float *I = Vi[i], d[3] = {I[0] * r[0] + I[1] * r[1] + I[2] * r[2], I[1] * r[0] + I[3] * r[1] + I[4] * r[2], I[2] * r[0] + I[4] * r[1] + I[5] * r[2]};
+            const float lim = sqrtf(dot3(d, d)), s = lim > .5f * a->depth ? .5f * a->depth / lim : 1;
+            for (int c = 0; c < 3; c++) q->X[c] += s * d[c];
+        }
+        for (int k = 0; k < K; k++) {
+            const float *u = g + 6 * k, w3[3] = {u[3], u[4], u[5]};
+            float dR[9], t[3];
+            rexp(w3, dR), mv(dR, a->kf[k].p.t, t), mm(dR, a->kf[k].p.R, a->kf[k].p.R), ortho(a->kf[k].p.R);
+            for (int c = 0; c < 3; c++) a->kf[k].p.t[c] = t[c] + u[c];
+            for (int c = 0; c < 6; c++) big = fabsf(u[c]) > big ? fabsf(u[c]) : big;
+        }
+        if (big < REFSTOP) break;
+    }
+    /* how far to trust each corner: how well its distance along the line of sight is pinned down */
+    float c[3];
+    centre(&a->pose, c);
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0) continue;
+        const float d[3] = {q->X[0] - c[0], q->X[1] - c[1], q->X[2] - c[2]}, n2 = dot3(d, d), n = 1 / sqrtf(n2);
+        const float *I = Vi[i], x = d[0] * n, y = d[1] * n, z = d[2] * n;
+        const float var = I[0] * x * x + I[3] * y * y + I[5] * z * z + 2 * (I[1] * x * y + I[2] * x * z + I[4] * y * z);   /* x noise^2 */
+        const float rel = var > 0 ? sqrtf(var / n2) * .0025f : 1;   /* relative distance error for half a pixel of noise */
+        q->w = rel < .02f ? 1 : rel > .4f ? .05f : .02f / rel;
+    }
+}
+/* oldest key picture leaves: keep what it knew about the corners */
+static void drop_oldest(ar_pose *a) {
+    const ar_kf *k = &a->kf[0];
+    float c[3];
+    centre(&k->p, c);
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0 || !sees(k, i)) continue;
+        float r[3];
+        mtv(k->p.R, k->b[i], r);
+        const float d[3] = {q->X[0] - c[0], q->X[1] - c[1], q->X[2] - c[2]}, s = .5f / dot3(d, d);
+        const float m[6] = {s * (1 - r[0] * r[0]), -s * r[0] * r[1], -s * r[0] * r[2], s * (1 - r[1] * r[1]), -s * r[1] * r[2], s * (1 - r[2] * r[2])};
+        for (int z = 0; z < 6; z++) q->A[z] += m[z];
+        q->b[0] += m[0] * c[0] + m[1] * c[1] + m[2] * c[2];
+        q->b[1] += m[1] * c[0] + m[3] * c[1] + m[4] * c[2];
+        q->b[2] += m[2] * c[0] + m[4] * c[1] + m[5] * c[2];
+    }
+    memmove(&a->kf[0], &a->kf[1], sizeof a->kf[0] * (size_t)(a->nkf - 1));
+    a->nkf--;
+}
+/* give a corner without a position a first guess: the usual distance, straight ahead of it */
+static void seed(ar_pose *a, ar_pt *q) {
+    float r[3], b[3], c[3];
+    lens_ray(&a->lens, q->u, q->v, b);
+    mtv(a->pose.R, b, r), centre(&a->pose, c);
+    const float s = PRIOR / (a->depth * a->depth);
+    for (int k = 0; k < 3; k++) q->X[k] = c[k] + r[k] * a->depth;
+    const float x = dot3(r, q->X) * s;
+    q->A[0] = s * r[0] * r[0], q->A[1] = s * r[0] * r[1], q->A[2] = s * r[0] * r[2], q->A[3] = s * r[1] * r[1], q->A[4] = s * r[1] * r[2], q->A[5] = s * r[2] * r[2];
+    for (int k = 0; k < 3; k++) q->b[k] = r[k] * x;
+    q->w = .05f, q->nk = 0;
+}
+static void add_key(ar_pose *a, const ar_ref *refs, int nref) {
+    if (a->nkf == AR_KF) drop_oldest(a);
+    ar_kf *k = &a->kf[a->nkf++];
+    memset(k, 0, sizeof *k);
+    k->p = a->pose;
+    float dep[AR_MAXP], c[3];
+    int n = 0;
+    centre(&a->pose, c);
+    for (int i = 0; i < AR_MAXP; i++) {   /* typical distance from the corners we trust */
+        const ar_pt *q = &a->pt[i];
+        if (!q->live || q->w < .3f) continue;
+        const float d[3] = {q->X[0] - c[0], q->X[1] - c[1], q->X[2] - c[2]};
+        float v = sqrtf(dot3(d, d));
+        int j = n++;
+        for (; j && dep[j - 1] > v; j--) dep[j] = dep[j - 1];
+        dep[j] = v;
+    }
+    if (n >= 8) a->depth = dep[n / 2];
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live) continue;
+        if (q->w <= 0) seed(a, q);
+        lens_ray(&a->lens, q->u, q->v, k->b[i]);
+        k->vis[i >> 5] |= 1u << (i & 31), q->ku = q->u, q->kv = q->v;
+        if (q->nk < 255) q->nk++;
+    }
+    for (int i = 0; i < nref && i < AR_KREF; i++, k->nref++) lens_ray(&a->lens, refs[i].u, refs[i].v, k->rb[i]), memcpy(k->rX[i], refs[i].X, sizeof k->rX[i]);
+    a->since = 0, a->key = a->cur;
+}
+
+static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
+    float off = 0;
+    for (int i = 0; i < nref; i++) {
+        float u, v;
+        off += ar_project(&a->lens, &a->pose, refs[i].X, &u, &v) ? fminf(100, hypotf(u - refs[i].u, v - refs[i].v)) : 100;
+    }
+    return nref ? off / nref : 0;
+}
+
+ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us, const ar_ref *refs, int nref) {
+    const float f = (a->lens.fx + a->lens.fy) * .5f;
+    const int prev = a->cur;
+    int cur = 0;
+    while (cur == prev || cur == a->key) cur++;   /* the one buffer nobody needs */
+    for (int y = 0; y < AR_H; y++) memcpy(lev(a, cur, 0) + y * AR_W, luma + y * stride, AR_W);
+    halve(lev(a, cur, 0), AR_W, AR_H, lev(a, cur, 1));
+    halve(lev(a, cur, 1), AR_W / 2, AR_H / 2, lev(a, cur, 2));
+    a->cur = cur;
+
+    ar_se3 guess = a->pose;
+    const bool had = a->state == AR_TRACKING && predict(a, t_us, &guess);
+    /* 1. follow the corners, starting where the expected camera move would put them */
+    float dRot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    if (had) mmt(guess.R, a->pose.R, dRot);
+    int alive = 0;
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live) continue;
+        if (a->nmask && masked(a, q->u, q->v)) { q->live = 0, clear_vis(a, i); continue; }
+        float gu = q->u, gv = q->v;
+        if (had) {
+            float u0, v0, u1, v1;
+            if (q->w > 0 && ar_project(&a->lens, &a->pose, q->X, &u0, &v0) && ar_project(&a->lens, &guess, q->X, &u1, &v1)) gu += u1 - u0, gv += v1 - v0;
+            else {
+                float r[3], x[3];
+                lens_ray(&a->lens, q->u, q->v, r);
+                mv(dRot, r, x);
+                if (lens_px(&a->lens, x, &u1, &v1)) gu = u1, gv = v1;
+            }
+        }
+        if (follow(a, prev, cur, AR_LV - 1, q->u, q->v, &gu, &gv)) {
+            q->u = gu, q->v = gv, alive++;
+            if (KEYLOCK && q->nk && a->key != prev) {   /* then line it up with the last key picture, so small errors don't add up */
+                float ku = gu, kv = gv;
+                if (follow(a, a->key, cur, 0, q->ku, q->kv, &ku, &kv) && fabsf(ku - gu) + fabsf(kv - gv) < 1.5f) q->u = ku, q->v = kv;
+            }
+        }
+        else q->live = 0, clear_vis(a, i);
+    }
+    a->ntracked = alive;
+
+    /* 2. the camera pose, from corners with known depth plus any marker */
+    obs o[AR_MAXP + 32];
+    int n = 0;
+    if (nref > 32) nref = 32;
+    for (int i = 0; i < nref; i++, n++) {
+        lens_ray(&a->lens, refs[i].u, refs[i].v, o[n].b);
+        memcpy(o[n].X, refs[i].X, sizeof o[n].X), o[n].w = TAGW, o[n].src = -1;
+    }
+    bool ok = false, relock = false;
+    if (had) {
+        for (int i = 0; i < AR_MAXP; i++)
+            if (a->pt[i].live && a->pt[i].w > 0) {
+                lens_ray(&a->lens, a->pt[i].u, a->pt[i].v, o[n].b);
+                memcpy(o[n].X, a->pt[i].X, sizeof o[n].X);
+                o[n].w = a->pt[i].w, o[n].src = i, n++;
+            }
+        ar_se3 p = guess;
+        if (n >= 6) {
+            a->rms = solve(o, n, f, &p, 6);
+            ok = a->rms >= 0 && a->rms < 2.5f;
+        }
+        int good = 0, tbad = 0, twild = 0;
+        if (ok)
+            for (int i = 0; i < n; i++) {
+                float x[3];
+                mv(p.R, o[i].X, x);
+                for (int k = 0; k < 3; k++) x[k] += p.t[k];
+                const float d = 1 / sqrtf(dot3(x, x)), e[3] = {x[0] * d - o[i].b[0], x[1] * d - o[i].b[1], x[2] * d - o[i].b[2]};
+                const float r = sqrtf(dot3(e, e)) * f;
+                if (o[i].src < 0) { good += r < 3, tbad += r > 4, twild += r > 10; continue; }
+                ar_pt *q = &a->pt[o[i].src];
+                if (r < 2) good++, q->bad = 0;
+                else if (r > 8 || ++q->bad > 3) q->live = 0, clear_vis(a, o[i].src);
+            }
+        a->n3d = good;
+        if (good < 7) ok = false;
+        if (ok) a->pose = p;
+        a->tagoff = tbad > 1 ? a->tagoff + 1 : nref ? 0 : a->tagoff;
+        relock = nref >= 4 && (a->tagoff >= 3 || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
+    }
+    if (!ok || relock) {
+        ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
+        if (nref >= 4) {
+            const float r = lock_on(o, nref, f, &p);
+            if (r >= 0) {
+                if (ok) {   /* carry the corners across so they keep their place relative to the camera */
+                    float dR[9], dt[3], y[3];   /* world shift: X' = Rn^T (Ro X + to - tn) */
+                    const float d[3] = {a->pose.t[0] - p.t[0], a->pose.t[1] - p.t[1], a->pose.t[2] - p.t[2]};
+                    mtv(p.R, d, dt);
+                    for (int i = 0; i < 3; i++)
+                        for (int j = 0; j < 3; j++) dR[3 * i + j] = p.R[i] * a->pose.R[j] + p.R[3 + i] * a->pose.R[3 + j] + p.R[6 + i] * a->pose.R[6 + j];
+                    for (int i = 0; i < AR_MAXP; i++) {
+                        ar_pt *q = &a->pt[i];
+                        if (!q->live || q->w <= 0) continue;
+                        mv(dR, q->X, y);
+                        for (int k = 0; k < 3; k++) q->X[k] = y[k] + dt[k];
+                        memset(q->A, 0, sizeof q->A), memset(q->b, 0, sizeof q->b);
+                        const float s_ = PRIOR * 50 / (a->depth * a->depth);
+                        q->A[0] = q->A[3] = q->A[5] = s_;
+                        for (int k = 0; k < 3; k++) q->b[k] = s_ * q->X[k];
+                    }
+                    a->nkf = 0;
+                } else {
+                    float c[3];
+                    centre(&p, c);
+                    const float d[3] = {refs[0].X[0] - c[0], refs[0].X[1] - c[1], refs[0].X[2] - c[2]};
+                    a->depth = sqrtf(dot3(d, d));
+                    ar_pose_reset(a);
+                }
+                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->proven = 0, ok = true;
+            }
+        }
+    }
+    if (ok) {
+        a->state = AR_TRACKING, a->weak = 0;
+        const int m = a->nhist < AR_HIST ? a->nhist : AR_HIST - 1;
+        memmove(&a->hist[1], &a->hist[0], sizeof a->hist[0] * (size_t)m);
+        a->hist[0].p = a->pose, a->hist[0].t = t_us;
+        a->nhist = m + 1;
+        /* a new key picture when the view has moved on enough */
+        float mv_ = 0;
+        int nm = 0, fresh = 0;
+        for (int i = 0; i < AR_MAXP; i++)
+            if (a->pt[i].live) {
+                if (a->pt[i].nk) mv_ += fabsf(a->pt[i].u - a->pt[i].ku) + fabsf(a->pt[i].v - a->pt[i].kv), nm++;
+                else fresh++;
+            }
+        a->since++;
+        if (!a->nkf || (a->since >= KFMIN && (mv_ > KFMOVE * nm || nm < 25 || fresh > nm)) || a->since > 45 || (nref >= 4 && a->since >= 2 && a->nkf && a->kf[a->nkf - 1].nref == 0)) {
+            add_key(a, refs, nref);
+            const float off = marker_err(a, refs, nref);
+            int seen = 0;
+            for (int q = 0; q < a->nkf; q++) seen += a->kf[q].nref >= 4;
+            const ar_se3 was = a->pose;
+            ar_se3 kp[AR_KF];
+            static float bX[AR_MAXP][10];
+            for (int q = 0; q < a->nkf; q++) kp[q] = a->kf[q].p;
+            for (int q = 0; q < AR_MAXP; q++) memcpy(bX[q], a->pt[q].X, 12), memcpy(bX[q] + 3, a->pt[q].A, 24), bX[q][9] = a->pt[q].w;
+            const bool loose = nref >= 4 && off > LOOSE && seen >= 1;
+            if (loose)   /* what older pictures said was in the drifted frame: keep the shape, drop the grip */
+                for (int i = 0; i < AR_MAXP; i++) {
+                    ar_pt *q = &a->pt[i];
+                    if (!q->live || q->w <= 0) continue;
+                    const float s_ = PRIOR * 5 / (a->depth * a->depth);
+                    memset(q->A, 0, sizeof q->A), q->A[0] = q->A[3] = q->A[5] = s_;
+                    for (int k = 0; k < 3; k++) q->b[k] = s_ * q->X[k];
+                }
+            refine(a, loose ? 2 * ITERS : ITERS, loose);
+            a->pose = a->kf[a->nkf - 1].p;
+            {   /* never accept a correction that fits worse, or throws the camera somewhere else */
+                float dR_[9], w_[3], a_[3], b_[3];
+                mmt(a->pose.R, was.R, dR_), rlog(dR_, w_), centre(&a->pose, a_), centre(&was, b_);
+                const float df[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]}, lim = off > LOOSE ? .35f : .08f;
+                const bool sane = dot3(w_, w_) < lim * lim && dot3(df, df) < a->depth * a->depth * lim * lim;
+                if (!sane || !(marker_err(a, refs, nref) <= off + .3f)) {
+                    a->pose = was;
+                    for (int q = 0; q < a->nkf; q++) a->kf[q].p = kp[q];
+                    for (int q = 0; q < AR_MAXP; q++) memcpy(a->pt[q].X, bX[q], 12), memcpy(a->pt[q].A, bX[q] + 3, 24), a->pt[q].w = bX[q][9];
+                    for (int q = 0; q < AR_MAXP; q++) {   /* b must match A again */
+                        ar_pt *z = &a->pt[q];
+                        const float *A = z->A, *X = z->X;
+                        z->b[0] = A[0] * X[0] + A[1] * X[1] + A[2] * X[2], z->b[1] = A[1] * X[0] + A[3] * X[1] + A[4] * X[2], z->b[2] = A[2] * X[0] + A[4] * X[1] + A[5] * X[2];
+                    }
+                }
+            }
+            if (a->nhist > 1) {   /* move the recent history with it, so the correction isn't read as motion */
+                const ar_se3 o0 = a->hist[0].p;
+                float dR[9], c0[3], c1[3];
+                mmt(a->pose.R, o0.R, dR), centre(&o0, c0), centre(&a->pose, c1);
+                for (int i = 1; i < a->nhist; i++) {
+                    float ci[3], R[9], t[3];
+                    centre(&a->hist[i].p, ci);
+                    for (int k_ = 0; k_ < 3; k_++) ci[k_] += c1[k_] - c0[k_];
+                    /* keep each old turn relative to the newest */
+                    float rel[9];
+                    mmt(a->hist[i].p.R, o0.R, rel), mm(rel, a->pose.R, R), mv(R, ci, t);
+                    memcpy(a->hist[i].p.R, R, sizeof R);
+                    for (int k_ = 0; k_ < 3; k_++) a->hist[i].p.t[k_] = -t[k_];
+                }
+                (void)dR;
+            }
+            a->hist[0].p = a->pose;
+        }
+        if (nref >= 4) {
+            a->tag_err = marker_err(a, refs, nref);
+            if (a->tag_err < 2.5f) a->tag_us = t_us, a->proven += a->proven < 100;
+            else a->proven = a->proven > 3 ? a->proven - 3 : 0;
+        }
+    } else if (a->state == AR_TRACKING && ++a->weak > 2)
+        ar_pose_reset(a);   /* three misses in a row: lost, until a marker is seen again */
+    a->t_us = t_us;
+
+    /* 3. top up with new corners in empty parts of the picture */
+    memset(a->cell, 0, sizeof a->cell);
+    for (int i = 0; i < AR_MAXP; i++)
+        if (a->pt[i].live) {
+            const int c = (int)a->pt[i].v / 30 * 15 + (int)a->pt[i].u / 32;
+            if (a->cell[c] >= PERCELL && a->pt[i].w < .1f) KILL(4), a->pt[i].live = 0, clear_vis(a, i), a->ntracked--;
+            else a->cell[c]++;
+        }
+    int slot = 0, budget = 14;
+    static const uint8_t order[10] = {4, 5, 3, 6, 2, 7, 1, 8, 0, 9};
+    const int phase = (int)(t_us / 1000 % 15);
+    for (int r = 0; r < 10 && budget; r++)
+        for (int q = 0; q < 15 && budget; q++) {
+            const int cy = order[r], cx = (q + phase) % 15;
+            if (a->cell[cy * 15 + cx]) continue;
+            while (slot < AR_MAXP && a->pt[slot].live) slot++;
+            if (slot >= AR_MAXP) goto done;
+            const int x0 = cx * 32 < 8 ? 8 : cx * 32, y0 = cy * 30 < 8 ? 8 : cy * 30;
+            const int x1 = cx * 32 + 32 > AR_W - 8 ? AR_W - 8 : cx * 32 + 32, y1 = cy * 30 + 30 > AR_H - 8 ? AR_H - 8 : cy * 30 + 30;
+            int bx = 0, by = 0;
+            budget--;
+            if (corner(lev(a, cur, 0), x0, y0, x1, y1, &bx, &by) > CORNER_MIN && !(a->nmask && masked(a, (float)bx, (float)by))) {
+                memset(&a->pt[slot], 0, sizeof a->pt[slot]), clear_vis(a, slot);
+                a->pt[slot].u = bx, a->pt[slot].v = by, a->pt[slot].live = 1, a->pt[slot].id = ++a->next_id;
+                if (a->state == AR_TRACKING) seed(a, &a->pt[slot]);
+            }
+        }
+done:
+    return a->state;
+}

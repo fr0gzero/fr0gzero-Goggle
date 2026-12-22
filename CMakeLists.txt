@@ -114,6 +114,13 @@ else()
 	list(APPEND SRC_FILES ${SRC_FILES_PLAYER})
 endif()
 
+# fr0gOS live AR: tracking runs in `record`, drawing here. Tight maths loops need the vector unit allowed on floats
+if(NOT EMULATOR_BUILD)
+	list(APPEND SRC_FILES src/ar/ar_share.c src/ar/ar_game.c src/ar/fr0g_ar_draw.c src/ar/fr0g_ar_pose.c)
+	file(GLOB SRC_FILES_AR "src/ar/*.c")
+	set_source_files_properties(${SRC_FILES_AR} PROPERTIES COMPILE_FLAGS "-ffast-math -mcpu=cortex-a7 -mfpu=neon-vfpv4 -Wno-psabi")
+endif()
+
 add_executable(${PROJECT_NAME} ${SRC_FILES})
 
 target_include_directories(${PROJECT_NAME} PRIVATE 
@@ -144,6 +151,7 @@ endif()
 if(NOT EMULATOR_BUILD)
 	# record application
 	file(GLOB SRC_FILES_RECORD "src/record/*.c" "src/record/*.h")
+	list(APPEND SRC_FILES_RECORD src/ar/ar_live.c src/ar/ar_tags.c src/ar/ar_share.c src/ar/fr0g_ar_pose.c)   # fr0gOS live AR
 
 	add_executable(record
 		${SRC_FILES_RECORD}

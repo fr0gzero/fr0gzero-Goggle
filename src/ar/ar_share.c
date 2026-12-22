@@ -1,0 +1,64 @@
+#include "ar_share.h"
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+uint64_t ar_now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
+ar_share *ar_share_open(void) {
+    const int fd = open(AR_SHARE_PATH, O_RDWR | O_CREAT, 0666);
+    if (fd < 0)
+        return NULL;
+    if (ftruncate(fd, 4096) != 0) {
+        close(fd);
+        return NULL;
+    }
+    void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (p == MAP_FAILED)
+        return NULL;
+    ar_share *s = (ar_share *)p;
+    if (s->magic != AR_MAGIC) {
+        memset(s, 0, sizeof *s);
+        s->magic = AR_MAGIC;
+    }
+    return s;
+}
+bool ar_room_load(ar_room *r, const char *path) {
+    char l[512];
+    memset(r, 0, sizeof *r);
+    r->up[1] = -1, r->unit = 1, r->lead_us = 25000, r->trigger_ch = 9;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    int lens = 0;
+    while (fgets(l, sizeof l, f)) {
+        float v[12];
+        int id;
+        char k[16];
+        if (sscanf(l, "lens %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8)
+            r->lens = (ar_lens){v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}}, lens = 1;
+        else if (sscanf(l, "up %f %f %f", v, v + 1, v + 2) == 3)
+            memcpy(r->up, v, 12);
+        else if (sscanf(l, "unit %f", v) == 1 && v[0] > 0)
+            r->unit = v[0];
+        else if (sscanf(l, "lead_ms %f", v) == 1 && v[0] >= 0 && v[0] <= 100)
+            r->lead_us = (int)(v[0] * 1000);
+        else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
+            r->trigger_ch = id;
+        else if (sscanf(l, "tag %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13 && r->ntag < 32 && id >= 0 && id < 100)
+            r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], v, 48);
+        else if (sscanf(l, "monster %15s %f %f %f %f %f %f %f", k, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) == 8 && r->nmon < 24)
+            r->mon_kind[r->nmon] = k[0] == 'g' ? 1 : 0, memcpy(r->mon[r->nmon++], v, 28);
+    }
+    fclose(f);
+    r->ok = lens && r->ntag > 0;
+    return r->ok;
+}

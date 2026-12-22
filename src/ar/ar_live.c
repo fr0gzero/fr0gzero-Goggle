@@ -1,0 +1,78 @@
+#include "ar_live.h"
+
+#include <math.h>
+#include <string.h>
+
+void ar_live_init(ar_live *a, const ar_lens *l, int n, const int *id, const float X[][4][3]) {
+    memset(a, 0, sizeof *a);
+    ar_pose_init(&a->pose, l);
+    a->full = *l;
+    a->full.fx *= 2, a->full.fy *= 2, a->full.cx = l->cx * 2 + .5f, a->full.cy = l->cy * 2 + .5f;
+    a->n = n < AR_WALL ? n : AR_WALL;
+    memcpy(a->id, id, sizeof(int) * (size_t)a->n), memcpy(a->X, X, sizeof(float) * 12 * (size_t)a->n);
+}
+static void shrink(const ar_img *p, uint8_t *restrict d) {
+    for (int y = 0; y < AR_H; y++) {
+        const uint8_t *restrict a = p->px + 2 * y * p->stride, *restrict b = a + p->stride;
+        for (int x = 0; x < AR_W; x++) d[x] = (uint8_t)((a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1] + 2) >> 2);
+        d += AR_W;
+    }
+}
+ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us) {
+    ar_ref ref[32];
+    int nr = 0, near_ = 0;
+    ar_se3 g;
+    if (!half) shrink(pic, a->half), half = a->half;
+    a->last = 0;
+    if (ar_pose_guess(&a->pose, t_us, &g)) {   /* the quick path: we know where they should be */
+        const float slack = 3 + 3.0f * (a->pose.tag_err > 2 ? 2 : 1) + (float)(t_us - a->pose.tag_us) * 1e-6f * 12;
+        /* biggest first: near markers say the most */
+        int ord[AR_WALL], m = 0;
+        float sz[AR_WALL], U[AR_WALL][4], V[AR_WALL][4];
+        for (int i = 0; i < a->n; i++) {
+            bool ok = true;
+            float area = 0, s = 1e9f;
+            for (int k = 0; k < 4 && ok; k++) ok = ar_project(&a->full, &g, a->X[i][k], &U[i][k], &V[i][k]) && U[i][k] > 6 && V[i][k] > 6 && U[i][k] < (float)pic->w - 7 && V[i][k] < (float)pic->h - 7;
+            if (!ok) continue;
+            for (int k = 0; k < 4; k++) {
+                const int e = (k + 1) & 3;
+                const float l = hypotf(U[i][e] - U[i][k], V[i][e] - V[i][k]);
+                s = l < s ? l : s, area += U[i][k] * V[i][e] - U[i][e] * V[i][k];
+            }
+            if (area <= 0 || s < 16) continue;
+            int j = m++;
+            for (; j && sz[ord[j - 1]] < s; j--) ord[j] = ord[j - 1];
+            ord[j] = i, sz[i] = s;
+        }
+        for (int q = 0; q < m; q++) near_ += sz[ord[q]] >= 26;
+        for (int q = 0; q < m && nr < 32; q++) {
+            const int i = ord[q];
+            float r;
+            a->tried++;
+            if (!ar_tag_guided(pic, a->id[i], U[i], V[i], slack < 14 ? slack : 14, &r)) continue;
+            a->guided++, a->last++;
+            for (int k = 0; k < 4; k++, nr++) ref[nr].u = (U[i][k] - .5f) * .5f, ref[nr].v = (V[i][k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
+        }
+    }
+    if (nr) a->missed = 0;
+    else if (near_ >= 2 || (near_ == 1 && a->missed)) a->missed += near_ >= 2 ? 2 : 1;
+    else if (near_ == 1) a->missed = 1;
+    /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
+    if (!nr && (a->pose.state == AR_LOST || a->missed >= 4) && --a->wait < 0) {
+        const ar_img h = {half, AR_W, AR_H, AR_W};
+        ar_tag t[8];
+        const int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
+        a->searches++, a->wait = a->pose.state == AR_LOST || a->missed < 24 ? 0 : 5;
+        for (int q = 0; q < f; q++)
+            for (int i = 0; i < a->n; i++)
+                if (a->id[i] == t[q].id && nr <= 28) {
+                    a->last++;
+                    for (int k = 0; k < 4; k++, nr++) ref[nr].u = (t[q].u[k] - .5f) * .5f, ref[nr].v = (t[q].v[k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
+                }
+    }
+    return ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
+}
+bool ar_live_predict(const ar_live *a, uint64_t t_us, ar_se3 *out) {
+    return a->missed < 4 && ar_pose_predict(&a->pose, t_us, out);
+}
+bool ar_live_motion(const ar_live *a, ar_motion *m) { return a->missed < 4 && ar_pose_motion(&a->pose, m); }

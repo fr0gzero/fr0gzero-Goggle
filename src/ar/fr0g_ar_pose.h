@@ -1,0 +1,88 @@
+/* fr0gOS live AR: where is the camera in the room?  Portable C11. No vendor calls, no heap, no threads, no I/O.
+ *
+ * Feed it one small grey picture per video frame and, when a marker is seen, that marker's corners. It locks onto the
+ * marker, then follows ordinary corners in the room and works out their 3D positions as the quad moves, so it keeps
+ * its place while no marker is in view. ar_pose_predict() gives the pose for the moment the picture will be shown.
+ *
+ * Purely visual output. Nothing here talks to the quad or the radio.
+ */
+#ifndef FR0G_AR_POSE_H
+#define FR0G_AR_POSE_H
+#include <stdbool.h>
+#include <stdint.h>
+
+#define AR_W 480          /* picture only, side bars cropped off */
+#define AR_H 300
+#define AR_LV 3
+#ifndef AR_MAXP
+#define AR_MAXP 96        /* corners followed at once */
+#endif
+#define AR_HIST 6
+#ifndef AR_KF
+#define AR_KF 6             /* recent key pictures refined together */
+#endif
+#define AR_KREF 8
+
+typedef struct { float R[9], t[3]; } ar_se3;                    /* x_cam = R * X_world + t */
+typedef struct { float fx, fy, cx, cy, k[4]; } ar_lens;         /* OpenCV fisheye, for the AR_W x AR_H picture */
+typedef struct { float u, v, X[3]; } ar_ref;                    /* a known point: where it is seen, where it really is */
+typedef struct { ar_se3 p; float c[3], w[3], v[3]; uint64_t t; } ar_motion;   /* newest pose, turn and move rates per second */
+typedef enum { AR_LOST = 0, AR_TRACKING = 1 } ar_state;
+
+typedef struct {
+    float u, v;           /* current position */
+    float X[3];
+    float A[6], b[3];     /* what older key pictures said about X (A symmetric: 00 01 02 11 12 22; b = A * X) */
+    float w;              /* trust in X, 0..1; 0 = no position yet */
+    float ku, kv;         /* where it was at the last key picture */
+    uint8_t live, bad, nk;
+    uint32_t id;
+} ar_pt;
+
+typedef struct {
+    ar_se3 p;
+    uint32_t vis[(AR_MAXP + 31) / 32];
+    float b[AR_MAXP][3];
+    int nref;
+    float rb[AR_KREF][3], rX[AR_KREF][3];
+} ar_kf;
+
+typedef struct {
+    ar_lens lens;
+    ar_state state;
+    ar_se3 pose;
+    uint64_t t_us;
+    struct { ar_se3 p; uint64_t t; } hist[AR_HIST];
+    int nhist;
+    ar_pt pt[AR_MAXP];
+    int n3d, ntracked;    /* corners used for the pose, corners followed */
+    float rms;            /* fit error, px in this picture */
+    int weak, tagoff;
+    uint64_t tag_us;      /* when a marker last agreed with the pose */
+    int proven;           /* marker frames in a row that agreed since the last lock; monsters stay hidden until 5 */
+    float tag_err;        /* px here, newest marker frame */
+    uint64_t max_blind_us; /* longest time to trust the pose without one; 0 = forever */
+    ar_kf kf[AR_KF];
+    int nkf, since;
+    uint32_t next_id;
+    float depth;          /* typical distance, the first guess for a new corner */
+    int16_t mask[8][4];   /* x0 y0 x1 y1: parts of the picture we drew ourselves; never follow a corner there */
+    int nmask;
+    int cur, key;         /* picture buffers: newest, last key picture */
+    uint8_t pyr[3][AR_W * AR_H + AR_W * AR_H / 4 + AR_W * AR_H / 16];
+    uint8_t cell[15 * 10];
+} ar_pose;
+
+void ar_pose_init(ar_pose *a, const ar_lens *lens);
+void ar_pose_reset(ar_pose *a);
+/* one frame. refs: marker corners in groups of 4, in order round the marker; nref may be 0. */
+ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us, const ar_ref *refs, int nref);
+/* pose at a (slightly later) time. False = no trustworthy pose: hide every monster and ignore hits. */
+bool ar_pose_predict(const ar_pose *a, uint64_t t_us, ar_se3 *out);
+/* the same, for finding markers: no trust check, never use it to draw */
+bool ar_pose_guess(const ar_pose *a, uint64_t t_us, ar_se3 *out);
+/* the same split in two, so another process can do the second half */
+bool ar_pose_motion(const ar_pose *a, ar_motion *m);
+void ar_motion_at(const ar_motion *m, uint64_t t_us, ar_se3 *out);
+bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, float *v);
+#endif

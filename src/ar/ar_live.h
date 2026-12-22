@@ -1,0 +1,23 @@
+/* One camera frame in, one trustworthy pose out: marker reader + tracker together. */
+#ifndef AR_LIVE_H
+#define AR_LIVE_H
+#include "ar_tags.h"
+#include "fr0g_ar_pose.h"
+#define AR_WALL 32
+typedef struct {
+    ar_pose pose;
+    ar_lens full;                    /* lens for the 960 x 600 picture */
+    int n, id[AR_WALL];
+    float X[AR_WALL][4][3];          /* each marker's corners in the room */
+    int last, searches, guided, tried; /* markers read last frame, and counters */
+    int wait;
+    int missed;                      /* frames in a row where markers should have been readable and none was */
+    uint8_t half[AR_W * AR_H];
+} ar_live;
+void ar_live_init(ar_live *a, const ar_lens *lens480, int n, const int *id, const float X[][4][3]);
+/* pic: 960 x 600 grey. half: the same at 480 x 300, or NULL to have it made here. */
+ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us);
+/* pose to draw with, for the moment the picture is shown. False = hide every monster, ignore hits. */
+bool ar_live_motion(const ar_live *a, ar_motion *m);
+bool ar_live_predict(const ar_live *a, uint64_t t_us, ar_se3 *out);
+#endif
