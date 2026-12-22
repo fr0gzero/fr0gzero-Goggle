@@ -19,7 +19,6 @@
 
 #include "ar/ar_share.h"
 #include "core/defines.h"
-#include "fr0g_ar_snd.inc"
 
 #define RATE   48000
 #define VOICES 12
@@ -31,6 +30,10 @@ typedef struct {
     uint32_t pos, step;   // 16.16 in the sound's own samples
     int vol;              // 256 = the loudest sample fills the whole range
 } voice;
+static struct {
+    const int8_t *v;
+    int n, rate;
+} SND[ARS_KINDS];   // from AR/sounds.bin on the card (the app has no room for them); n = 0 until loaded
 static voice V[VOICES];
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool live;
@@ -147,6 +150,8 @@ void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume) {
         BQ[o] = (beep_job){(int)s, from};
         pthread_mutex_unlock(&mx);
     }
+    if (!SND[s].n)
+        return;
     pthread_mutex_lock(&mx);
     int k = 0;
     for (int i = 0; i < VOICES; i++) {   // a free one, or else the one that has played longest
@@ -199,6 +204,24 @@ void fr0g_ar_snd_mix(int16_t *out, int frames) {
     }
 }
 
+bool fr0g_ar_snd_load(const char *path) {
+    static int8_t all[160000];
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    char id[4];
+    bool good = fread(id, 1, 4, f) == 4 && !memcmp(id, "FRS1", 4);
+    int at = 0;
+    for (int i = 0; i < ARS_KINDS && good; i++) {
+        int32_t h[2];
+        good = fread(h, 4, 2, f) == 2 && h[0] > 1 && h[0] < 65536 && h[0] <= (int)sizeof(all) - at && h[1] >= 4000 && h[1] <= RATE && fread(all + at, 1, (size_t)h[0], f) == (size_t)h[0];
+        if (good)
+            SND[i].v = all + at, SND[i].rate = h[1], at += h[0], SND[i].n = h[0];
+    }
+    fclose(f);
+    return good;
+}
+
 typedef struct {
     int (*open)(void **, const char *, int, int);
     int (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned);
@@ -214,6 +237,10 @@ static void route(bool on) {   // the HUD leaves the game's path to the jack mut
 }
 static void *player(void *arg) {
     (void)arg;
+    if (!fr0g_ar_snd_load(AR_DIR "/sounds.bin")) {
+        note("no recordings on the card, beeper only");
+        return NULL;
+    }
     void *lib = dlopen("libasound.so.2", RTLD_NOW);
     alsa a = {0};
     if (lib) {

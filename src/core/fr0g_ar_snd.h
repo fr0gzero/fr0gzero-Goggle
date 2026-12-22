@@ -8,3 +8,4 @@ void fr0g_ar_snd_live(bool playing);                            // the game is o
 void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume);  // from any thread; never waits
 void fr0g_ar_snd_mix(int16_t *out, int frames);                 // 48 kHz stereo; for the player thread and tests
 bool fr0g_ar_beep_at(uint64_t now_us, int *on_us, int *off_us); // the beeper's next pulse; for tests
+bool fr0g_ar_snd_load(const char *path);                        // the recordings; for the player thread and tests
