@@ -60,6 +60,10 @@ typedef struct {
     int n3d, ntracked;    /* corners used for the pose, corners followed */
     float rms;            /* fit error, px in this picture */
     int weak, tagoff, doubt;
+    ar_se3 pend;          /* the place the markers have been voting for before a lock */
+    uint64_t pend_us;
+    float pend_sum;
+    int pend_n;
     uint64_t tag_us;      /* when a marker last agreed with the pose */
     int proven;           /* marker frames in a row that agreed since the last lock; monsters stay hidden until 5 */
     float tag_err;        /* px here, newest marker frame */

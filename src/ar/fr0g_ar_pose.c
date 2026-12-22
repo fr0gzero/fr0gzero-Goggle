@@ -55,11 +55,14 @@ int ar_kill[8];
 #ifndef W0
 #define W0 .0005f                  /* pull of a corner whose distance is still a guess */
 #endif
+#ifndef RELQ
+#define RELQ .04f                 /* a corner whose distance is known to 4 % counts half */
+#endif
+#ifndef HOLD
+#define HOLD 4                    /* key pictures held still while no marker is in view: they are the ruler */
+#endif
 #ifndef UNPROVEN
 #define UNPROVEN (2 * W0)
-#endif
-#ifndef RELW
-#define RELW .5f
 #endif
 #ifndef FORGET
 #define FORGET .8f
@@ -377,7 +380,7 @@ static bool from_marker(const obs *o, ar_se3 *p) {
 }
 
 /* lock from markers alone. One small square can be read as tilted two ways: try both, and refuse if they fit about equally */
-static float lock_on(const obs *o, int n, float f, ar_se3 *out) {
+static float lock_on(const obs *o, int n, float f, ar_se3 *out, float *ratio) {
     float best = 1e9f, second = 1e9f;
     for (int m = 0; m + 4 <= n; m += 4) {
         ar_se3 c[2];
@@ -413,9 +416,36 @@ static float lock_on(const obs *o, int n, float f, ar_se3 *out) {
             else if (!same && r < second) second = r;
         }
     }
-    if (best > 1.5f || (second < 1e8f && best > .15f && best > .6f * second)) return -1;
-    if (second < 1e8f && best <= .15f && second < .3f) return -1;
-    return best;
+    *ratio = second < 1e8f ? (best + .02f) / (second + .02f) : 0;   /* 0 = no rival at all, near 1 = can't tell */
+    return best > 1.5f ? -1 : best;
+}
+/* A small flat square looks almost the same from two sides, so one picture can lie. Believe a place at once only if its rival
+ * fits far worse; otherwise wait until the same place has won several pictures running. A sudden different answer starts over. */
+#ifndef LOCKR
+#define LOCKR .3f
+#endif
+#ifndef LOCKN1
+#define LOCKN1 6                  /* wins needed with one marker in view, */
+#endif
+#ifndef LOCKN2
+#define LOCKN2 3                  /* and with two or more */
+#endif
+static float settle(ar_pose *a, const obs *o, int n, float f, uint64_t t_us, ar_se3 *out) {
+    float ratio;
+    const float r = lock_on(o, n, f, out, &ratio);
+    if (r < 0) return -1;
+    float c[3], z[3], q[9], w[3];
+    centre(out, c), centre(&a->pend, z), mmt(out->R, a->pend.R, q), rlog(q, w);
+    const float d[3] = {c[0] - z[0], c[1] - z[1], c[2] - z[2]}, m[3] = {o[0].X[0] - c[0], o[0].X[1] - c[1], o[0].X[2] - c[2]};
+    const float dt = t_us > a->pend_us ? (float)(t_us - a->pend_us) * 1e-6f : 1;
+    const bool same = a->pend_n > 0 && dt < .25f && dot3(d, d) < dot3(m, m) * (.0036f + 2 * dt * dt) && dot3(w, w) < .02f + 80 * dt * dt;
+    if (same) a->pend_sum += ratio, a->pend_n++;
+    else if (a->pend_n >= 3 && dt < .15f && ratio > .1f) { a->pend_n -= 2; return -1; }   /* one odd picture against several: wait */
+    else a->pend_sum = ratio, a->pend_n = 1;
+    a->pend = *out, a->pend_us = t_us;
+    const float mean = a->pend_sum / (float)a->pend_n;
+    if (ratio < LOCKR && mean < .5f) return r;
+    return a->pend_n >= (n >= 8 ? LOCKN2 : LOCKN1) && mean < .75f && ratio < .85f ? r : -1;
 }
 
 /* ------------------------------------------------------------------ public */
@@ -597,7 +627,17 @@ static void refine(ar_pose *a, int iters, bool loose) {
     static float Vi[AR_MAXP][6], gp[AR_MAXP][3];
     float g[6 * AR_KF + 4];
     if (K < 2) return;
-    const ar_se3 p0 = a->kf[0].p;
+    /* what is held still: with a marker about, only the oldest picture; without one, all but the newest few, because the
+     * distances between those pictures are the only ruler left */
+    ar_se3 p0[AR_KF];
+    int nh = 1;
+    for (int k = 0; k < K; k++) p0[k] = a->kf[k].p;
+    if (HOLD > 1 && !loose) {
+        int r = 0;
+        for (int k = K - 1; k >= 0 && k >= K - 2; k--) r += a->kf[k].nref;
+        if (!r) nh = K - 2 < HOLD ? K - 2 : HOLD;
+        if (nh < 1) nh = 1;
+    }
     for (int it = 0; it < iters; it++) {
         memset(B, 0, sizeof B), memset(g, 0, sizeof g);
         for (int k = 0; k < K; k++)
@@ -611,11 +651,11 @@ static void refine(ar_pose *a, int iters, bool loose) {
                     g[6 * k + i] -= w * (J[0][i] * e[0] + J[1][i] * e[1] + J[2][i] * e[2]);
                 }
             }
-        {   /* hold the oldest picture still, softly, so nothing floats when no marker is in view */
+        for (int k = 0; k < nh; k++) {   /* softly, so nothing floats when no marker is in view */
             float d[9], w3[3];
-            mmt(p0.R, a->kf[0].p.R, d), rlog(d, w3);
-            const float wr = loose ? 1e-4f : 40, wt = wr / (a->depth * a->depth + 1e-9f);
-            for (int i = 0; i < 3; i++) ((float *)B[0][0][i].a)[i] += wt, ((float *)B[0][0][i + 3].a)[i + 3] += wr, g[i + 3] += wr * w3[i], g[i] += wt * (p0.t[i] - a->kf[0].p.t[i]);
+            mmt(p0[k].R, a->kf[k].p.R, d), rlog(d, w3);
+            const float wr = loose ? 1e-4f : nh > 1 ? 4000 : 40, wt = wr / (a->depth * a->depth + 1e-9f);
+            for (int i = 0; i < 3; i++) ((float *)B[k][k][i].a)[i] += wt, ((float *)B[k][k][i + 3].a)[i + 3] += wr, g[6 * k + i + 3] += wr * w3[i], g[6 * k + i] += wt * (p0[k].t[i] - a->kf[k].p.t[i]);
         }
         for (int i = 0; i < AR_MAXP; i++) {
             ar_pt *q = &a->pt[i];
@@ -721,7 +761,7 @@ static void refine(ar_pose *a, int iters, bool loose) {
         const float *I = Vi[i], x = d[0] * n, y = d[1] * n, z = d[2] * n;
         const float var = I[0] * x * x + I[3] * y * y + I[5] * z * z + 2 * (I[1] * x * y + I[2] * x * z + I[4] * y * z);   /* x noise^2 */
         const float rel = var > 0 ? sqrtf(var / n2) * .0025f : 1;   /* relative distance error for half a pixel of noise */
-        q->w = rel > .4f ? W0 : RELW * .02f / rel > 1 ? 1 : RELW * .02f / rel;
+        q->w = rel > .4f ? W0 : 1 / (1 + rel * rel / (RELQ * RELQ));   /* noisy distances make the camera seem to move less than it did: lean on the sure ones */
     }
 }
 /* where do all the sightings of a young corner cross? Straight arithmetic, no first guess needed.
@@ -940,7 +980,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
     if (!ok || relock) {
         ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
         if (nref >= 4) {
-            const float r = lock_on(o, nref, f, &p);
+            const float r = settle(a, o, nref, f, t_us, &p);
             if (r >= 0) {
                 if (ok) {   /* carry the corners across so they keep their place relative to the camera */
                     float dR[9], dt[3], y[3];   /* world shift: X' = Rn^T (Ro X + to - tn) */
@@ -966,7 +1006,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                     a->depth = sqrtf(dot3(d, d));
                     ar_pose_reset(a);
                 }
-                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->doubt = 0, a->proven = 0, ok = true;
+                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->doubt = 0, a->proven = 0, a->pend_n = 0, ok = true;
             }
         }
     }

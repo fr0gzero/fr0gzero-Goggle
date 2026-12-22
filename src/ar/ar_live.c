@@ -3,6 +3,12 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef SUSPECT
+#define SUSPECT 3                 /* frames in a row with most of the big markers unread before a full look */
+#endif
+#ifndef SUSPECT_EVERY
+#define SUSPECT_EVERY 4
+#endif
 #ifndef BLIND_LOOK
 #define BLIND_LOOK 100000         /* us without any marker before the slow search helps out now and then */
 #endif
@@ -24,7 +30,7 @@ static void shrink(const ar_img *p, uint8_t *restrict d) {
 }
 ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us) {
     ar_ref ref[32];
-    int nr = 0, near_ = 0;
+    int nr = 0, near_ = 0, nread = 0, have[32];
     ar_se3 g;
     if (!half) shrink(pic, a->half), half = a->half;
     a->last = 0;
@@ -54,6 +60,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             float r;
             a->tried++;
             if (!ar_tag_guided(pic, a->id[i], U[i], V[i], slack < 14 ? slack : 14, &r)) continue;
+            nread += sz[i] >= 26, have[a->last] = a->id[i];
             a->guided++, a->last++;
             for (int k = 0; k < 4; k++, nr++) ref[nr].u = (U[i][k] - .5f) * .5f, ref[nr].v = (V[i][k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
         }
@@ -61,20 +68,29 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     if (nr) a->missed = 0;
     else if (near_ >= 2 || (near_ == 1 && a->missed)) a->missed += near_ >= 2 ? 2 : 1;
     else if (near_ == 1) a->missed = 1;
+    /* One marker fits but others that should be plain to see can't be read: either a wall is in the way, or we are in the
+     * wrong place and that one marker fits by luck (a small flat square looks nearly the same from two sides). A full
+     * look now and then settles it. */
+    a->suspect = nr && nread * 2 <= near_ && near_ - nread >= 1 && near_ >= 2 ? a->suspect + 1 : 0;
+    const bool check = a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0;
     /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
     /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
     const uint64_t blind = a->pose.state == AR_LOST || t_us < a->pose.tag_us ? 0 : t_us - a->pose.tag_us;
-    if (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0) {
+    if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[8];
         const int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
         a->searches++, a->wait = a->pose.state == AR_LOST || (a->missed >= 4 && a->missed < 24) ? 0 : blind > 500000 ? 3 : 7;
-        for (int q = 0; q < f; q++)
-            for (int i = 0; i < a->n; i++)
+        const int had = a->last;
+        for (int q = 0; q < f; q++) {
+            bool dup = false;
+            for (int i = 0; i < had; i++) dup |= have[i] == t[q].id;
+            for (int i = 0; i < a->n && !dup; i++)
                 if (a->id[i] == t[q].id && nr <= 28) {
                     a->last++;
                     for (int k = 0; k < 4; k++, nr++) ref[nr].u = (t[q].u[k] - .5f) * .5f, ref[nr].v = (t[q].v[k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
                 }
+        }
     }
     return ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
 }

@@ -11,7 +11,7 @@ typedef struct {
     float X[AR_WALL][4][3];          /* each marker's corners in the room */
     int last, searches, guided, tried; /* markers read last frame, and counters */
     int wait;
-    int missed;                      /* frames in a row where markers should have been readable and none was */
+    int suspect, missed;                      /* frames in a row where markers should have been readable and none was */
     uint8_t half[AR_W * AR_H];
 } ar_live;
 void ar_live_init(ar_live *a, const ar_lens *lens480, int n, const int *id, const float X[][4][3]);
