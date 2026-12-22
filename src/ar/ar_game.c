@@ -143,6 +143,7 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
     }
     const bool busy = g->last_shot && ms - g->last_shot < AG_GUN_MS;
     const bool up = g->seen_at && ms - g->seen_at < AG_GUN_HOLD && (g->lift > 0 || g->seen_at - g->seen_from >= 80);
+    if (up && g->lift <= 0) say(g, AGE_RAISE);
     if (up) g->lift += (float)dt / RAISE_MS;
     else if (!busy) g->lift -= (float)dt / LOWER_MS;
     g->lift = g->lift < 0 ? 0 : g->lift > 1 ? 1 : g->lift;
@@ -207,7 +208,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             } else {
                 m->messy = KIND[m->kind].mess_n && at[ord[k]].dist < MESSY_M * g->unit;
                 m->alive = false, m->dead_at = ms, g->alive--, g->kills++, g->score += KIND[m->kind].pts;
-                say(g, AGE_KILL);
+                say(g, m->messy ? AGE_BURST : AGE_KILL);
                 if (!g->alive) say(g, AGE_CLEAR);
             }
             break;

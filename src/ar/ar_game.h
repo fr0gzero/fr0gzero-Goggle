@@ -6,7 +6,7 @@
 #define AG_MAX 24
 #define AG_EVENTS 8
 typedef enum { AG_BOGBOT, AG_GULPER, AG_WICKLING, AG_CENTIPEDE, AG_KINDS } ag_kind;
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR } ag_event;
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST } ag_event;
 typedef struct {
     ag_kind kind;
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */

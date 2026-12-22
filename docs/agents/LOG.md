@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 22:30 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): game sounds out of the headphone jack (shot, rack, hit, hurt, two deaths; Freedoom, BSD), at about a third of full level; the DAC path is switched on only while the game runs. Monsters stay up longer when the marker blurs or leaves the picture (1.5 s instead of 0.5), and prediction is steadier.
+Tested: on a PC over a real moving recording - on screen 969 of 1681 frames (was 790), worst frame-to-frame shake 9.6 px (was 16.8). Sound mixed on a PC only, not yet heard on the goggles.
+Next / needs Tom: props-off run with earphones, recording all four wardrobe markers so they can be measured.
+
 ## 2026-12-22 22:00 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): the gun stays away until a monster shows, comes up, and goes down 1.5 s after it has gone. Shotgun with its own reload timing, ten pellets with marks where they land, a centipede with two deaths. Monster and shotgun pictures are from Freedoom (BSD), licence and credits in misc/fr0g/art; shell, smoke and hit marks are ours.
 Tested: on a PC over real recordings. The build before this one ran on the goggles, trigger included.

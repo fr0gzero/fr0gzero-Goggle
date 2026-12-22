@@ -451,7 +451,7 @@ static float settle(ar_pose *a, const obs *o, int n, float f, uint64_t t_us, ar_
 /* ------------------------------------------------------------------ public */
 void ar_pose_init(ar_pose *a, const ar_lens *lens) {
     memset(a, 0, sizeof *a);
-    a->lens = *lens, a->key = 1, a->max_blind_us = 500000;
+    a->lens = *lens, a->key = 1, a->max_blind_us = 1500000;
 }
 void ar_pose_reset(ar_pose *a) {
     a->state = AR_LOST, a->nhist = 0, a->weak = a->tagoff = a->proven = 0;
@@ -459,16 +459,16 @@ void ar_pose_reset(ar_pose *a) {
     for (int i = 0; i < AR_MAXP; i++) a->pt[i].w = 0;
 }
 #ifndef NW
-#define NW 4
+#define NW 5
 #endif
 #ifndef NV
-#define NV 5
+#define NV 6
 #endif
 #ifndef GW
-#define GW .5f
+#define GW .3f
 #endif
 #ifndef GV
-#define GV .5f
+#define GV .3f
 #endif
 /* slope from the newest nl samples, bend from all n of them; gain = how much of the bend to believe */
 static void curve(const float *t, const float x[][3], int nl, int n, float gain, float *v, float *ac) {
@@ -539,7 +539,7 @@ static bool predict(const ar_pose *a, uint64_t t_us, ar_se3 *out) {
 static bool trusted(const ar_pose *a) {
     if (a->state != AR_TRACKING || a->nhist < 1) return false;
     if (a->max_blind_us) {   /* 0 = show regardless (tests) */
-        const float c = a->n3d > 30 ? 1 : a->n3d < 9 ? .3f : (float)a->n3d / 30.0f;   /* fewer corners, less patience */
+        const float c = a->n3d > 24 ? 1 : a->n3d < 10 ? .4f : (float)a->n3d / 24.0f;   /* fewer corners, less patience */
         if (a->proven < 5 || a->tag_err > 4) return false;
         if (a->hist[0].t > a->tag_us + (uint64_t)((float)a->max_blind_us * c)) return false;   /* following, but drifted too long to show */
     }

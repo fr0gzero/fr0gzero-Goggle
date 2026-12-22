@@ -95,7 +95,9 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     }
     return ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
 }
+/* markers that should be readable and aren't: blurred by moving, if plenty of corners still agree; a wrong pose, if few do */
+static bool believable(const ar_live *a) { return a->missed < (a->pose.n3d >= 12 ? 40 : 6); }
 bool ar_live_predict(const ar_live *a, uint64_t t_us, ar_se3 *out) {
-    return a->missed < 4 && ar_pose_predict(&a->pose, t_us, out);
+    return believable(a) && ar_pose_predict(&a->pose, t_us, out);
 }
-bool ar_live_motion(const ar_live *a, ar_motion *m) { return a->missed < 4 && ar_pose_motion(&a->pose, m); }
+bool ar_live_motion(const ar_live *a, ar_motion *m) { return believable(a) && ar_pose_motion(&a->pose, m); }

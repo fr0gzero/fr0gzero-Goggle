@@ -10,6 +10,7 @@
  * Visual only. It reads one radio channel as a trigger; nothing goes back to the quad or the radio.
  */
 #include "fr0g_ar_show.h"
+#include "fr0g_ar_snd.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -184,6 +185,16 @@ static void *show_proc(void *arg) {
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
+        fr0g_ar_snd_live(game.gun);
+        for (int i = 0; i < game.nev; i++)
+            switch (game.ev[i]) {
+            case AGE_SHOT: fr0g_ar_snd_play(ARS_SHOT, 0, 210), fr0g_ar_snd_play(ARS_RACK, 400, 170); break;   // the rack lands with the picture
+            case AGE_HIT: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_HURT, 60, 130); break;
+            case AGE_KILL: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 90, 160); break;
+            case AGE_BURST: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 60, 110), fr0g_ar_snd_play(ARS_BURST, 190, 190); break;
+            case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
+            default: break;
+            }
         if (game.gun ? game.lift > 0 && game.shots : game.shots && ok)
             now_b[n_now++] = digits(game.score, PX + 24, 96, 4, 0xff9bee42);
         ad_box dirty = {0, 0, 0, 0};
@@ -233,6 +244,7 @@ void fr0g_ar_start(void) {
     game.respawn_ms = (uint32_t)room.respawn_ms;
     for (int i = 0; i < room.nmon; i++)
         ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]);
+    fr0g_ar_snd_start();
     on = true;
     pthread_t t;
     pthread_create(&t, NULL, show_proc, NULL);
