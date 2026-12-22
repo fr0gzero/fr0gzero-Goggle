@@ -3,6 +3,10 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef BLIND_LOOK
+#define BLIND_LOOK 100000         /* us without any marker before the slow search helps out now and then */
+#endif
+
 void ar_live_init(ar_live *a, const ar_lens *l, int n, const int *id, const float X[][4][3]) {
     memset(a, 0, sizeof *a);
     ar_pose_init(&a->pose, l);
@@ -58,11 +62,13 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     else if (near_ >= 2 || (near_ == 1 && a->missed)) a->missed += near_ >= 2 ? 2 : 1;
     else if (near_ == 1) a->missed = 1;
     /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
-    if (!nr && (a->pose.state == AR_LOST || a->missed >= 4) && --a->wait < 0) {
+    /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
+    const uint64_t blind = a->pose.state == AR_LOST || t_us < a->pose.tag_us ? 0 : t_us - a->pose.tag_us;
+    if (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0) {
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[8];
         const int f = ar_tags_search(&h, pic, a->id, a->n, t, 8);
-        a->searches++, a->wait = a->pose.state == AR_LOST || a->missed < 24 ? 0 : 5;
+        a->searches++, a->wait = a->pose.state == AR_LOST || (a->missed >= 4 && a->missed < 24) ? 0 : blind > 500000 ? 3 : 7;
         for (int q = 0; q < f; q++)
             for (int i = 0; i < a->n; i++)
                 if (a->id[i] == t[q].id && nr <= 28) {

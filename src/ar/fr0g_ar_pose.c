@@ -55,6 +55,9 @@ int ar_kill[8];
 #ifndef W0
 #define W0 .0005f                  /* pull of a corner whose distance is still a guess */
 #endif
+#ifndef UNPROVEN
+#define UNPROVEN (2 * W0)
+#endif
 #ifndef RELW
 #define RELW .5f
 #endif
@@ -913,6 +916,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                 if (o[i].src < 0) { good += r < 3, tbad += r > 4, twild += r > 10; continue; }
                 ar_pt *q = &a->pt[o[i].src];
                 if (r < 2) good++, q->bad = 0;
+                else if (q->w <= UNPROVEN && r < 40) continue;   /* its distance is only a guess: no blame until it is known */
                 else if (r > 8 || ++q->bad > 3) q->live = 0, clear_vis(a, o[i].src);
             }
         a->n3d = good;
