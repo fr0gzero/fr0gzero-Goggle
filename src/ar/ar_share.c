@@ -52,6 +52,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->unit = v[0];
         else if (sscanf(l, "lead_ms %f", v) == 1 && v[0] >= 0 && v[0] <= 100)
             r->lead_us = (int)(v[0] * 1000);
+        else if (sscanf(l, "flat %d", &id) == 1)
+            r->flat = id != 0;
         else if (sscanf(l, "gun %d", &id) == 1)
             r->gun = id != 0;
         else if (sscanf(l, "respawn_ms %d", &id) == 1 && id >= 400 && id <= 60000)

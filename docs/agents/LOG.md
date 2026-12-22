@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-22 22:55 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): "flat 1" in the room file lays monsters against the wall, turning with it, with some thickness. Gun greys kept clear of the screen's see-through grey (it had holes), blood 30% bigger.
+Tested: on a PC only: rendered from several angles, shots land at up to 65 degrees, no see-through greys left through a whole shot and reload. On a flown recording monsters show 992 of 1440 frames (was 860).
+Next / needs Tom: run it; record the four wardrobe markers.
+
 ## 2026-12-22 22:25 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): game sounds on the goggles' own beeper (one note, so short pulse patterns), and the recordings out of the headphone jack (shot, rack, hit, hurt, two deaths; Freedoom, BSD), at about a third of full level; the DAC path is switched on only while the game runs. Monsters stay up longer when the marker blurs or leaves the picture (1.5 s instead of 0.5), and prediction is steadier.
 Tested: on a PC over a real moving recording - on screen 969 of 1681 frames (was 790), worst frame-to-frame shake 9.6 px (was 16.8). Sound mixed on a PC only, not yet heard on the goggles.

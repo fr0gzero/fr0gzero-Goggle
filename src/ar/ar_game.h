@@ -31,6 +31,7 @@ typedef struct {
     bool held;                               /* trigger was down last time */
     ag_event ev[AG_EVENTS];
     int nev;
+    bool flat;                               /* monsters lie against the wall behind them (side = to the right along it) instead of always facing you */
     bool gun;                                /* there is a shotgun: it comes up when a monster shows and goes away after */
     bool want;                               /* a pull that came just before the gun was ready */
     uint32_t want_at, respawn_ms;            /* respawn_ms: a dead monster comes back after this long; 0 = never */

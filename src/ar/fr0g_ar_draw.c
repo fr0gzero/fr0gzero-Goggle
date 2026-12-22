@@ -181,3 +181,97 @@ bool ad_hit(const ad_sprite *s, const ad_spot *a, float x, float y) {
     const int64_t S = m.s0 + (int64_t)((float)m.sx * x + (float)m.sy * y) , T = m.t0 + (int64_t)((float)m.tx * x + (float)m.ty * y), lim = (int64_t)art->n << 16;
     return S >= 0 && T >= 0 && S < lim && T < lim && art->px[(T >> 16) * art->n + (S >> 16)];
 }
+
+/* ---- flat against the wall ---- */
+void ad_flat_map(const float m[9], float x, float y, float *u, float *v) {
+    const float w = 1 / (m[6] * x + m[7] * y + m[8]);
+    *u = (m[0] * x + m[1] * y + m[2]) * w, *v = (m[3] * x + m[4] * y + m[5]) * w;
+}
+ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float X[3], const float r[3], const float up[3], float tall) {
+    ad_flat f = {0};
+    static const float C[4][2] = {{-.5f, 1}, {.5f, 1}, {.5f, 0}, {-.5f, 0}};
+    for (int i = 0; i < 4; i++) {
+        float P[3];
+        for (int k = 0; k < 3; k++) P[k] = X[k] + (r[k] * C[i][0] + up[k] * C[i][1]) * tall;
+        if (!ar_project(l, pose, P, &f.q[i][0], &f.q[i][1])) return f;
+        f.q[i][0] += ox, f.q[i][1] += oy;
+    }
+    const float (*q)[2] = (const float(*)[2])f.q;
+    float area = 0;
+    for (int i = 0; i < 4; i++) {   /* every corner must turn the same way, or it is seen from behind or folded over */
+        const float *a = q[i], *b = q[(i + 1) & 3], *c = q[(i + 2) & 3];
+        if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) <= 0) return f;
+        area += a[0] * b[1] - a[1] * b[0];
+    }
+    /* the unit square onto these four corners, and its inverse */
+    const float sx = q[0][0] - q[1][0] + q[2][0] - q[3][0], sy = q[0][1] - q[1][1] + q[2][1] - q[3][1];
+    const float ax = q[1][0] - q[2][0], ay = q[1][1] - q[2][1], bx = q[3][0] - q[2][0], by = q[3][1] - q[2][1], d = ax * by - ay * bx;
+    const float g = (sx * by - sy * bx) / d, h = (ax * sy - ay * sx) / d;
+    float *m = f.from, *o = f.to;
+    m[0] = q[1][0] - q[0][0] + g * q[1][0], m[1] = q[3][0] - q[0][0] + h * q[3][0], m[2] = q[0][0];
+    m[3] = q[1][1] - q[0][1] + g * q[1][1], m[4] = q[3][1] - q[0][1] + h * q[3][1], m[5] = q[0][1];
+    m[6] = g, m[7] = h, m[8] = 1;
+    o[0] = m[4] * m[8] - m[5] * m[7], o[1] = m[2] * m[7] - m[1] * m[8], o[2] = m[1] * m[5] - m[2] * m[4];
+    o[3] = m[5] * m[6] - m[3] * m[8], o[4] = m[0] * m[8] - m[2] * m[6], o[5] = m[2] * m[3] - m[0] * m[5];
+    o[6] = m[3] * m[7] - m[4] * m[6], o[7] = m[1] * m[6] - m[0] * m[7], o[8] = m[0] * m[4] - m[1] * m[3];
+    f.size = fmaxf(hypotf(q[0][0] - q[3][0], q[0][1] - q[3][1]), hypotf(q[1][0] - q[2][0], q[1][1] - q[2][1]));
+    f.ok = area > 50 && f.size >= 5 && f.size < 3000;
+    return f;
+}
+ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light) {
+    const ad_box none = {0, 0, 0, 0};
+    if (!f->ok) return none;
+    float lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;
+    for (int i = 0; i < 4; i++) lx = fminf(lx, f->q[i][0]), hx = fmaxf(hx, f->q[i][0]), ly = fminf(ly, f->q[i][1]), hy = fmaxf(hy, f->q[i][1]);
+    const ad_box c = p->clip;
+    if (hx <= (float)c.x0 || lx >= (float)c.x1 || hy <= (float)c.y0 || ly >= (float)c.y1) return none;
+    const ad_art *art = pick(s, f->size);
+    const int n = art->n, st = f->size >= 4.4f * (float)n ? 4 : f->size >= 2.2f * (float)n ? 2 : 1;   /* screen pixels per look-up, each way */
+    ad_box b = {(int)fmaxf(floorf(lx), (float)c.x0) & -st, (int)fmaxf(floorf(ly), (float)c.y0) & -st, (int)fminf(ceilf(hx) + 1, (float)c.x1), (int)fminf(ceilf(hy) + 1, (float)c.y1)};
+    if (b.x0 < c.x0) b.x0 = c.x0;
+    if (b.y0 < c.y0) b.y0 = c.y0;
+    uint32_t pal[256];
+    shade(s->pal, light < 0 ? 0 : light > 256 ? 256 : light, pal);
+    const float *m = f->to, N = (float)n * 65536.0f;
+    const uint32_t lim = (uint32_t)n << 16;
+    for (int y = b.y0; y < b.y1; y += st) {
+        const float yc = (float)y + (float)(st - 1) * .5f;
+        float lo = 1e9f, hi = -1e9f;   /* where this row crosses the four sides */
+        for (int i = 0; i < 4; i++) {
+            const float *A = f->q[i], *B = f->q[(i + 1) & 3];
+            if ((A[1] <= yc) == (B[1] <= yc)) continue;
+            const float x = A[0] + (B[0] - A[0]) * (yc - A[1]) / (B[1] - A[1]);
+            lo = fminf(lo, x), hi = fmaxf(hi, x);
+        }
+        if (hi < lo || hi < (float)b.x0 || lo > (float)b.x1) continue;
+        int x = b.x0 + (lo > (float)b.x0 ? (int)((lo - (float)b.x0) / (float)st) * st : 0);
+        const int e = hi < (float)b.x1 ? (int)hi + 1 : b.x1, rows = y + st > b.y1 ? b.y1 - y : st;
+        const float xc = (float)x + (float)(st - 1) * .5f, dw = m[6] * (float)st, ds = m[0] * (float)st, dt = m[3] * (float)st;
+        float S = m[0] * xc + m[1] * yc + m[2], T = m[3] * xc + m[4] * yc + m[5], W = m[6] * xc + m[7] * yc + m[8];
+        float k = N / W;
+        int32_t s0 = (int32_t)(S * k), t0 = (int32_t)(T * k);
+        while (x < e) {   /* exact every eighth look-up, straight in between */
+            S += ds * 8, T += dt * 8, W += dw * 8, k = N / W;
+            const int32_t s1 = (int32_t)(S * k), t1 = (int32_t)(T * k), js = (s1 - s0) / 8, jt = (t1 - t0) / 8;
+            for (int i = 0; i < 8 && x < e; i++, x += st, s0 += js, t0 += jt) {
+                if ((uint32_t)s0 >= lim || (uint32_t)t0 >= lim) continue;
+                const uint8_t v = art->px[(t0 >> 16) * n + (s0 >> 16)];
+                if (!v) continue;
+                const uint32_t col = pal[v];
+                uint32_t *o = p->px + y * p->stride + x;
+                const int w = x + st > b.x1 ? b.x1 - x : st;
+                for (int j = 0; j < rows; j++, o += p->stride)
+                    for (int u = 0; u < w; u++) o[u] = col;
+            }
+            s0 = s1, t0 = t1;
+        }
+    }
+    return b;
+}
+bool ad_hit_flat(const ad_sprite *s, const ad_flat *f, float x, float y) {
+    if (!f->ok) return false;
+    float u, v;
+    ad_flat_map(f->to, x, y, &u, &v);
+    const ad_art *art = pick(s, f->size);
+    return u >= 0 && v >= 0 && u < 1 && v < 1 && art->px[(int)(v * art->n) * art->n + (int)(u * art->n)];
+}

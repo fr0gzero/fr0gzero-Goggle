@@ -176,6 +176,7 @@ static void *show_proc(void *arg) {
             ar_motion_at(&m, now + (uint64_t)room.lead_us, &pose);
         if (sh->frames != live_n)
             live_n = sh->frames, t_live = now;
+        game.flat = room.flat;
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         pthread_mutex_lock(&mx);

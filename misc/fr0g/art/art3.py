@@ -18,6 +18,14 @@ def small(c,n):
     k=N//n; al=(c[...,3]>0).astype(float); A=cv2.resize(al,(n,n),interpolation=cv2.INTER_AREA); P=cv2.resize(c[...,:3]*al[...,None],(n,n),interpolation=cv2.INTER_AREA)/np.maximum(A,1e-3)[...,None]; return np.dstack([P.clip(0,255),(A>.45)*255]).astype(np.uint8)
 T=(18,36,72); MT=[[small(c,n) if n<N else c for n in T] for c in M]
 GN=['shtga0','shtgb0','shtgc0','shtgd0','shtfa0','shtfb0']; G=[ld(n) for n in GN]
+def plug(a):   # gaps inside the drawing would show the room through the gun: fill them from the pixels beside them
+    n,l,s,_=cv2.connectedComponentsWithStats((a[...,3]==0).astype(np.uint8),connectivity=4); h,w=l.shape
+    for i in range(1,n):
+        x,y,ww,hh,_=s[i]
+        if x>0 and y>0 and x+ww<w and y+hh<h:
+            for Y,X in np.argwhere(l==i): a[Y,X]=a[Y,X-1]
+    return a
+G[:4]=[plug(a) for a in G[:4]]
 def shell(k):   # ours: a spent case, tumbling
     b=np.zeros((60,60,4),np.uint8); p=cv2.boxPoints(((30,30),(16,36),k*45+20)); q=cv2.boxPoints(((30+13*np.cos(np.radians(k*45+110)),30+13*np.sin(np.radians(k*45+110))),(17,9),k*45+20))
     cv2.fillPoly(b,[p.astype(int)],(30,34,190,255)); cv2.fillPoly(b,[(p*.5+15-np.array([2,0])).astype(int)],(70,90,240,255)); cv2.fillPoly(b,[q.astype(int)],(60,190,240,255)); return cv2.resize(b,(12,12),interpolation=cv2.INTER_NEAREST)

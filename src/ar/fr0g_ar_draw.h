@@ -19,6 +19,17 @@ typedef struct {                    /* where a monster stands on screen */
 } ad_spot;
 /* project a monster: feet at X in the room, `tall` high along `up`. lens and offsets are for the plane's pixels */
 ad_spot ad_place(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float X[3], const float up[3], float tall);
+/* a monster lying flat against something: turns and narrows with the wall as you move around it */
+typedef struct {
+    float to[9], from[9];           /* screen -> picture (0..1 across, 0..1 down) and back; the third number divides */
+    float q[4][2];                  /* corners on screen: top left, top right, bottom right, bottom left */
+    float size;
+    bool ok;                        /* false also when seen from behind the wall */
+} ad_flat;
+ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float feet[3], const float right[3], const float up[3], float tall);
+ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light);
+void ad_flat_map(const float m[9], float x, float y, float *u, float *v);
+bool ad_hit_flat(const ad_sprite *s, const ad_flat *f, float x, float y);
 ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int light);   /* light 0..256; returns pixels touched */
 bool ad_hit(const ad_sprite *s, const ad_spot *a, float x, float y);                /* is (x, y) on a solid pixel? */
 void ad_wipe(const ad_plane *p, ad_box b);
