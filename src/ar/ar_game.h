@@ -6,8 +6,15 @@
 #define AG_MAX 24
 #define AG_EVENTS 8
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_KINDS } ag_kind;
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP } ag_event;
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_GUN } ag_event;
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_WEAPONS } ag_weapon;
+typedef enum { AG_DROP_SHELLS, AG_DROP_BULLETS, AG_DROP_GAT } ag_drop;
+typedef struct {                             /* a fireball on its way */
+    bool on, blue, missed;
+    float p[3], v[3];                        /* on the wall's own map; room units, and per second */
+    uint32_t burst_at;                       /* it has hit something; 0 = still flying */
+} ag_ball;
+#define AG_BALLS 3
 typedef struct {
     ag_kind kind;
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
@@ -21,6 +28,10 @@ typedef struct {
     bool messy;                              /* killed from close by: the other way to go */
     float drop[3];                           /* shells it left behind when it died, and since when they lie there; 0 = none */
     uint32_t drop_at;
+    ag_drop drops;                           /* what it left */
+    uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
+    float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
+    uint32_t shown_at;                       /* when it was last in view; 0 = never */
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
@@ -44,26 +55,42 @@ typedef struct {
     uint32_t last_ms;
     float lift;                              /* 0 = gun put away, 1 = up and ready */
     int wall;                                /* whose wall the pose is for; -1 = one room */
+    bool ghost;                              /* the wall seen a moment ago (by the caller): its monsters thin out there instead of blinking off */
+    int gwall;
+    ar_se3 gpose;
     ag_weapon weapon, next;                  /* in hand, and the one asked for */
     int ammo[AG_WEAPONS];                    /* left to fire: shells, bullets. Kills drop more */
     uint32_t spin_at, spun_at;               /* minigun: when the barrels started turning, and when they were last driven; 0 = still */
-    int got;                                 /* what the last pick-up was */
+    ag_drop got;                             /* what the last pick-up was */
+    bool has_gat, gat_out;                   /* the chaingun: yours; or lying about somewhere */
+    uint32_t gat_kill, rng;                  /* the kill that drops it */
+    bool hostile;                            /* they throw fireballs */
+    ag_ball ball[AG_BALLS];
+    int ball_wall;
+    int hp;                                  /* yours, 0..100 */
+    uint32_t hurt_at;
+    bool down;                               /* killed: over_at says when */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
-    ad_box hud_box[2];                       /* ammo counter, message: they sit still on the screen, so the tracker has to know */
+    ad_box hud_box[3];                       /* ammo counter, message, health: they sit still on the screen, so the tracker has to know */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
     ad_box box[2 * AG_MAX + 10];                  /* what each monster, and the gun, covered in the last frame */
     int nbox, shown;                         /* the first `shown` boxes are monsters */
 } ar_game;
 #define AG_SHELLS 4                          /* a full load; a pick-up fills it up again */
 #define AG_BULLETS 50                        /* in a box */
+#define AG_BALL_HURTS 20
+#define AG_DOWN_MS 7000                      /* killed: a new run starts by itself after this long, so the message never stays in the way */
 #define AG_BULLETS_MAX 200
 #define AG_GAT_MS 100                        /* minigun: one bullet every so often; MK5-1's LEDs run at the same pace */
 #define AG_SPIN_MS 200                       /* and this long to spin up first */
 #define AG_FLASH_MS 260                      /* the screen glows this long after a pick-up */
+#define AG_BEAM_MS 760                       /* a monster takes this long to beam in */
+#define AG_FADE_MS 200                       /* and to thin out when the camera loses its place */
+#define AG_AWAY_MS 1200                      /* out of view for longer than this: it beams in again */
 #define AG_GUN_MS 980                        /* bang to ready */
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */
-int ag_flash(const ar_game *g, uint32_t ms);   /* 0 = none, else the glow: every how many rows to paint one yellow */
+int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);

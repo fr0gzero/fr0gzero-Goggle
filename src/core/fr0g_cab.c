@@ -14,6 +14,7 @@
  */
 #include "fr0g_cab.h"
 #include "fr0g_pilot.h"
+#include "fr0g_ar_show.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -428,7 +429,10 @@ static void want(cab_t *u, int a, int b, int ban, int fx, int scn) {   // pilot 
         u->fx = fx, u->fx_t = now;
     u->scn = scn;
 }
+enum { CB_KILL = CB_N, CB_AMMO, CB_OUCH, CB_CHAINGUN, CB_ALL };   // live AR
 static void show_tick(cab_t *u, const cab_in_t *in) {
+    const fr0g_mood_t game = fr0g_ar_mood();
+    const uint32_t kill = game.kill, got = game.got;
     if (!u->show_t)
         u->show_t = now | 1;
     if (in->armed && !u->was_armed)
@@ -465,6 +469,12 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
         want(u, -1, CC_CAUTION, CB_LOW_BATTERY, -1, CS_STORM);
     else if (in->recovered && now - in->recovered < clip_len(CC_RECOVER))
         want(u, -1, CC_RECOVER, CB_RECOVERY, CF_CHARGE, CS_NIGHT);
+    else if (game.hurt < 1000 && game.hurt <= kill)
+        want(u, -1, CC_WIN, CB_OUCH, CF_IMPACT, CS_SUNSET);
+    else if (kill < 1200 && kill <= got)   // the game: a kill, then ammo
+        want(u, -1, CC_WIN, CB_KILL, CF_STARS, CS_SUNSET);
+    else if (got < 1300)
+        want(u, -1, CC_WIN, game.gun ? CB_CHAINGUN : CB_AMMO, CF_CHARGE, CS_SUNSET);
     else if (in->armed) {
         if (u->arm_t && now - u->arm_t < 1300)
             want(u, CC_LAUNCH, CC_FLIGHT, CB_GO, CF_SPEED, CS_SUNSET);
@@ -491,14 +501,17 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
         u->fx = CF_SPEED, u->fx_t = now;
     u->blown = wind;
     u->bob = (int)lrintf(sinf(now / 1000.0f * 3) * 2);
-    u->shake = in->crash && now - u->crash_t < 600 ? (int)lrintf(sinf(now / 1000.0f * 70) * 5) : 0;
+    int kx, ky;
+    pilot_kick(&kx, &ky);
+    u->bob += ky;
+    u->shake = in->crash && now - u->crash_t < 600 ? (int)lrintf(sinf(now / 1000.0f * 70) * 5) : kx;
 }
 // 6.6d: the status line is plain pixel text now (Tom: no frames, chevrons or glow round it), wiped on from the left
 static const struct {
     const char *t;
     uint32_t c;
     bool warn;
-} BAN_TXT[CB_N] = {
+} BAN_TXT[CB_ALL] = {
     [CB_READY] = {"READY", C_W, false},        [CB_GO] = {"GO!", C_G, false},          [CB_ARMED] = {"ARMED", C_G, false},
     [CB_DISARMED] = {"DISARMED", C_M, false},  [CB_WARNING] = {"WARNING", C_A, true},  [CB_CRASH] = {"CRASH!", C_R, false},
     [CB_GAME_OVER] = {"GAME OVER", C_R, false}, [CB_RECOVERY] = {"RECOVERY", C_T, false}, [CB_LOW_BATTERY] = {"LOW BATT", C_R, true},
@@ -507,6 +520,8 @@ static const struct {
     [CB_FINISH] = {"FINISH", C_G, false},      [CB_IDLE] = {"IDLE", C_M, false},       [CB_HOT] = {"OVERHEAT", C_R, true},
     [CB_RECORD] = {"REC", C_R, false},         [CB_TURTLE] = {"CRASH MODE", C_A, true}, [CB_NO_VIDEO] = {"NO VIDEO", C_R, true},
     [CB_LAND] = {"LAND NOW", C_R, true},           [CB_PAUSED] = {"PAUSED", C_M, false},   [CB_LINK_OK] = {"LINK OK", C_T, false},
+    [CB_KILL] = {"KILL!", C_R, false},          [CB_AMMO] = {"AMMO UP", C_A, false},
+    [CB_OUCH] = {"OUCH!", C_R, false},         [CB_CHAINGUN] = {"CHAINGUN", C_A, false},
 };
 static int ban_frame(const cab_t *u) {   // the wipe (0..8 while it runs), then a slow pulse on warnings
     const uint32_t e = now - u->ban_t;

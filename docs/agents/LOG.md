@@ -12,6 +12,19 @@ Format:
 
 ---
 
+## 2026-12-23 13:20 AEDT - Claude (Dev chat) - STATUS: working - LIVE AR 2.0
+Changed (branch fr0g-ar): the release build.
+- Monsters beam in (green light, white-hot outline, then the body from the feet up), burn away to nothing when dead, and thin out when the camera loses its place (new src/ar/ar_fx.c).
+- They throw fireballs at where the quad is: dodge (+50), shoot down (+25) or lose 20 health. 0 health = a new run. `fireballs 0` in the room file turns it off.
+- New rules: a run starts with the shotgun only. Kill 2, 3 or 4 drops the chaingun with 200 bullets. After that, drops are half shells, half bullets. The weapon trim only counts when it is moved.
+- New ammo and health panels in the HUD's style, chaingun / shells / ammo box pickups with a breathing rim (Freedoom art).
+- The frog plays along: gritted teeth while shooting, a grin for a kill, beaming for ammo, seeing stars after a hit. The faces are made from Tom's own frames (misc/fr0g/pilot/make_faces.py) and live on the card as faces.bin.
+- When only one sheet of a wall can be read, the tracker looks for its partner where it must be.
+- Screen hand-over is now really skipped on the Goggle 2 (it reads back at 111 MB/s; the limit was 100, now 300).
+Measured on the goggles with the build before: 1.3 to 4.4 ms a picture (was 8 to 12), tracker 5.7 ms, 11 of 7098 pictures skipped, monsters trail the wall by about 5 ms.
+Tested on a PC only: replaying that flight, monster shown in 95% of the pictures with a readable marker (was 91%). 60 scripted runs of the new rules, the screen test and the sanitizers pass.
+Next / needs Tom: fly it. It has not run on the goggles yet.
+
 ## 2026-12-23 12:50 AEDT - Claude (Dev chat) - STATUS: working
 Changed (branch fr0g-ar): all sheets of a wall are solved together from one picture (ar_wall_fit), which also works out where each one hangs and puts a wrong lock right at once. Before, the tracker could lock on one sheet with the wrong tilt and then ignore the others in plain view. Screen hand-over is skipped when the screen memory is not cached (measured at start, written to show.txt). The HUD's screen copy lets waiting monsters go first. Tracker and drawing threads run ahead of the menus. lead_ms 45. Room file: pairs 4+5 and 6+7 are now two monsters.
 Measured on the goggles with the build before: 8 to 12 ms a picture with a monster close by (was 15 to 22), of which 4 to 5 ms was the hand-over. Monsters trail the wall by 7 to 13 ms (was 25 to 35).

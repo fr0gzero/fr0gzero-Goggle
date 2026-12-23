@@ -3,7 +3,7 @@
 import sys,re,cv2,numpy as np
 R=sys.argv[1]; off={}
 for l in open(R+'/buildcfg.txt',errors='ignore'):
-    m=re.match(r'^((?:HEAD|PAIN|CHG[GF]|AMMO|CLIP)\w+)\s+(-?\d+)\s+(-?\d+)',l)
+    m=re.match(r'^((?:HEAD|PAIN|CHG[GF]|AMMO|CLIP|BAL[12]|MGUN|SBOX)\w+)\s+(-?\d+)\s+(-?\d+)',l)
     if m: off[m[1].lower()]=(int(m[2]),int(m[3]))
 def ld(n):
     a=cv2.imread(f'{R}/sprites/{n}.png',cv2.IMREAD_UNCHANGED)
@@ -12,14 +12,15 @@ def ld(n):
     a=a.copy(); g=a[...,:3].astype(int); k=(abs(g-0x7f)<=11).all(-1); a[k,:3]=np.where(g[k].sum(-1,keepdims=True)<3*0x7f,0x70,0x8e); return a   # the screen takes mid grey for "show the video here"
 N,BASE=96,88
 def canvas(n):   # hung from the sprite's own origin, so it stays put from picture to picture
-    s=ld(n); h,w=s.shape[:2]; c=np.zeros((N,N,4),np.uint8); x,y=N//2-off[n][0],BASE-off[n][1]
+    s=ld(n); h,w=s.shape[:2]; c=np.zeros((N,N,4),np.uint8); x,y=(N//2-off[n][0],BASE-off[n][1]) if n[:3]!='bal' else ((N-w)//2,(N-h)//2)
     a,b,e,f=max(0,-x),max(0,-y),min(w,N-x),min(h,N-y); c[y+b:y+f,x+a:x+e]=s[b:f,a:e]; return c
 def small(c,n):
     al=(c[...,3]>0).astype(float); A=cv2.resize(al,(n,n),interpolation=cv2.INTER_AREA); P=cv2.resize(c[...,:3]*al[...,None],(n,n),interpolation=cv2.INTER_AREA)/np.maximum(A,1e-3)[...,None]; return np.dstack([P.clip(0,255),(A>.45)*255]).astype(np.uint8)
 T=(24,48,96); at={}
 # 4 floating, 1 hurt, then dying, then the lunge
 SET={'EYE':['heada1','headb1','heada1','heade1','headf1','headg0','headh0','headi0','headj0','headk0','headl0','headc1','headd1','headc1'],
-     'MAW':['paina1','painb1','painc1','painb1','paing1','painh0','paini0','painj0','paink0','painl0','painm0','paind1','paine1','painf1']}
+     'MAW':['paina1','painb1','painc1','painb1','paing1','painh0','paini0','painj0','paink0','painl0','painm0','paind1','paine1','painf1'],
+     'FIREX':['bal1c0','bal1d0','bal1e0'],'PLASX':['bal2c0','bal2d0','bal2e0']}   # where a fireball ends
 def pal(L,n):
     x=np.concatenate([a[a[...,3]>0][:,:3] for a in L]).astype(np.float32); u=np.unique(x,axis=0)
     if len(u)<=n: return u.astype(int)
@@ -39,7 +40,7 @@ for k,L in SET.items():
 o.write('static uint8_t AR_ART[%d];   /* filled from art.bin on the card */\n'%len(blob)+body)
 import struct; open('art.bin','wb').write(b'FRA1'+struct.pack('<II',len(blob),sum(blob)&0xffffffff)+blob)
 o.write('typedef struct { const uint32_t *px; int16_t w, h, x, y; } ar_pic;   /* colours already, 0 = clear; x, y in gun pixels from the middle of the bottom edge */\n')
-for k,n in (('GAT_A','chgga0'),('GAT_B','chggb0'),('GATF_A','chgfa0'),('GATF_B','chgfb0'),('BOX','ammoa0'),('CLIP','clipa0')):
+for k,n in (('GAT_A','chgga0'),('GAT_B','chggb0'),('GATF_A','chgfa0'),('GATF_B','chgfb0'),('BOX','ammoa0'),('CLIP','clipa0'),('MGUN','mguna0'),('SBOX','sboxa0')):
     a=ld(n); h,w=a.shape[:2]; v=['0' if q[3]==0 else '0xff%02x%02x%02x'%(q[2],q[1],q[0]) for q in a.reshape(-1,4)]
     x,y=(-off[n][0]-160,-off[n][1]-168) if n.startswith('chg') else (0,0)
     o.write('static const uint32_t AR_%s_PX[%d] = {%s};\nstatic const ar_pic AR_%s = {AR_%s_PX, %d, %d, %d, %d};\n'%(k,len(v),','.join(v),k,k,w,h,x,y))

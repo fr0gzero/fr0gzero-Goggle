@@ -33,6 +33,7 @@ typedef struct {
     float see[256][3];
     uint32_t see_mask[256];
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
+    bool hostile;              /* fireballs */
     float reach;               /* metres: how close to fly to pick shells up */
     bool gun, flat;
     bool ok;

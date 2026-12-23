@@ -101,6 +101,7 @@ typedef struct {
 void ar_wall_start(ar_wall *w);
 float ar_wall_fit(const ar_lens *l, ar_wall *w, const int *who, const ar_ref *r, int n, const ar_se3 *guess, bool keep, ar_se3 *out);
 void ar_wall_corners(const ar_wall *w, int i, float X[4][3]);
+int ar_marker_tilts(const ar_lens *lens, const ar_ref r[4], ar_se3 out[2]);
 void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err);
 void ar_half(const uint8_t *s, int stride, int w, int h, uint8_t *d);
 void ar_ray(const ar_lens *l, float u, float v, float r[3]);   /* the direction a pixel looks in */

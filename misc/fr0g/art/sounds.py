@@ -1,6 +1,6 @@
 """Freedoom sounds (BSD licence, see FREEDOOM_LICENCE.txt) packed as 8-bit mono. usage: sounds.py <freedoom checkout>"""
 import sys,wave,numpy as np
-S=[('SHOT','dsshotgn'),('RACK','dssgcock'),('THUD','dspunch'),('HURT','dsdmpain'),('DIE','dsbgdth2'),('BURST','dsslop'),('SPOT','dsbgsit1'),('GOT','dsitemup'),('EMPTY','dsnoway'),('GAT','dspistol')]
+S=[('SHOT','dsshotgn'),('RACK','dssgcock'),('THUD','dspunch'),('HURT','dsdmpain'),('DIE','dsbgdth2'),('BURST','dsslop'),('SPOT','dsbgsit1'),('GOT','dsitemup'),('EMPTY','dsnoway'),('GAT','dspistol'),('TELE','dstelept'),('FIRE','dsfirsht'),('BOOM','dsfirxpl'),('PAIN','dsplpain'),('GUN','dswpnup')]
 # sounds.bin: "FRS1", then for each sound int32 length, int32 rate, and the signed 8-bit samples
 import struct
 o=open('sounds.bin','wb'); o.write(b'FRS1')

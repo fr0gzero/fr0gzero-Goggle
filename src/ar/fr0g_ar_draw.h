@@ -28,6 +28,8 @@ typedef struct {
 } ad_flat;
 ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float feet[3], const float right[3], const float up[3], float tall);
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough);   /* rough: half the look-ups each way, for what is mostly hidden */
+extern const uint8_t *ad_changing;     /* art made fresh for every frame (ar_fx.c): nothing about it is remembered */
+const uint8_t *ad_filled(const ad_art *a);   /* x0, y0, x1, y1 of the part with anything in it, a pixel to spare */
 void ad_flat_map(const float m[9], float x, float y, float *u, float *v);
 bool ad_hit_flat(const ad_sprite *s, const ad_flat *f, float x, float y);
 ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int light);   /* light 0..256; returns pixels touched */

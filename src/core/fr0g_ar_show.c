@@ -49,8 +49,11 @@ static uint32_t *fb_row[H];          // where each row went last time (follows t
 static bool video;                   // the HUD is in its 720p layout
 static ad_box now_b[MAXB], old_b[MAXB];   // what is on the screen now, and what was before
 static int n_now, n_old;
-#define GLOW 0xffffd23fu
+static volatile uint32_t glow_c = 0xffffd23fu;   // red when he's hit
+#define GLOW glow_c
 static int glow_now, glow_old;       // picked shells up: every how many rows the picture gets a yellow one; 0 = none. Rows, so you can still see where you fly
+static volatile uint32_t ev_shot, ev_kill, ev_got, ev_hurt;   // ms, 0 = never
+static volatile bool ev_gat, ev_gun;
 static ar_room room;
 static ar_game game;
 
@@ -98,6 +101,8 @@ static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written o
     }
     return n > 0;
 }
+static uint32_t ago(uint32_t at) { return on && at ? (uint32_t)(ar_now_us() / 1000) - at : 1u << 30; }
+fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gat, ev_gun}; }
 void fr0g_ar_lock(void) {
     if (on)
         pthread_mutex_lock(&mx);
@@ -180,7 +185,7 @@ static void test_fb(void) {
             }
         t = ar_now_us() - t;
     }
-    fb_speed = (uint32_t)(16u * sizeof(row) / (t ? t : 1)), fb_cached = fb_speed > 100;
+    fb_speed = (uint32_t)(16u * sizeof(row) / (t ? t : 1)), fb_cached = fb_speed > 300;   // 111 on the Goggle 2, 746 from its cache
 }
 static void sync_rows(int y0, int y1) {
     if (fb_cached < 0 && fb_row[300] && fb_row[315])
@@ -226,15 +231,34 @@ static void *show_proc(void *arg) {
             ar_motion_at(&m, now + (uint64_t)room.lead_us, &pose);
         if (sh->frames != live_n)
             live_n = sh->frames, t_live = now;
+        // the wall in view has gone or changed: what stood there thins out where it was, instead of blinking off
+        static ar_motion last, gone;
+        static int last_wall;
+        static bool have;
+        static uint64_t gone_at;
+        if (ok) {
+            if (have && last_wall != wall)
+                gone = last, game.gwall = last_wall, gone_at = now;
+            else if (game.gwall == wall)
+                gone_at = 0;   // it's back
+            last = m, last_wall = wall, have = true;
+        } else if (have)
+            gone = last, game.gwall = last_wall, gone_at = now, have = false;
+        game.ghost = gone_at && now - gone_at < 300000;
+        if (game.ghost) {
+            const uint64_t t = now + (uint64_t)room.lead_us, end = gone_at + (uint64_t)room.lead_us + 50000;   // carried on a little, then left standing
+            ar_motion_at(&gone, t < end ? t : end, &game.gpose);
+        }
         game.flat = room.flat;
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         if (ok)
             game.wall = wall;
         const float w3 = fr0g_radio_ch[room.weapon_ch - 1];   // MK5-1's right trim: up 1190 = shotgun, left 2000 = minigun; right 1508 is kept for a third one, down 1000 changes nothing
-        if (w3 > -.85f && w3 < -.35f)
-            game.next = AG_SHOTGUN;
-        else if (w3 > .6f)
-            game.next = AG_MINIGUN;
+        static int trim_was = -1;   // only a change counts: a chaingun picked up goes straight into his hands, wherever the trim happens to be
+        const int trim = w3 > -.85f && w3 < -.35f ? AG_SHOTGUN : w3 > .6f ? AG_MINIGUN : -1;
+        if (trim >= 0 && trim != trim_was)
+            game.next = (ag_weapon)trim;
+        trim_was = trim >= 0 ? trim : trim_was;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         const uint64_t c0 = ar_now_us();
         want = true;
@@ -247,12 +271,32 @@ static void *show_proc(void *arg) {
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
-        glow_now = ag_flash(&game, (uint32_t)(now / 1000));
+        bool red;
+        glow_now = ag_flash(&game, (uint32_t)(now / 1000), &red);
+        if (glow_now)
+            glow_c = red ? 0xffff2a1cu : 0xffffd23fu;
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
         fr0g_ar_snd_live(game.gun);
+        for (int i = 0; i < game.nev; i++) {   // the frog plays along
+            const uint32_t t = (uint32_t)(now / 1000) | 1;
+            const ag_event e = game.ev[i];
+            if (e == AGE_SHOT || e == AGE_GAT)
+                ev_shot = t, ev_gat = e == AGE_GAT;
+            else if (e == AGE_KILL || e == AGE_BURST)
+                ev_kill = t;
+            else if (e == AGE_GOT || e == AGE_BOX || e == AGE_GUN)
+                ev_got = t, ev_gun = e == AGE_GUN;
+            else if (e == AGE_OUCH)
+                ev_hurt = t;
+        }
         for (int i = 0; i < game.nev; i++)
             switch (game.ev[i]) {
+            case AGE_FIRE: fr0g_ar_snd_play(ARS_FIRE, 0, 150); break;
+            case AGE_BOOM: fr0g_ar_snd_play(ARS_BOOM, 0, 170); break;
+            case AGE_OUCH: fr0g_ar_snd_play(ARS_BOOM, 0, 150), fr0g_ar_snd_play(ARS_PAIN, 40, 190); break;
+            case AGE_GUN: fr0g_ar_snd_play(ARS_GUN, 0, 220), fr0g_ar_snd_play(ARS_RACK, 350, 150); break;
+            case AGE_BEAM: fr0g_ar_snd_play(ARS_TELE, 0, 110); break;
             case AGE_SHOT: fr0g_ar_snd_play(ARS_SHOT, 0, 210), fr0g_ar_snd_play(ARS_RACK, 400, 170); break;   // the rack lands with the picture
             case AGE_HIT: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_HURT, 60, 130); break;
             case AGE_KILL: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 90, 160); break;
@@ -292,9 +336,9 @@ static void *show_proc(void *arg) {
             all = ad_join(all, guns[i]);
         int16_t *o = (int16_t *)sh->box[0];
         o[0] = (int16_t)all.x0, o[1] = (int16_t)all.y0, o[2] = (int16_t)all.x1, o[3] = (int16_t)all.y1;
-        for (int k = 0; k < 2; k++) {   // the ammo counter and the message don't move about: a box each, held a little longer than they show
-            static ad_box last[2];
-            static uint64_t at[2];
+        for (int k = 0; k < 3; k++) {   // the ammo counter, the message and the health don't move about: a box each, held a little longer than they show
+            static ad_box last[3];
+            static uint64_t at[3];
             if (game.hud_box[k].x1 > game.hud_box[k].x0)
                 last[k] = game.hud_box[k], at[k] = now;
             const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
@@ -318,9 +362,30 @@ static void *show_proc(void *arg) {
     }
     return NULL;
 }
+void pilot_faces(const uint8_t *art, int n);   // fr0g_pilot.c
+static void load_faces(void) {   // the frog's faces for the game, from the card: the app has no room for them
+    FILE *f = fopen(AR_DIR "/faces.bin", "rb");
+    if (!f)
+        return;
+    char id[4];
+    uint32_t h[2], sum = 0;
+    if (fread(id, 1, 4, f) == 4 && !memcmp(id, "FRF1", 4) && fread(h, 4, 2, f) == 2 && h[0] > 0 && h[0] <= 32) {
+        const size_t n = h[0] * 144u * 150u;
+        uint8_t *b = malloc(n);
+        if (b && fread(b, 1, n, f) == n)
+            for (size_t i = 0; i < n; i++)
+                sum += b[i];
+        if (b && sum == h[1])
+            pilot_faces(b, (int)h[0]);
+        else
+            free(b);
+    }
+    fclose(f);
+}
 void fr0g_ar_start(void) {
     if (!ar_room_load(&room, AR_ROOM_PATH))
         return;
+    load_faces();
     plane = calloc(W * H, 4), under = calloc(W * H, 4);
     if (!plane || !under)
         return;
@@ -329,6 +394,7 @@ void fr0g_ar_start(void) {
     ag_init(&game, &l, PX, 0, room.up, room.unit);
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
+    game.hostile = room.hostile;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
             game.m[game.n - 1].wall = room.mon_wall[i];

@@ -3,6 +3,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 void fr0g_ar_start(void);
+// for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none); gat: it was the minigun
+typedef struct {
+    uint32_t shot, kill, got, hurt;
+    bool gat, gun;   // gun: the pick-up was the chaingun
+} fr0g_mood_t;
+fr0g_mood_t fr0g_ar_mood(void);
 // the HUD's flush calls these: lock, one call per finished row, unlock. A row that comes back true is already on the screen
 void fr0g_ar_lock(void);
 bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width);

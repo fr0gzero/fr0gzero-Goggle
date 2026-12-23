@@ -15,7 +15,7 @@ typedef struct {
     int group[AR_WALL];              /* which wall a marker is on: a wall can have several, round one monster */
     int at, look;                    /* the wall we are at, -1 = none yet; frames since the others were looked for */
     ar_wall wall[AR_WALL];           /* the walls with several markers: where the sheets hang */
-    int slot[AR_WALL], fits, jumps;  /* a marker's place in its wall; counters */
+    int slot[AR_WALL], fits, jumps, pairs;  /* a marker's place in its wall; counters */
     int suspect, missed;                      /* frames in a row where markers should have been readable and none was */
     uint8_t half[AR_W * AR_H];
 } ar_live;

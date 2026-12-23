@@ -1,0 +1,18 @@
+/* fr0gOS live AR: monsters coming and going. They beam in, and what is left of them burns away to nothing; if the camera loses its place they
+ * thin out instead of blinking off. Works on the art itself, a small square picture made fresh each time, so it lies on the wall like the monster. */
+#ifndef AR_FX_H
+#define AR_FX_H
+#include "fr0g_ar_draw.h"
+typedef struct {
+    float in;       /* beaming in: 0 = not here yet, 1 = all here */
+    float out;      /* burning away: 0 = whole, 1 = gone */
+    float here;     /* 0..1: how surely it is in view at all */
+    uint32_t ms;
+    uint32_t seed;
+} fx_state;
+/* the picture to draw instead: s with the effect in it. size: height on screen, px. Good until the next call. */
+const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f);
+/* a ball of fire (or of blue plasma) on its way: made fresh every frame, flickering. n x n art for one of `size` px on screen */
+const ad_sprite *fx_ball(bool blue, float size, uint32_t ms);
+bool fx_solid(float here, int x, int y);     /* is this pixel still there, for small things that only thin out */
+#endif

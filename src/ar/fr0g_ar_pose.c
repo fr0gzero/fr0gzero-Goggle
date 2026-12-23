@@ -1018,6 +1018,34 @@ void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err) {
     a->state = AR_TRACKING, a->pose = *p, a->hist[0].p = *p, a->hist[0].t = t_us, a->nhist = 1, a->t_us = t_us, a->tag_us = t_us, a->tag_err = err, a->proven = 5, a->pend_n = 0, a->doubt = 0;
     a->depth = sqrtf(dot3(c, c)) + .1f;
 }
+/* one marker, and the two ways it can be tilted: both places the camera may be */
+int ar_marker_tilts(const ar_lens *lens, const ar_ref r[4], ar_se3 out[2]) {
+    const float f = (lens->fx + lens->fy) * .5f;
+    obs o[4];
+    for (int i = 0; i < 4; i++) lens_ray(lens, r[i].u, r[i].v, o[i].b), memcpy(o[i].X, r[i].X, 12), o[i].w = 1, o[i].src = -1;
+    if (!from_marker(o, 4, &out[0])) return 0;
+    float C[3], x[3], nc[3], v[3], g[3], ax[3], dR[9], t[3];
+    static const float nw[3] = {0, 0, 1};
+    for (int k = 0; k < 3; k++) C[k] = (o[0].X[k] + o[1].X[k] + o[2].X[k] + o[3].X[k]) * .25f;
+    mv(out[0].R, C, x), mv(out[0].R, nw, nc);
+    for (int k = 0; k < 3; k++) x[k] += out[0].t[k];
+    const float d = 1 / sqrtf(dot3(x, x));
+    for (int k = 0; k < 3; k++) v[k] = x[k] * d;
+    const float vn = dot3(v, nc);
+    for (int k = 0; k < 3; k++) g[k] = 2 * vn * v[k] - nc[k];
+    ax[0] = nc[1] * g[2] - nc[2] * g[1], ax[1] = nc[2] * g[0] - nc[0] * g[2], ax[2] = nc[0] * g[1] - nc[1] * g[0];
+    const float sn = sqrtf(dot3(ax, ax)), an = atan2f(sn, dot3(nc, g));
+    for (int k = 0; k < 3; k++) ax[k] *= sn > 1e-6f ? an / sn : 0;
+    rexp(ax, dR), mm(dR, out[0].R, out[1].R), mv(out[1].R, C, t);
+    for (int k = 0; k < 3; k++) out[1].t[k] = x[k] - t[k];
+    int n = 0;
+    for (int k = 0; k < 2; k++) {
+        ar_se3 p = out[k];
+        const float e = solve(o, 4, f, &p, 10);
+        if (e >= 0 && e < 2) out[n++] = p;
+    }
+    return n;
+}
 static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
     float off = 0;
     for (int i = 0; i < nref; i++) {

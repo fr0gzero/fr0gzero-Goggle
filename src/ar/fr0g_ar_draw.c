@@ -219,8 +219,14 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
     return f;
 }
 /* the part of a picture that has anything in it, with a pixel to spare: the art sits in a much bigger empty square. Looked up once per picture */
-static const uint8_t *filled(const ad_art *a) {
+const uint8_t *ad_changing;
+const uint8_t *ad_filled(const ad_art *a) {
     static struct { const uint8_t *px; uint8_t b[4]; } seen[128];   /* one caller, one thread */
+    if (a->px == ad_changing) {
+        static uint8_t all[4];
+        all[2] = all[3] = a->n;
+        return all;
+    }
     unsigned h = (unsigned)((uintptr_t)a->px >> 6) * 2654435761u >> 25;
     for (int tries = 0; tries < 128 && seen[h].px && seen[h].px != a->px; tries++) h = (h + 1) & 127;
     if (seen[h].px == a->px) return seen[h].b;
@@ -238,7 +244,7 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
     if (!f->ok) return none;
     const ad_art *art = pick(s, f->size);
     const int n = art->n;
-    const uint8_t *in = filled(art);
+    const uint8_t *in = ad_filled(art);
     const float U[4] = {in[0], in[2], in[2], in[0]}, V[4] = {in[1], in[1], in[3], in[3]};
     float q[4][2], lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;   /* corners of the filled part, on screen */
     for (int i = 0; i < 4; i++) {

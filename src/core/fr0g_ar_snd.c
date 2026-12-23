@@ -66,6 +66,11 @@ static const beep_part BEEPS[ARS_KINDS][5] = {
     [ARS_GOT] = {{45, 700, 700, 700, 700, 0}, {25, 0, 5000, 0, 5000, 0}, {90, 350, 350, 350, 350, 0}},             // two notes, up
     [ARS_EMPTY] = {{6, 6000, 0, 6000, 0, 0}},                                                                      // a dry click
     [ARS_GAT] = {{14, 3000, 150, 2000, 300, 20}, {34, 700, 500, 250, 1500, 85}},                                   // one of many: short enough to hear the next
+    [ARS_TELE] = {{60, 300, 1500, 300, 500, 30}, {120, 300, 500, 200, 160, 20}, {110, 200, 160, 120, 900, 60}},       // something arriving
+    [ARS_FIRE] = {{50, 200, 900, 500, 500, 60}, {120, 700, 500, 200, 1400, 80}},                                   // a whoosh
+    [ARS_BOOM] = {{40, 3000, 200, 1500, 500, 80}, {160, 700, 500, 200, 4000, 95}},
+    [ARS_PAIN] = {{70, 500, 500, 900, 900, 5}, {110, 900, 900, 2000, 2000, 15}},                                   // ow
+    [ARS_GUN] = {{40, 0, 5000, 0, 5000, 0}, {12, 12000, 0, 12000, 0, 0}, {60, 0, 5000, 0, 5000, 0}, {30, 5000, 200, 2500, 300, 20}, {90, 400, 400, 300, 300, 0}},
 };                                                                                                                  // ARS_THUD: the shot says it already
 typedef struct {
     int s;
@@ -208,7 +213,7 @@ void fr0g_ar_snd_mix(int16_t *out, int frames) {
 }
 
 bool fr0g_ar_snd_load(const char *path) {
-    static int8_t all[160000];
+    static int8_t all[260000];
     FILE *f = fopen(path, "rb");
     if (!f)
         return false;

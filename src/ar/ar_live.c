@@ -71,6 +71,37 @@ void ar_live_walls(ar_live *a, const int *group) {
     for (int g = 0; g < AR_WALL; g++)
         if (a->wall[g].m > 1 && a->wall[g].m <= AR_WM) ar_wall_start(&a->wall[g]);
 }
+/* Lost, and only one sheet of this wall could be read: from where it is, the others must be in one of two places. Look right there: a reader that
+ * knows where to look manages with smaller and fainter markers than the search, and two sheets settle everything in one picture. */
+static int partners(ar_live *a, const ar_img *pic, int *idx, ar_ref *ref, int nr) {
+    ar_se3 g[2];
+    const int k = ar_marker_tilts(&a->pose.lens, ref, g), first = idx[0];
+    for (int c = 0; c < k; c++)
+        for (int i = 0; i < a->n && nr <= 28; i++) {
+            float U[4], V[4], area = 0, s = 1e9f, q;
+            bool ok = i != first && a->group[i] == a->at;
+            for (int z = 4; z < nr && ok; z += 4) ok = idx[z / 4] != i;
+            for (int z = 0; z < 4 && ok; z++) ok = ar_project(&a->full, &g[c], a->X[i][z], &U[z], &V[z]) && U[z] > 6 && V[z] > 6 && U[z] < (float)pic->w - 7 && V[z] < (float)pic->h - 7;
+            if (!ok) continue;
+            for (int z = 0; z < 4; z++) {
+                const int e = (z + 1) & 3;
+                const float l = hypotf(U[e] - U[z], V[e] - V[z]);
+                s = l < s ? l : s, area += U[z] * V[e] - U[e] * V[z];
+            }
+            if (area <= 0 || s < 13) continue;
+            const float step = s * .34f;   /* the tilt of one small sheet is only roughly known: try round about */
+            static const int8_t AT[13][2] = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {2, 0}, {-2, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {3, 0}, {-3, 0}};
+            for (int z = 0; z < 13; z++) {
+                float u[4], v[4];
+                for (int e = 0; e < 4; e++) u[e] = U[e] + step * AT[z][0], v[e] = V[e] + step * AT[z][1];
+                if (!ar_tag_guided(pic, a->id[i], u, v, 8, &q)) continue;
+                idx[nr / 4] = i, a->last++, a->pairs++;
+                for (int e = 0; e < 4; e++, nr++) ref[nr].u = (u[e] - .5f) * .5f, ref[nr].v = (v[e] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][e], 12);
+                break;
+            }
+        }
+    return nr;
+}
 /* Two or more markers of a wall in this picture: solve them together. Learns where the sheets hang, and if the tracker is lost or somewhere
  * else, puts it right at once instead of waiting for it to notice. */
 static bool together(ar_live *a, const int *idx, ar_ref *ref, int nr, uint64_t t_us) {
@@ -181,6 +212,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
                 }
         }
     }
+    if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && a->wall[a->at].m <= AR_WM && (a->pose.state == AR_LOST || a->pose.proven < 5)) nr = partners(a, pic, idx, ref, nr);
     const bool put = together(a, idx, ref, nr, t_us);
     const ar_state st = ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */

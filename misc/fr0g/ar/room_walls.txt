@@ -11,6 +11,8 @@ gun 1
 flat 1
 reach 0.5
 respawn_ms 5000
+# they throw fireballs at you: 1 = yes, 0 = no
+fireballs 1
 # ring <monster> <width> <height> <markers>   steadier: the monster sits between its markers, four round it (top left, top right, bottom left,
 # bottom right) or two either side (left, right). Metres between the middles of the sheets, give or take 5 cm: the game works out the rest
 wall 0 eye
