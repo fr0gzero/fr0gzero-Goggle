@@ -28,7 +28,7 @@ extern "C" {
  *      DEFINES
  *********************/
 #ifndef LV_INV_BUF_SIZE
-#define LV_INV_BUF_SIZE 32 /*Buffer size for invalid areas*/
+#define LV_INV_BUF_SIZE 96 /*Buffer size for invalid areas. fr0gOS: was 32; past that everything is drawn again, which the HUD's animations ran into*/
 #endif
 
 #ifndef LV_ATTRIBUTE_FLUSH_READY

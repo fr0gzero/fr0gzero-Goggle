@@ -6,6 +6,7 @@
 
 #include "core/battery.h"
 #include "core/common.hh"
+#include "core/fr0g_hud.h"
 #include "core/osd.h"
 #include "driver/beep.h"
 #include "lang/language.h"
@@ -16,6 +17,7 @@
 #include "ui/ui_porting.h"
 #include "ui/ui_style.h"
 #include "util/sdcard.h"
+#include "util/time.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // local
@@ -165,13 +167,32 @@ int statusbar_init(void) {
     return 0;
 }
 
+// fr0gOS 7.2: this runs on every pass of the main loop, and each of these redraws the screen: only touch what has changed
+static void put_text(lv_obj_t *l, const char *t) {
+    if (strcmp(lv_label_get_text(l), t))
+        lv_label_set_text(l, t);
+}
+static void put_img(lv_obj_t *o, const void *src) {
+    if (lv_img_get_src(o) != src)
+        lv_img_set_src(o, src);
+}
+static void put_color(lv_obj_t *l, lv_color_t c) {
+    if (lv_obj_get_style_text_color(l, 0).full != c.full)
+        lv_obj_set_style_text_color(l, c, 0);
+}
 void statubar_update(void) {
+    if (fr0g_hud_in_view()) {   // out of sight: slowly, just for the low battery beep
+        static uint32_t last;
+        if (time_ms() - last < 25)
+            return;
+        last = time_ms();
+    }
     char buf[128];
     memset(buf, 0, sizeof(buf));
 
     // display battery voltage
     battery_get_voltage_str(buf);
-    lv_label_set_text(label[STS_BATT], buf);
+    put_text(label[STS_BATT], buf);
 
     {
 #define BEEP_INTERVAL 20
@@ -179,9 +200,9 @@ void statubar_update(void) {
 
         const bool low = battery_is_low();
         if (low)
-            lv_img_set_src(img_battery, &img_lowBattery);
+            put_img(img_battery, &img_lowBattery);
         else
-            lv_img_set_src(img_battery, &img_bat);
+            put_img(img_battery, &img_bat);
 
         switch (g_setting.power.warning_type) {
         case SETTING_POWER_WARNING_TYPE_BEEP:
@@ -190,15 +211,15 @@ void statubar_update(void) {
                     beep();
                     beep_gap = 0;
                 }
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                put_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT));
             }
             break;
 
         case SETTING_POWER_WARNING_TYPE_VISUAL:
             if (low)
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_make(255, 0, 0), 0);
+                put_color(label[STS_BATT], lv_color_make(255, 0, 0));
             else
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                put_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT));
             break;
 
         case SETTING_POWER_WARNING_TYPE_BOTH:
@@ -207,9 +228,9 @@ void statubar_update(void) {
                     beep();
                     beep_gap = 0;
                 }
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_make(255, 0, 0), 0);
+                put_color(label[STS_BATT], lv_color_make(255, 0, 0));
             } else
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                put_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT));
             break;
         default:
             break;
@@ -239,7 +260,7 @@ void statubar_update(void) {
             sprintf(buf, " ");
         }
 
-        lv_label_set_text(label[STS_SOURCE], buf);
+        put_text(label[STS_SOURCE], buf);
     }
 
     hdzero_channel_last = g_setting.scan.channel;
@@ -248,13 +269,13 @@ void statubar_update(void) {
     hdzero_band_last = g_setting.source.hdzero_band;
 
     if (page_storage_is_sd_repair_active()) {
-        lv_img_set_src(img_sdc, &img_sdcard);
-        lv_label_set_text(label[STS_SDCARD], _lang("Integrity check"));
+        put_img(img_sdc, &img_sdcard);
+        put_text(label[STS_SDCARD], _lang("Integrity check"));
     } else if (-1 == g_bootup_sdcard_state) {
         if (g_sdcard_enable) {
             int cnt = get_videofile_cnt();
             float gb = sdcard_free_size() / 1024.0;
-            lv_img_set_src(img_sdc, &img_sdcard);
+            put_img(img_sdc, &img_sdcard);
             if (cnt != 0) {
                 if (sdcard_is_full())
                     snprintf(buf, sizeof(buf), "%d %s, %s %s", cnt, _lang("clip(s)"), _lang("SD Card"), _lang("full"));
@@ -267,7 +288,7 @@ void statubar_update(void) {
                     snprintf(buf, sizeof(buf), "%.2fGB %s", gb, _lang("available"));
             }
         } else {
-            lv_img_set_src(img_sdc, &img_noSdcard);
+            put_img(img_sdc, &img_noSdcard);
 
             if (sdcard_inserted()) {
                 strcpy(buf, _lang("Unsupported"));
@@ -276,19 +297,19 @@ void statubar_update(void) {
             }
         }
 
-        lv_label_set_text(label[STS_SDCARD], buf);
+        put_text(label[STS_SDCARD], buf);
     }
 
     if (g_setting.has_all_features) {
         if (g_setting.elrs.enable) {
             snprintf(buf, sizeof(buf), "ELRS: %s ", _lang("On"));
-            lv_label_set_text(label[STS_ELRS], buf);
+            put_text(label[STS_ELRS], buf);
         } else {
             snprintf(buf, sizeof(buf), "ELRS: %s ", _lang("Off"));
-            lv_label_set_text(label[STS_ELRS], buf);
+            put_text(label[STS_ELRS], buf);
         }
 
         page_wifi_get_statusbar_text(buf, sizeof(buf));
-        lv_label_set_text(label[STS_WIFI], buf);
+        put_text(label[STS_WIFI], buf);
     }
 }

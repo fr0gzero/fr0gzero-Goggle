@@ -6,6 +6,7 @@ extern "C" {
 
 #include "../conf/ui.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 #define DISP_OVERSCAN    8
 #define DISP_HOR_RES_HD  1280
@@ -19,6 +20,9 @@ int lvgl_init_porting();
 int lvgl_switch_to_720p();
 int lvgl_switch_to_1080p();
 void lvgl_screen_orbit(bool enable);
+void lvgl_partial_refresh(bool on);   // draw and copy only what changed
+bool lvgl_is_partial(void);
+uint32_t lvgl_handed_px(void);        // pixels copied to the screen for the last picture
 
 #ifdef __cplusplus
 }

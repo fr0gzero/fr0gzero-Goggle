@@ -1,6 +1,9 @@
 #include "fr0g_hud.h"
 #include "fr0g_hud_int.h"
+#include "core/app_state.h"
+#include "core/fr0g_note.h"
 #include "ui/page_common.h"
+#include "ui/ui_porting.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -8,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #define FR0G_PARKED 0   // 6.0: Gouache, Amber, Arcade, Swiss, Pit, the analog themes, Pinball, Old Navy, Scope
 
@@ -326,6 +330,12 @@ static void make_gimbal(hud_t *u, lv_obj_t *bar, int k, int x, int y, const char
 #undef S
 }
 
+// nothing here scrolls: without this, where the scrollbars would go is worked out for every box in every picture
+static void still(lv_obj_t *o) {
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++)
+        still(lv_obj_get_child(o, (int32_t)i));
+}
 void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
     hud_t *u = &U[fhd];
     const float s = fhd ? 1.5f : 1.0f;
@@ -610,6 +620,7 @@ void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
         if (dp && dp->driver && !dp->driver->monitor_cb)
             dp->driver->monitor_cb = hud_monitor;
     }
+    still(parent);
 #undef S
 }
 
@@ -1103,9 +1114,86 @@ static void boot_update(uint32_t ms, bool armed) {
         BOOT.ok[0] = 2;
     BOOT.n = n;
 }
+static bool in_view;
+static int cpu_file(const char *name, int set) {   // the processor's clock settings, kHz; set = 0 reads
+    char p[96];
+    int v = 0;
+    snprintf(p, sizeof(p), "/sys/devices/system/cpu/cpu0/cpufreq/%s", name);
+    FILE *f = fopen(p, set ? "w" : "r");
+    if (!f)
+        return 0;
+    if (set)
+        fprintf(f, "%d", set);
+    else if (fscanf(f, "%d", &v) != 1)
+        v = 0;
+    fclose(f);
+    return v;
+}
+bool fr0g_hud_in_view(void) { return in_view; }
+// 7.2: what the rest of the goggles does while the HUD is up. Only changes are drawn, and the processor runs at its full 1.1 GHz
+// instead of waiting to be asked; in the menus it goes back to saving power
+static void set_view(bool on) {
+    lvgl_partial_refresh(on);
+    if (on == in_view)
+        return;
+    in_view = on;
+    static int slow, fast;   // kHz
+    if (!fast)
+        slow = cpu_file("scaling_min_freq", 0), fast = cpu_file("cpuinfo_max_freq", 0);
+    if (slow > 0 && fast > slow)
+        cpu_file("scaling_min_freq", on ? fast : slow);   // the goggles' own overheating limit still wins
+}
+
+// Real numbers from real flights: every 10 s, how often the HUD was drawn and what it cost. Once per start, sitting on the ground, a
+// few pictures are drawn the old way as well, to compare
+static struct {
+    uint32_t n, late, gap_max, think, draw, draw_max, old_n, old_draw;
+    uint64_t px, t0, last;
+} perf;
+static uint64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
+}
+static void perf_note(uint64_t a, uint64_t b, uint64_t c, bool old) {   // started, worked out, drawn
+    if (old) {
+        perf.old_n++, perf.old_draw += (uint32_t)(c - b), perf.last = 0;
+        return;
+    }
+    const uint32_t gap = perf.last ? (uint32_t)(c - perf.last) : 0, d = (uint32_t)(c - b);
+    perf.last = c, perf.t0 = perf.t0 ? perf.t0 : c;
+    perf.n++, perf.late += gap > 25000, perf.gap_max = gap > perf.gap_max ? gap : perf.gap_max;
+    perf.think += (uint32_t)(b - a), perf.draw += d, perf.draw_max = d > perf.draw_max ? d : perf.draw_max, perf.px += lvgl_handed_px();
+    if (c - perf.t0 < 10000000u)
+        return;
+    const uint32_t n = perf.n;
+    fr0g_note("/mnt/extsd/AR/hud.txt", "HUD %.1f times/s, longest gap %u ms, late %u | work it out %u us, draw and copy %u us (worst %u) | %u%% of the screen touched | the old way %u us | cpu %d MHz | %s, %s\n",
+              (n - 1) * 1e6 / (double)(c - perf.t0), perf.gap_max / 1000, perf.late, perf.think / n, perf.draw / n, perf.draw_max,
+              (unsigned)(perf.px * 100 / n / (uint64_t)(lv_disp_get_hor_res(NULL) * lv_disp_get_ver_res(NULL))), perf.old_n ? perf.old_draw / perf.old_n : 0,
+              cpu_file("scaling_cur_freq", 0) / 1000, D.flags & 1 ? "armed" : "on the ground", lv_disp_get_hor_res(NULL) > 1400 ? "1080p" : "720p");
+    memset(&perf, 0, sizeof(perf));
+}
+static void hud_tick(lv_timer_t *tm);
 static void tick(lv_timer_t *tm) {
+    const uint64_t a = now_us();
+    hud_tick(tm);
+    if (!in_view) {
+        perf.last = perf.t0 = 0, perf.n = 0;
+        return;
+    }
+    static int old_way;   // pictures still to be drawn the old way: 8 of them, 15 s in, unless he's flying by then
+    static uint32_t seen;
+    if (++seen == 900 && !(D.flags & 1))
+        old_way = 8;
+    if (old_way)
+        old_way--, lvgl_partial_refresh(false);
+    const uint64_t b = now_us();
+    lv_refr_now(lv_disp_get_default());   // now, not up to 10 ms later
+    perf_note(a, b, now_us(), !lvgl_is_partial());
+}
+static void hud_tick(lv_timer_t *tm) {
     const uint32_t ms = now_ms();
-    {   // adapt the HUD rate to the measured redraw cost
+    {   // adapt the HUD rate to the measured redraw cost: 60 a second unless this goggle can't keep up
         static uint32_t adapt_ms = 0;
         if (tm && ms - adapt_ms > 500) {
             adapt_ms = ms;
@@ -1120,6 +1208,7 @@ static void tick(lv_timer_t *tm) {
     fr0g_otxt_tick(ms);
     // hold the HUD through short video/OSD dropouts instead of blinking it off
     const bool live = (int32_t)(ms - seen_ms) < 3000;
+    set_view(live && g_app_state == APP_STATE_VIDEO);
     static uint32_t prev_seen = 0;
     static bool hist_init = false;
     if (seen_ms != prev_seen) {

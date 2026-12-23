@@ -26,6 +26,9 @@ endif()
 option(HDZ_GOGGLE2 "Target Goggles2" OFF)
 if (HDZ_GOGGLE2)
 	set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -DHDZGOGGLE2=1")
+	if(NOT EMULATOR_BUILD)   # fr0gOS: build for the processor it has (two Cortex-A7s with NEON), not for any ARM
+		set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -mcpu=cortex-a7 -mfpu=neon-vfpv4 -fno-math-errno -Wno-psabi")
+	endif()
 	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/mkapp/app/platform "HDZGOGGLE2")
 endif()
 

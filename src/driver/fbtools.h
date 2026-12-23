@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 #include <linux/fb.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -28,6 +29,10 @@ int fb_close(PFBDEV pFbdev);
 int get_display_depth(PFBDEV pFbdev);
 void fb_memset(void *addr, int c, size_t len);
 void fb_sync(PFBDEV pFbdev);
+// do writes to the screen's memory wait in the processor's cache? Measured once: read back, a cache gives hundreds of MB/s, the bare
+// memory a few dozen (36 to 123 on the Goggle 2). fb_read_speed: what it was, 0 = not measured yet
+bool fb_cached(PFBDEV pFbdev);
+uint32_t fb_read_speed(void);
 
 #ifdef __cplusplus
 }

@@ -174,3 +174,98 @@ const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
     }
     return &out;
 }
+
+/* ---- the cracked visor ---- */
+#define CR_MAX 9000            /* dots of 2 x 2 in one crack */
+#define CR_CLEAR 130           /* this far round the middle of the picture stays whole */
+typedef struct { int16_t x, y; uint8_t far, kind; } cr_dot;      /* far: 0 at the hit, 255 at the tips. kind: 0 shadow, 1 glass, 2 bright edge */
+static struct { cr_dot d[CR_MAX]; int n; uint32_t at; bool on; } CR[3];
+void fx_crack_clear(void) {
+    for (int i = 0; i < 3; i++) CR[i].on = false;
+}
+typedef struct { int k; ad_box c; float mx, my, hx, hy, reach; } cr_pen;
+static bool cr_line(const cr_pen *q, float x0, float y0, float x1, float y1, int wide) {   /* false: it ran into the clear middle or off the picture */
+    const float len = hypotf(x1 - x0, y1 - y0), sx = (x1 - x0) / len, sy = (y1 - y0) / len;
+    for (float t = 0; t < len; t += 1.5f) {
+        const float x = x0 + sx * t, y = y0 + sy * t, far = hypotf(x - q->hx, y - q->hy) / q->reach * 255;
+        if (hypotf(x - q->mx, y - q->my) < CR_CLEAR || x < (float)q->c.x0 || y < (float)q->c.y0 || x >= (float)q->c.x1 - 2 || y >= (float)q->c.y1 - 2) return false;
+        for (int w = -1; w <= wide && CR[q->k].n < CR_MAX; w++)   /* across: shadow, bright edge, glass */
+            CR[q->k].d[CR[q->k].n++] = (cr_dot){(int16_t)(x - sy * (float)w * 2), (int16_t)(y + sx * (float)w * 2), (uint8_t)(far > 255 ? 255 : far), w < 0 ? 0 : w ? 1 : 2};
+    }
+    return true;
+}
+void fx_crack_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
+    enum { ARMS = 9 };
+    int k = 0;
+    for (int i = 0; i < 3; i++) {   /* a free one, or the oldest */
+        if (!CR[i].on) { k = i; break; }
+        if (ms - CR[i].at > ms - CR[k].at) k = i;
+    }
+    uint32_t h = (seed + 1) * 2654435761u | 1;
+    for (int i = 0; i < 4; i++) rnd(&h);
+#define R01 ((float)(rnd(&h) >> 8 & 1023) / 1023)
+    cr_pen q = {k, p->clip, (float)(p->clip.x0 + p->clip.x1) * .5f, (float)(p->clip.y0 + p->clip.y1) * .5f, 0, 0, 430};
+    q.hx = q.mx + (R01 < .5f ? -1.0f : 1.0f) * (230 + 110 * R01), q.hy = q.my + (R01 < .7f ? -1.0f : .6f) * (110 + 130 * R01);   /* mostly high up, clear of the gun */
+    CR[k].n = 0, CR[k].at = ms, CR[k].on = true;
+    float web[3][ARMS][2];
+    bool has[3][ARMS] = {{false}};
+    static const float RING[3] = {22, 52, 96};
+    for (int a = 0; a < ARMS; a++) {
+        const float dir = ((float)a + .7f * R01) * 6.2832f / ARMS, reach = 130 + 300 * R01 * R01 + (a % 3 ? 0 : 90);
+        float x = q.hx, y = q.hy, go = dir, d = 0;
+        int ring = 0;
+        while (d < reach) {
+            const float st = ring < 3 ? RING[ring] - d : 26 + 26 * R01, nx = x + cosf(go) * st, ny = y + sinf(go) * st;
+            if (!cr_line(&q, x, y, nx, ny, d < 50 ? 2 : d < 150 ? 1 : 0)) break;
+            x = nx, y = ny, d += st;
+            if (ring < 3) web[ring][a][0] = x, web[ring][a][1] = y, has[ring][a] = true, ring++;
+            else if (R01 < .28f) {   /* a splinter off to the side */
+                const float g2 = go + (R01 < .5f ? -.8f : .8f), l = 24 + 46 * R01;
+                cr_line(&q, x, y, x + cosf(g2) * l, y + sinf(g2) * l, 0);
+            }
+            go = dir + (R01 - .5f) * .75f;
+        }
+    }
+    for (int r = 0; r < 3; r++)   /* the web round the hit, with gaps */
+        for (int a = 0; a < ARMS; a++) {
+            const int b = (a + 1) % ARMS;
+            if (has[r][a] && has[r][b] && R01 < (r ? .62f : .9f)) cr_line(&q, web[r][a][0], web[r][a][1], web[r][b][0], web[r][b][1], r ? 0 : 1);
+        }
+#undef R01
+}
+int fx_crack_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
+    static const uint32_t COL[3] = {0xff0c1016, 0xffa8c4d8, 0xfff6fcff};
+    enum { GX = 6, GY = 4 };
+    ad_box cell[GX * GY];
+    for (int i = 0; i < GX * GY; i++) cell[i] = (ad_box){32767, 32767, 0, 0};
+    const int cw = (p->clip.x1 - p->clip.x0 + GX - 1) / GX, ch = (p->clip.y1 - p->clip.y0 + GY - 1) / GY;
+    bool any = false;
+    if (!ready) start();
+    for (int k = 0; k < 3; k++) {
+        if (!CR[k].on) continue;
+        const uint32_t age = ms - CR[k].at;
+        if (age >= FX_CRACK_MS) { CR[k].on = false; continue; }
+        /* shoots out in 80 ms, holds, then closes from the tips while it crumbles */
+        const float heal = age < 1500 ? 0 : (float)(age - 1500) / (FX_CRACK_MS - 1500);
+        const int lim = age < 80 ? (int)age * 255 / 80 : (int)(256 * (1 - heal * heal)), keep = heal <= 0 ? 256 : (int)(256 * (1 - heal));
+        for (int pass = 0; pass < 3; pass++)   /* shadows first, bright edges last */
+            for (int i = 0; i < CR[k].n; i++) {
+                const cr_dot *d = &CR[k].d[i];
+                if (d->kind != pass || d->far > lim) continue;
+                if (d->x < p->clip.x0 || d->y < p->clip.y0 || d->x + 2 > p->clip.x1 || d->y + 2 > p->clip.y1) continue;
+                if (cloud[(d->y >> 1) % N * N + (d->x >> 1) % N] >= keep) continue;
+                uint32_t *o = p->px + d->y * p->stride + d->x;
+                o[0] = o[1] = o[p->stride] = o[p->stride + 1] = COL[pass];
+                ad_box *c = &cell[(d->y - p->clip.y0) / ch * GX + (d->x - p->clip.x0) / cw];
+                if (d->x < c->x0) c->x0 = d->x;
+                if (d->y < c->y0) c->y0 = d->y;
+                if (d->x + 2 > c->x1) c->x1 = d->x + 2;
+                if (d->y + 2 > c->y1) c->y1 = d->y + 2;
+                any = true;
+            }
+    }
+    int n = 0;
+    for (int i = 0; any && i < GX * GY; i++)
+        if (cell[i].x1 > cell[i].x0) out[n++] = cell[i];
+    return n;
+}

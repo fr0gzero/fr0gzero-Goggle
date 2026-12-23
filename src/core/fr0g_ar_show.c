@@ -28,11 +28,12 @@
 
 #include "ar/ar_game.h"
 #include "ar/ar_share.h"
+#include "core/fr0g_note.h"
 
 #define W  1280
 #define H  720
-#define PX 160
-#define PW 960
+#define PX FR0G_AR_X0
+#define PW (FR0G_AR_X1 - FR0G_AR_X0)
 
 extern FBDEV fbdev;
 extern volatile float fr0g_radio_ch[16];
@@ -41,7 +42,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on, want;       // want: the monsters are waiting for the screen
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
-#define MAXB (2 * AG_MAX + 11)        // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
+#define MAXB (AG_BOXES + 1)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
 static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
@@ -83,6 +84,8 @@ static bool glows(int y, int step) {
     return step && y % step == 0;
 }
 static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
+    if (!fb_row[y])   // pushed off the edge by the screen shift
+        return false;
     int16_t s[2 * MAXB][2];
     static uint32_t line[W];
     const uint32_t *restrict p = plane + y * W, *restrict u = under + y * W;
@@ -103,6 +106,7 @@ static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written o
 }
 static uint32_t ago(uint32_t at) { return on && at ? (uint32_t)(ar_now_us() / 1000) - at : 1u << 30; }
 fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gat, ev_gun}; }
+bool fr0g_ar_on(void) { return on; }
 void fr0g_ar_lock(void) {
     if (on)
         pthread_mutex_lock(&mx);
@@ -169,28 +173,8 @@ static ad_box digits(uint32_t v, int x, int y, int k, uint32_t c) {
                     plane[(y + j) * W + x + i] = c, plane[(y + j + 2) * W + x + i + 2] = plane[(y + j + 2) * W + x + i + 2] ? plane[(y + j + 2) * W + x + i + 2] : 0xff101810;
     return (ad_box){x0, y, x + 2, y + 7 * k + 2};
 }
-// Handing rows over costs the goggles 2 to 5 ms, and is only needed if writes to the screen's memory wait in the processor's cache. Reading it
-// back tells: from a cache it comes at hundreds of MB/s, straight from the memory chip at a few dozen. No cache: nothing to hand over.
-static int fb_cached = -1;
-static uint32_t fb_speed;
-static void test_fb(void) {
-    static uint32_t row[W];
-    uint64_t t = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        t = ar_now_us();
-        for (int y = 300; y < 316; y++)
-            if (fb_row[y]) {
-                memcpy(row, fb_row[y], sizeof(row));
-                __asm__ volatile("" : : "r"(row) : "memory");   // really do it
-            }
-        t = ar_now_us() - t;
-    }
-    fb_speed = (uint32_t)(16u * sizeof(row) / (t ? t : 1)), fb_cached = fb_speed > 300;   // 111 on the Goggle 2, 746 from its cache
-}
 static void sync_rows(int y0, int y1) {
-    if (fb_cached < 0 && fb_row[300] && fb_row[315])
-        test_fb();
-    if (!fb_cached) {
+    if (!fb_cached(&fbdev)) {   // the Goggle 2: nothing waits in a cache, so there is nothing to hand over
         __sync_synchronize();
         return;
     }
@@ -320,7 +304,7 @@ static void *show_proc(void *arg) {
             dirty = ad_join(dirty, old_b[i]);
         if (glow_now || glow_old)
             dirty = (ad_box){PX, 0, PX + PW, H};
-        if (video && dirty.y1 > dirty.y0 && fb_row[dirty.y0] && fb_row[dirty.y1 - 1]) {
+        if (video && dirty.y1 > dirty.y0) {
             int from = -1, to = -1;   // one hand-over from the first changed row to the last: it takes the goggles 2 ms whatever the size, so never do it in pieces
             for (int y = dirty.y0; y < dirty.y1; y++)
                 if (put_row(y))
@@ -351,12 +335,8 @@ static void *show_proc(void *arg) {
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
-            FILE *f = fopen(AR_DIR "/show.txt", "a");
-            if (f) {
-                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s\n", (double)n * 1e6 / (double)(now - t_log),
-                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_speed);
-                fclose(f);
-            }
+            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s\n", (double)n * 1e6 / (double)(now - t_log),
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed());
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }

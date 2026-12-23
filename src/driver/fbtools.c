@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -92,6 +93,27 @@ void fb_sync(PFBDEV pFbdev) {
     pFbdev->fb_var.reserved[2] = w;
     pFbdev->fb_var.reserved[3] = h;
     ioctl(pFbdev->fb, FBIOPAN_DISPLAY, &pFbdev->fb_var);
+}
+
+static uint32_t read_speed;
+uint32_t fb_read_speed(void) { return read_speed; }
+bool fb_cached(PFBDEV pFbdev) {
+    if (!read_speed && pFbdev->fb_mem) {
+        static uint8_t copy[32768];
+        uint32_t best = 0xffffffff;
+        for (int pass = 0; pass < 5; pass++) {   // the first pass fills the cache, if there is one; the best of the rest wasn't interrupted
+            struct timespec a, b;
+            clock_gettime(CLOCK_MONOTONIC, &a);
+            memcpy(copy, (uint8_t *)pFbdev->fb_mem + 300 * 5120, sizeof(copy));
+            __asm__ volatile("" : : "r"(copy) : "memory");   // really do it
+            clock_gettime(CLOCK_MONOTONIC, &b);
+            const uint32_t us = (uint32_t)((b.tv_sec - a.tv_sec) * 1000000 + (b.tv_nsec - a.tv_nsec) / 1000);
+            best = us < best ? us : best;
+        }
+        read_speed = (uint32_t)sizeof(copy) / (best ? best : 1);
+        read_speed = read_speed ? read_speed : 1;
+    }
+    return read_speed > 300;
 }
 
 int fb_clean() {

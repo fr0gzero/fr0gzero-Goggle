@@ -38,6 +38,7 @@
 #include "ui/page_scannow.h"
 #include "ui/ui_image_setting.h"
 #include "ui/ui_porting.h"
+#include "util/time.h"
 
 extern const lv_font_t conthrax_26;
 extern const lv_font_t robotomono_26;
@@ -738,6 +739,23 @@ void osd_hdzero_update(void) {
 
     if (fhd_change())
         return;
+
+    // fr0gOS 7.2: while the HUD is up it draws all of this itself. The code below would load every icon again on every pass, show it
+    // and hide it, a couple of hundred times a second, and each of those redraws the screen
+    if (fr0g_hud_in_view() && !g_setting.storage.selftest) {
+        static uint32_t last;
+        static bool prompt;
+        const bool changing = channel_osd_mode & 0x80;   // the "To R2?" question when the channel dial turns
+        if (time_ms() - last >= 40) {
+            last = time_ms();
+            rtc_get_clock_osd_str(clock_date, sizeof(clock_date), clock_time, sizeof(clock_time), clock_format, sizeof(clock_format));
+            if (changing || prompt)
+                osd_channel_show(changing);
+            prompt = changing;
+            fr0g_gog_update(g_source_info.source == SOURCE_HDZERO);
+        }
+        return;
+    }
 
     // if the user is in the osd element position settings, show all elements
     if (g_app_state == APP_STATE_OSD_ELEMENT_PREV) {

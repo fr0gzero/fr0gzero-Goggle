@@ -2,7 +2,10 @@
 // fr0gOS live AR: draws the monsters over the live picture, in the HUD's own framebuffer, between HUD refreshes
 #include <stdbool.h>
 #include <stdint.h>
+#define FR0G_AR_X0 160    // the picture, in a 1280 wide screen: nothing is drawn outside it
+#define FR0G_AR_X1 1120
 void fr0g_ar_start(void);
+bool fr0g_ar_on(void);
 // for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none); gat: it was the minigun
 typedef struct {
     uint32_t shot, kill, got, hurt;

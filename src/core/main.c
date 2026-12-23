@@ -12,6 +12,7 @@
 #include <minIni.h>
 
 #include "core/fr0g_ar_show.h"
+#include "core/fr0g_hud.h"
 #include "lang/language.h"
 
 #ifdef EMULATOR_BUILD
@@ -231,10 +232,10 @@ int main(int argc, char *argv[]) {
         ims_update();
         ui_osd_element_pos_update();
         ht_detect_motion();
-        lv_timer_handler();
+        const uint32_t next = lv_timer_handler();   // ms until there is something to do
         source_status_timer();
         pthread_mutex_unlock(&lvgl_mutex);
-        usleep(5000);
+        usleep(!fr0g_hud_in_view() || next > 5 ? 5000 : next < 1 ? 1000 : next * 1000);   // fr0gOS: on time for the next HUD picture
         gif_cnt++;
     }
     return 0;

@@ -80,6 +80,7 @@ void ag_init(ar_game *g, const ar_lens *l, float ox, float oy, const float up[3]
     memset(g, 0, sizeof *g);
     g->lens = *l, g->ox = ox, g->oy = oy, g->unit = unit;
     memcpy(g->up, up, sizeof g->up);
+    fx_crack_clear();
     g->rng = 0x6b8b4567u, g->reach = .5f, g->wall = -1;
     new_run(g);
 }
@@ -466,6 +467,12 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
     return used;
 }
 /* Flying: nothing in the way. A monster shows: the gun comes up. Gone for a while: it goes down again, once it has finished pumping. */
+/* the visor is in front of everything but the panels and the words */
+static ad_box cracks(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used) {
+    ad_box b[FX_CRACK_BOXES];
+    for (int i = 0, n = fx_crack_draw(p, ms, b); i < n && g->nbox < AG_BOXES; i++) keep(g, b[i], &used);
+    return used;
+}
 static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, bool seen) {
     g->gun_box = (ad_box){0, 0, 0, 0};
     const uint32_t dt = g->last_ms && ms - g->last_ms < 100 ? ms - g->last_ms : 0;
@@ -490,8 +497,9 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
     if (up) g->lift += (float)dt / RAISE_MS;
     else if (!busy) g->lift -= (float)dt / LOWER_MS;
     g->lift = g->lift < 0 ? 0 : g->lift > 1 ? 1 : g->lift;
-    if (g->lift <= 0) return used;
+    if (g->lift <= 0) return cracks(g, ms, p, used);
     g->gun_box = draw_gun(g, ms, p);
+    used = cracks(g, ms, p, used);
     draw_ammo(g, ms, p, &used);
     return ad_join(used, g->gun_box);
 }
@@ -585,7 +593,7 @@ static void throw_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const int *o
 #define BALL_M .24f       /* across */
 #define BALL_HIT .27f     /* closer than this to the camera is a hit */
 enum { BURST_MS = 85 };
-static void balls_step(ar_game *g, uint32_t ms, uint32_t dt, const ar_se3 *pose) {
+static void balls_step(ar_game *g, uint32_t ms, uint32_t dt, const ar_se3 *pose, const ad_plane *p) {
     float c[3];
     if (pose) eye_at(pose, c);
     for (int b = 0; b < AG_BALLS; b++) {
@@ -598,7 +606,7 @@ static void balls_step(ar_game *g, uint32_t ms, uint32_t dt, const ar_se3 *pose)
         for (int k = 0; k < 3; k++) { const float e = q->p[k] - c[k]; d2 += e * e, along += e * q->v[k], v2 += q->v[k] * q->v[k]; }
         const float r = BALL_HIT * g->unit;
         if (!g->down && !q->missed && d2 < r * r) {
-            q->on = false, g->hurt_at = ms ? ms : 1, g->hp -= AG_BALL_HURTS, say(g, AGE_OUCH);
+            q->on = false, g->hurt_at = ms ? ms : 1, g->hp -= AG_BALL_HURTS, say(g, AGE_OUCH), fx_crack_add(p, ms, dice(g));
             if (g->hp <= 0) g->hp = 0, g->down = true, g->over_at = ms ? ms : 1, g->want = false, say(g, AGE_OVER);
         } else if (along > 0 && !q->missed) q->missed = true, g->score += 50;   /* gone past: well dodged */
         if (along > .6f * g->unit * sqrtf(v2)) q->on = false;
@@ -689,7 +697,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (m->vis < 0) m->vis = 0;
     }
     if (gone_by) used = draw_ghosts(g, ms, p, used);
-    if (g->hostile) balls_step(g, ms, dt, pose);
+    if (g->hostile) balls_step(g, ms, dt, pose, p);
     if (pose && g->ball_wall != g->wall) {   /* another wall, another map */
         for (int i = 0; i < AG_BALLS; i++) g->ball[i].on = false;
         g->ball_wall = g->wall;

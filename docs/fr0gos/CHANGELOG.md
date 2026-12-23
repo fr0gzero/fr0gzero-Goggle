@@ -2,6 +2,15 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.2
+- Much lighter HUD: only what changed is drawn and copied to the screen, instead of the whole screen for every moving stick dot. In a simulated flight that is 15% of the pixels at 720p. The HUD is drawn as soon as it is worked out, up to 60 times a second.
+- While the HUD is up, the goggles' own hidden icons and status bar stop being reloaded on every pass, and the processor stays at full speed.
+- The whole app is built for the goggles' own processor (Cortex-A7 with NEON).
+- Logs are written by a background thread, so a busy SD card can't hold up the drawing. Timings go to AR/hud.txt.
+- Slanted letters no longer rely on a full redraw to keep their right-hand edge (fixed in LVGL).
+- Live AR: getting hit cracks the visor. The cracks shoot out from the edge, stay off the middle of the view, and heal in about three seconds.
+- Live AR: a monster touching the top edge while the screen shift was active could make a picture be skipped.
+
 ## 7.1
 - Theme menu: while a quad starts up, throttle down and hold the right stick right for a second. Right stick left = Apex, right = Retro. It keeps your pick, and arming shuts it. Retro is the look that was called Arcade.
 

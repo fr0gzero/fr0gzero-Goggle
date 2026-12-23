@@ -97,8 +97,10 @@ LV_ATTRIBUTE_FAST_MEM void lv_draw_label(lv_draw_ctx_t * draw_ctx, const lv_draw
     if(txt == NULL || txt[0] == '\0')
         return;
 
-    lv_area_t clipped_area;
-    bool clip_ok = _lv_area_intersect(&clipped_area, coords, draw_ctx->clip_area);
+    /*fr0gOS: slanted letters reach out of their box, by the same quarter of the line height that lv_label allows for*/
+    lv_area_t clipped_area, reach = *coords;
+    lv_area_increase(&reach, lv_font_get_line_height(font) / 4, lv_font_get_line_height(font) / 4);
+    bool clip_ok = _lv_area_intersect(&clipped_area, &reach, draw_ctx->clip_area);
     if(!clip_ok) return;
 
     lv_text_align_t align = dsc->align;

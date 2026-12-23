@@ -32,34 +32,82 @@ typedef enum {
 
 FBDEV fbdev;
 static lv_disp_draw_buf_t draw_buf;
-static lv_color_t disp_buf[DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD * 4];
+static lv_color_t disp_buf[DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD];
 static lv_disp_drv_t disp_drv;
 static orbit_state_t disp_orbit_state = ORBIT_NONE;
 static int disp_orbit_x, disp_orbit_y;
 static lv_disp_t *disp;
+uint32_t time_ms(void);
 
-static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p) {
-    static int orbit_flush = 0;
-
-    // Manipulates the orbiting speed
-    if (++orbit_flush % 500 == 0) {
-        disp_orbit_state |= ORBIT_FLUSH;
-    }
+// fr0gOS 7.2: the draw buffer always holds the complete picture, so only what changed has to be drawn and copied. Copying
+// it all takes 7 ms at 720p and 17 ms at 1080p on the Goggle 2, and drawing it all about as long again.
+static bool hand_all = true;    // the next picture goes over whole: first one, new resolution, or the screen shift has moved
+static uint32_t hand_px;        // pixels copied for the last picture
 
 #ifndef EMULATOR_BUILD
-    fr0g_ar_lock();   // fr0gOS live AR draws into the same picture between refreshes
-    for (lv_coord_t y = area->y1 + disp_orbit_y; y <= area->y2; y++) {
-        fbdev.fb_mem_offset = (y * (disp_drv.hor_res - DISP_OVERSCAN) + disp_orbit_x) * 4;
-        fbdev.fb_fix.smem_len = 4 * (area->x2 - area->x1 + 1 - DISP_OVERSCAN);
-        if (!fr0g_ar_row(y, (const uint32_t *)color_p, (uint32_t *)(fbdev.fb_mem + fbdev.fb_mem_offset), disp_drv.hor_res - DISP_OVERSCAN))
-            memcpy(fbdev.fb_mem + fbdev.fb_mem_offset, ((char *)color_p), fbdev.fb_fix.smem_len);
-        color_p += (area->x2 - area->x1 + 1);
+static void hand_over(const lv_color_t *pic, const lv_area_t *a) {
+    const int w = disp_drv.hor_res, shown = w - DISP_OVERSCAN;
+    const int x0 = a->x1 < 0 ? 0 : a->x1, x1 = a->x2 + 1 > shown ? shown : a->x2 + 1;
+    const int y0 = a->y1 < 0 ? 0 : a->y1, y1 = a->y2 + 1 > disp_drv.ver_res - disp_orbit_y ? disp_drv.ver_res - disp_orbit_y : a->y2 + 1;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    const bool bars_only = shown == DISP_HOR_RES_HD && (x1 <= FR0G_AR_X0 || x0 >= FR0G_AR_X1);   // live AR only draws in the picture
+    fr0g_ar_lock();
+    for (int y = y0; y < y1; y++) {
+        const uint32_t *from = (const uint32_t *)pic + y * w;
+        uint32_t *to = (uint32_t *)fbdev.fb_mem + (y + disp_orbit_y) * shown + disp_orbit_x;
+        if (bars_only || !fr0g_ar_row(y + disp_orbit_y, from, to, shown))
+            memcpy(to + x0, from + x0, (size_t)(x1 - x0) * 4);
         if (y % 24 == 0)
             fr0g_ar_breathe();
     }
     fr0g_ar_unlock();
+    hand_px += (uint32_t)((x1 - x0) * (y1 - y0));
+}
+#endif
 
-    fb_sync(&fbdev);
+// on: draw and copy only what changed. For the HUD; the goggles' own menus keep redrawing everything, as they always have
+void lvgl_partial_refresh(bool on) {
+    if (disp_drv.direct_mode == on)
+        return;
+    disp_drv.direct_mode = on, disp_drv.full_refresh = !on;
+    hand_all = true;
+    if (disp)
+        lv_obj_invalidate(lv_scr_act());   // one whole picture, instead of one for each bit that was waiting
+}
+bool lvgl_is_partial(void) { return disp_drv.direct_mode; }
+uint32_t lvgl_handed_px(void) { return hand_px; }
+
+static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p) {
+    if (drv->direct_mode && !lv_disp_flush_is_last(drv)) {   // all areas are drawn first, then go over together
+        lv_disp_flush_ready(drv);
+        return;
+    }
+    static uint32_t orbit_ms;   // the picture moves a pixel now and then, to spare the OLEDs
+    if (time_ms() - orbit_ms > 16000) {
+        orbit_ms = time_ms();
+        disp_orbit_state |= ORBIT_FLUSH;
+    }
+
+#ifndef EMULATOR_BUILD
+    static bool ar_was;   // the game learns where the rows are, and what is on them, from a whole picture
+    const bool ar = fr0g_ar_on();
+    if (ar != ar_was)
+        ar_was = ar, hand_all = true;
+    const lv_disp_t *d = _lv_refr_get_disp_refreshing();
+    const bool all = hand_all || !drv->direct_mode || !d;
+    hand_all = false, hand_px = 0;
+    if (all)
+        hand_over(color_p, area);
+    else
+        for (int i = 0; i < d->inv_p; i++)
+            if (!d->inv_area_joined[i])
+                hand_over(color_p, &d->inv_areas[i]);
+
+    if (all || fb_cached(&fbdev))
+        fb_sync(&fbdev);
+    else
+        __sync_synchronize();   // the screen's memory isn't cached: there is nothing to push out, and asking costs 2 ms
 #else
     SDL_LockMutex(global_sdl_mutex);
     SDL_Rect
@@ -86,6 +134,7 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
     SDL_UnlockMutex(global_sdl_mutex);
 #endif
 
+    const int orbit_x = disp_orbit_x, orbit_y = disp_orbit_y;
     if (disp_orbit_state & ORBIT_FLUSH) {
         disp_orbit_state &= ~ORBIT_FLUSH;
 
@@ -106,7 +155,7 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
         } else if (disp_orbit_state & ORBIT_U && disp_orbit_y > 0) {
             disp_orbit_y -= 1;
             if (disp_orbit_y == 0) {
-                disp_orbit_state &= !ORBIT_U;
+                disp_orbit_state &= ~ORBIT_U;
                 disp_orbit_state |= ORBIT_L;
             }
         } else if (disp_orbit_state & ORBIT_L && disp_orbit_x > 0) {
@@ -118,7 +167,9 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
         }
     }
 
-    lv_disp_flush_ready(disp);
+    if (orbit_x != disp_orbit_x || orbit_y != disp_orbit_y)
+        hand_all = true;
+    lv_disp_flush_ready(drv);
 }
 
 int lvgl_init_porting() {
@@ -131,7 +182,7 @@ int lvgl_init_porting() {
     }
     LOGI("register disp drv");
 
-    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD * 4);
+    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD);
 
     lv_disp_drv_init(&disp_drv);
 #else
@@ -174,7 +225,7 @@ int lvgl_init_porting() {
 
 int lvgl_switch_to_720p() {
     lvgl_screen_orbit(false);
-    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_HD * DRAW_VER_RES_HD * 4);
+    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_HD * DRAW_VER_RES_HD);
     disp_drv.draw_buf = &draw_buf;
     disp_drv.hor_res = DRAW_HOR_RES_HD;
     disp_drv.ver_res = DRAW_VER_RES_HD;
@@ -185,7 +236,7 @@ int lvgl_switch_to_720p() {
 
 int lvgl_switch_to_1080p() {
     lvgl_screen_orbit(false);
-    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD * 4);
+    lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD);
     disp_drv.draw_buf = &draw_buf;
     disp_drv.hor_res = DRAW_HOR_RES_FHD;
     disp_drv.ver_res = DRAW_VER_RES_FHD;
@@ -195,6 +246,7 @@ int lvgl_switch_to_1080p() {
 }
 
 void lvgl_screen_orbit(bool enable) {
+    hand_all = true;
     if (enable) {
         disp_orbit_state = ORBIT_D;
     } else {

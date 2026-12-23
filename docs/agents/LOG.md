@@ -12,6 +12,19 @@ Format:
 
 ---
 
+## 2026-12-23 19:29 AEDT - Claude (Dev chat) - STATUS: working - 7.2 PERFORMANCE + CRACKED VISOR
+Why: Tom saw the overlay and the stick dots lag. Cause: LVGL ran with full_refresh, so one moving dot redrew and copied the whole screen, and then the HUD slowed itself to 30 a second.
+Changed (branch fr0g-ar):
+- src/ui/ui_porting.c: while the HUD is up, LVGL direct mode; only changed areas are drawn and copied (lvgl_partial_refresh). Whole copies still happen for the first picture, a resolution change, the screen shift and when live AR starts. No cache sync on partial copies when the screen memory is uncached (fb_cached in fbtools).
+- src/core/fr0g_hud.c: draws right after the tick, sets the processor's lowest clock to its highest while the HUD is up, clears SCROLLABLE on the HUD, logs timings to AR/hud.txt.
+- src/core/osd.c, src/ui/ui_statusbar.c: no icon reloads or label rewrites on every pass while the HUD is up.
+- lib/lvgl: labels keep their italic overhang on partial redraws (lv_label.c, lv_draw_label.c); 96 dirty areas instead of 32.
+- CMakeLists.txt: everything built with -mcpu=cortex-a7 -mfpu=neon-vfpv4 for the Goggle 2.
+- src/core/fr0g_note.c: SD card log lines are written on their own thread.
+- Cracked visor after a hit (src/ar/ar_fx.c, ar_game.c).
+Tested on a PC only: the real screen code against a pretend screen, old way and new way, 7 set-ups of 4,800 pictures (both themes, 720p and 1080p, screen shift, live AR drawing, crash, reports, resolution changes): every pixel the same. 15% of the pixels copied at 720p, 14% at 1080p. Game rules and memory checks pass with the cracks in.
+Next / needs Tom: put it on the goggles and fly; hud.txt then has the real numbers, with a few pictures drawn the old way to compare.
+
 ## 2026-12-23 18:20 AEDT - Claude (Dev chat) - STATUS: working - 7.1 THEME MENU
 Changed (branch fr0g-ar): a theme menu for the start-up screen (new src/core/fr0g_menu.c).
 - The start-up screen says how to open it: throttle down, hold the right stick right for a second.

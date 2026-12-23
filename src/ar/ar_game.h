@@ -74,9 +74,10 @@ typedef struct {
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
     ad_box hud_box[3];                       /* ammo counter, message, health: they sit still on the screen, so the tracker has to know */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
-    ad_box box[2 * AG_MAX + 10];                  /* what each monster, and the gun, covered in the last frame */
+    ad_box box[2 * AG_MAX + 34];             /* what each monster, and the gun, covered in the last frame */
     int nbox, shown;                         /* the first `shown` boxes are monsters */
 } ar_game;
+#define AG_BOXES (2 * AG_MAX + 34)           /* the last 24 are for a cracked visor */
 #define AG_SHELLS 4                          /* a full load; a pick-up fills it up again */
 #define AG_BULLETS 50                        /* in a box */
 #define AG_BALL_HURTS 20

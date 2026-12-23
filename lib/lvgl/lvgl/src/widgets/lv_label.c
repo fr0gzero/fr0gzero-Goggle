@@ -748,6 +748,7 @@ static void lv_label_event(const lv_obj_class_t * class_p, lv_event_t * e)
         /*Revert dots for proper refresh*/
         lv_label_revert_dots(obj);
         lv_label_refr_text(obj);
+        lv_obj_refresh_ext_draw_size(obj);   /*fr0gOS: it depends on the font, which may just have been set*/
     }
     else if(code == LV_EVENT_REFR_EXT_DRAW_SIZE) {
         /* Italic or other non-typical letters can be drawn of out of the object.
@@ -842,7 +843,8 @@ static void draw_main(lv_event_t * e)
 
     lv_area_t txt_clip;
     bool is_common = _lv_area_intersect(&txt_clip, &txt_coords, draw_ctx->clip_area);
-    if(!is_common) return;
+    /*fr0gOS: slanted letters reach out of the box. If only that bit needs drawing again, draw it; scrolling text is cut at the box*/
+    if(!is_common && (label->long_mode == LV_LABEL_LONG_SCROLL || label->long_mode == LV_LABEL_LONG_SCROLL_CIRCULAR)) return;
 
     if(label->long_mode == LV_LABEL_LONG_WRAP) {
         lv_coord_t s = lv_obj_get_scroll_top(obj);
