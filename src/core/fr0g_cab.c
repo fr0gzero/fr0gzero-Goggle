@@ -244,7 +244,7 @@ typedef struct {
     int spx[2], spy[2];
     int lamp;                // the quad's front lights: 0 off, 1 high beams, 2 police
     int seg[4];              // the motors' bars, in lit pieces
-    bool fight;              // live AR: sticks, motors and the frog are out of sight while he shoots
+    bool fight;              // live AR: sticks and motors are out of sight while he shoots
     // the four little cells
     float amt;
     bool chg;
@@ -504,11 +504,8 @@ static void show_tick(cab_t *u, const cab_in_t *in) {
     if (wind && u->ban == CB_ARMED && u->fx < 0)   // 7.0: blown back, with the speed lines
         u->fx = CF_SPEED, u->fx_t = now;
     u->blown = wind;
-    u->bob = (int)lrintf(sinf(now / 1000.0f * 3) * 2);
-    int kx, ky;
-    pilot_kick(&kx, &ky);
-    u->bob += ky;
-    u->shake = in->crash && now - u->crash_t < 600 ? (int)lrintf(sinf(now / 1000.0f * 70) * 5) : kx;
+    u->bob = fr0g_ar_fighting() ? 0 : (int)lrintf(sinf(now / 1000.0f * 3) * 2);   // he stands still while he shoots: it saves drawing him 30 times a second
+    u->shake = in->crash && now - u->crash_t < 600 ? (int)lrintf(sinf(now / 1000.0f * 70) * 5) : pilot_kick();
 }
 // 6.6d: the status line is plain pixel text now (Tom: no frames, chevrons or glow round it), wiped on from the left
 static const struct {
@@ -548,7 +545,8 @@ static void r_port(cab_t *u, surf_t *s, item_t *it) {
     blit(s, CAB_SCN[u->scn][sf], 108, 0, 8, 108, 88, it->x0, it->y0, W, H, CPAL);
     // the pilot: 144 x 150 at 1.15x, standing on the bottom edge, bobbing; shaken in a crash
     const int pw = S(166), ph = S(173), px = it->x0 + (W - pw) / 2 + S(u->shake), py = it->y1 - ph + S(u->bob) + S(2);
-    blit(s, pilot_art(u->sprite), 144, 0, 0, 144, 150, px, py, pw, ph, PPAL);
+    const lv_color_t *lit = pilot_pal(u->sprite);   // the muzzle flash on his face
+    blit(s, pilot_art(u->sprite), 144, 0, 0, 144, 150, px, py, pw, ph, lit ? lit : PPAL);
     const int ff = fx_frame(u);
     if (u->fx >= 0 && ff >= 0)   // the effect over the portrait
         blit(s, CAB_FX[u->fx][ff], 110, 0, 0, 110, 48, it->x0 - S(2), it->y0 + S(18), S(220), S(96), CPAL);
@@ -921,6 +919,17 @@ void cab_sticks(int f, uint32_t ms) {
     st[0] = fr0g_gimbal_x(0), st[1] = fr0g_gimbal_y(0), st[2] = fr0g_gimbal_x(1), st[3] = fr0g_gimbal_y(1);
     sticks(u);
 }
+// while he fights, between two whole pictures: just the light on the frog's face
+bool cab_light(int f) {
+    cab_t *u = &CB[f];
+    item_t *it = &u->it[I_PORT];
+    if (!u->made || !u->on || !u->in || !it->valid || !pilot_relight(f))
+        return false;
+    bool wind;
+    u->sprite = pilot_frame(f, &wind), it->key[2] = u->sprite;
+    part(u, I_PORT, it->x0, it->y0, it->x1, it->y1);
+    return true;
+}
 // a stretch of a bar goes dark, or gets its empty panel back
 static void veil(cab_t *u, int side, int y0, int y1, bool dark) {
     surf_t *s = &u->sf[side];
@@ -975,15 +984,14 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
     }
     const int scnf = (int)((ms / 125) % 16), anim8 = (int)(ms / 125);
     const bool fight = fr0g_ar_fighting();
-    if (fight != u->fight) {   // three panels go dark, or come back whole
+    if (fight != u->fight) {   // two panels go dark, or come back whole
         u->fight = fight;
-        for (int k = 0; k < 3; k++) {
-            const int side = k == 1, y0 = S(k == 0 ? 0 : k == 1 ? 652 : 542), y1 = S(k == 0 ? 253 : k == 1 ? 910 : 1080);
+        for (int k = 1; k < 3; k++) {
+            const int side = k == 1, y0 = S(k == 1 ? 652 : 542), y1 = S(k == 1 ? 910 : 1080);
             veil(u, side, y0, y1, fight);
         }
-        u->it[I_PORT].valid = u->it[I_SLH].valid = u->it[I_SRH].valid = u->it[I_STL].valid = u->it[I_STR].valid = u->it[I_MOT].valid = u->it[I_QICO].valid = false;
+        u->it[I_SLH].valid = u->it[I_SRH].valid = u->it[I_STL].valid = u->it[I_STR].valid = u->it[I_MOT].valid = u->it[I_QICO].valid = false;
     }
-    if (!fight)
     KEY(I_PORT, u->scn, scnf, u->sprite, u->bob, u->shake, u->fx, fx_frame(u), 0);
     KEY(I_BAN, u->ban, ban_frame(u), 0, 0, 0, 0, 0, 0);
     KEY(I_THR_M, in->thr, in->thr_pk, u->punch_t && ms - u->punch_t < 220, 0, 0, 0, 0, 0);

@@ -493,6 +493,14 @@ static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) 
     }
     g->hud_box[1] = b, keep(g, b, all);
 }
+/* how bright the gun's own fire is right now, 0 to 3: from the same times as the pictures of it above */
+int ag_light(const ar_game *g, uint32_t ms) {
+    if (!g->last_shot || g->lift <= 0) return 0;
+    const uint32_t s = ms - g->last_shot;
+    if (g->weapon == AG_MINIGUN) return !gat_fires(g, ms) ? 0 : s < 60 ? 3 - (int)(g->shots & 1) : 1;
+    if (g->weapon == AG_ROCKET) return s < 96 ? 3 : s < 144 ? 2 : s < 190 ? 1 : 0;
+    return s < 45 ? 3 : s < 90 ? 2 : s < 130 ? 1 : 0;
+}
 int ag_flash(const ar_game *g, uint32_t ms, bool *red) {
     const uint32_t s = ms - g->got_at, h = ms - g->hurt_at;
     *red = g->hurt_at && h < AG_FLASH_MS + 60 && (!g->got_at || h <= s);

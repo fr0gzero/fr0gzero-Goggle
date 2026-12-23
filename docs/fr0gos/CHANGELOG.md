@@ -2,6 +2,13 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.5
+- Fixed: in 7.4 the live picture and the HUD went black whenever a monster or the gun was on the screen. The game's own display layer sits on a channel that ignores see-through. The game is mixed into the HUD's picture again, as up to 7.3. Do not fly 7.4.
+- Fixed with it: monsters that never got past beaming in. The tracker looks at the same picture as the pilot, so the black screen hid the markers from it.
+- The frog's face lights up with the muzzle flash, on the same picture as the gun's own fire: a scowl for the shotgun, a grin for the minigun, a smirk for the rocket launcher (art by Tom). The drawn-on teeth and grins from 7.0 are gone; for a kill or ammo he uses his own frames.
+- The frog stays in view while you fight.
+- The Like & Sub card waits until the fight is over. It used to land on the health panel.
+
 ## 7.4
 - Live AR has a layer of its own in the display chip. The game is drawn at 640 x 360 in 16 bits, and the chip stretches it over the live picture. That is an eighth of the screen memory for a picture, the game and the HUD no longer wait for each other, and pictures are swapped between two refreshes. `layer 0` in room.txt goes back to the old way.
 - Live AR: the monsters are made of cubes, 24 tall, with real depth.

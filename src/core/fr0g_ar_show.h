@@ -6,10 +6,11 @@
 #define FR0G_AR_X1 1120
 void fr0g_ar_start(void);
 bool fr0g_ar_on(void);
-// for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none); gat: it was the minigun
+// for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none)
 typedef struct {
     uint32_t shot, kill, got, hurt;
-    bool gat, gun;   // gun: the pick-up was the chaingun
+    bool gun;        // the pick-up was the chaingun
+    int weapon, light;   // the gun that fired: 0 shotgun, 1 minigun, 2 rocket launcher; light: how bright its fire is right now, 0 to 3
 } fr0g_mood_t;
 fr0g_mood_t fr0g_ar_mood(void);
 bool fr0g_ar_fighting(void);   // the gun is up, or was a moment ago: the HUD hides what he isn't looking at

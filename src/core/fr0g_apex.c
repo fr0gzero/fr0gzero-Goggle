@@ -2279,8 +2279,8 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
 
     lv_obj_add_flag(u->root, LV_OBJ_FLAG_HIDDEN);
     mk = NULL;
-    // 7.4: what goes dark while he fights: sticks, motors and the frog on the left, stick and log on the right
-    u->dark[0] = fill(R, 0, S(306), u->BAR, S(674) - S(306), AX_BG);
+    // 7.4: what goes dark while he fights: stick and motors on the left, stick and log on the right
+    u->dark[0] = fill(R, 0, S(306), u->BAR, S(584) - S(306), AX_BG);
     u->dark[1] = fill(R, u->SW - u->BAR, S(340), u->BAR, S(644) - S(340), AX_BG);
     lv_obj_add_flag(u->dark[0], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->dark[1], LV_OBJ_FLAG_HIDDEN);
     a_made[fhd] = true;
@@ -2438,12 +2438,15 @@ static bool arc_was = true;
 // 7.4: between two whole pictures only the sticks move. False = they are out of sight, there is nothing to draw
 bool fr0g_apex_sticks(uint32_t ms) {
     bool any = false;
-    if (fr0g_ar_fighting())
-        return false;
+    const bool fight = fr0g_ar_fighting();
     for (int f = 0; f < 2; f++) {
         ax_t *u = &A[f];
         if (!a_made[f] || lv_obj_has_flag(u->root, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(lv_obj_get_parent(u->root), LV_OBJ_FLAG_HIDDEN))
             continue;
+        if (fight) {   // no sticks then, but the muzzle flash on the frog's face can't wait
+            any |= arc_was ? cab_light(f) : pilot_relight(f);
+            continue;
+        }
         if (arc_was)
             cab_sticks(f, ms);
         else
@@ -2472,7 +2475,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             A[f].g_sig = A[f].rot_sig = -1e9f, A[f].gm[0].lx = A[f].gm[1].lx = 9;
     }
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
-    // 7.4: while he fights monsters, the sticks, the motors, the frog and the log are out of sight, and cost nothing
+    // 7.4: while he fights monsters, the sticks, the motors and the log are out of sight, and cost nothing
     const bool fight = fr0g_ar_fighting();
     for (int f = 0; f < 2; f++)
         if (a_made[f])
@@ -3217,7 +3220,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        subcard_tick(&u->card, rc || bt_on ? -1 : card_t);
+        subcard_tick(&u->card, rc || bt_on || fight ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
             const bool on = false;   // 5.6: the cell readout replaces BAT LOW
@@ -3392,8 +3395,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                                    .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C,
                                    .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .recovered = rec_ms, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
             pilot_headless(f, arc_on);
-            if (!fight || arc_on)
-                pilot_tick(f, ms, &pi);
+            pilot_tick(f, ms, &pi);
         }
         {   // 7.0: the cabinet draws its own panels; Apex keeps the overlays, crosshair, boot and report
             cab_show(f, arc_on);

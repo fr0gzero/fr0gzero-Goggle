@@ -97,6 +97,7 @@ typedef struct {
 #define AG_GUN_MS 980                        /* bang to ready */
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */
 int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
+int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 float ag_middle(ag_kind k);   /* metres from its feet to its middle */

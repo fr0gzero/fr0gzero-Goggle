@@ -25,44 +25,19 @@ typedef struct {
 
 #define FRAMES (int)(sizeof(portraits) / sizeof(portraits[0]))
 
-// ---- live AR: he plays along. Teeth gritted while the gun goes, a wide grin for a kill, beaming when he picks ammo up
-static const uint8_t *extra;
-static int n_extra, kick_x, kick_y;
-enum { GF_FLINCH0, GF_FLINCH, GF_GLARE, GF_SQUINT, GF_GRIN0, GF_GRIN1, GF_GRIN, GF_JOY0, GF_JOY, GF_JOY2, GF_WINK, GF_N };
-void pilot_faces(const uint8_t *art, int n) {
-    if (n >= GF_N)
-        extra = art, n_extra = n;
+// ---- live AR: his face in the light of the muzzle flash (Tom's sheet, misc/fr0g/pilot/muzzle_sheet.png): three faces, each lit three ways, with
+// their own colours. On the card: the app has no room for them. Everything else he does in the game is his own frames
+static const uint8_t *lit_art;
+static lv_color_t lit_pal[3][256];
+static int kick_x;
+void pilot_faces(const uint8_t *art, const uint32_t *pal) {   // 3 faces x 3 lights of 144 x 150; 256 colours for each light
+    for (int l = 0; l < 3; l++)
+        for (int i = 0; i < 256; i++)
+            lit_pal[l][i] = lv_color_make((pal[l * 256 + i] >> 16) & 255, (pal[l * 256 + i] >> 8) & 255, pal[l * 256 + i] & 255);
+    __sync_synchronize();
+    lit_art = art;
 }
-void pilot_kick(int *dx, int *dy) { *dx = kick_x, *dy = kick_y; }
-static int game_face(uint32_t now) {   // a frame number, or -1: nothing going on
-    static const uint8_t PLAIN[GF_N] = {34, 35, 51, 34, 109, 118, 119, 110, 110, 145, 111};   // without the card's faces: the nearest of his own
-    const fr0g_mood_t m = fr0g_ar_mood();
-    const uint32_t shot = m.shot, kill = m.kill, got = m.got;
-    const bool gat = m.gat;
-    int g = -1;
-    kick_x = kick_y = 0;
-    if (m.hurt < 1100 && m.hurt <= kill) {   // a fireball in the face: rocked, seeing stars, shaking it off
-        kick_x = m.hurt < 420 ? (int)(420 - m.hurt) / 45 * ((m.hurt / 45) & 1 ? 1 : -1) : 0;
-        return m.hurt < 200 ? 35 : m.hurt < 800 ? 36 + (int)(m.hurt / 110) % 3 : 41;
-    }
-    if (kill < 1500 && kill <= got) {
-        g = kill < 60 ? GF_GRIN0 : kill < 130 ? GF_GRIN1 : kill < 700 ? ((kill / 140) & 1 ? GF_GRIN1 : GF_GRIN) : kill < 1380 ? GF_GRIN : GF_GRIN0;
-        if (kill < 700)
-            kick_y = (kill / 140) & 1 ? 0 : -4;   // he chuckles
-    } else if (got < 1500) {
-        g = got < 70 ? GF_JOY0 : got < 820 ? ((got / 150) & 1 ? GF_JOY2 : GF_JOY) : got < 1300 ? GF_WINK : GF_JOY0;
-        if (got < 820)
-            kick_y = (got / 150) & 1 ? -6 : 0;    // and hops for joy
-    } else if (gat && shot < 240) {               // the minigun rattles him
-        static const uint8_t RATTLE[4] = {GF_FLINCH, GF_SQUINT, GF_FLINCH, GF_GLARE};
-        g = RATTLE[now / 70 % 4], kick_x = (now / 35) & 1 ? 3 : -3, kick_y = (now / 70) & 1 ? 2 : 0;
-    } else if (shot < (gat ? 420u : 680u)) {      // a shell: it knocks him back, then he glares down the barrel
-        g = gat ? GF_GLARE : shot < 40 ? GF_FLINCH0 : shot < 230 ? GF_FLINCH : shot < 560 ? GF_GLARE : GF_FLINCH0;
-        if (!gat && shot < 230)
-            kick_x = -(int)(230 - shot) / 28, kick_y = (int)(230 - shot) / 40;
-    }
-    return g < 0 ? -1 : extra ? FRAMES + g : PLAIN[g];
-}
+int pilot_kick(void) { return kick_x; }
 
 static uint32_t clen(int c) { return PILOT_CLIP[c].k[PILOT_CLIP[c].n - 1].end; }
 static int sprite_at(int c, uint32_t age, bool loop) {
@@ -75,11 +50,30 @@ static int sprite_at(int c, uint32_t age, bool loop) {
     return p->k[p->n - 1].id;
 }
 
+static int game_face(void) {   // a frame number, or -1: nothing going on
+    static const uint8_t DARK[3] = {0, 86, 92};        // the same three faces without the light: shotgun = scowl, minigun = grin, rocket = smirk
+    static const uint16_t HOLD[3] = {680, 300, 900};   // how long he keeps it up after the shot
+    const fr0g_mood_t m = fr0g_ar_mood();
+    kick_x = 0;
+    if (m.hurt < 1100 && m.hurt <= m.kill) {   // a fireball in the face: rocked, seeing stars, shaking it off
+        kick_x = m.hurt < 420 ? (int)(420 - m.hurt) / 45 * ((m.hurt / 45) & 1 ? 1 : -1) : 0;
+        return m.hurt < 200 ? 35 : m.hurt < 800 ? 36 + (int)(m.hurt / 110) % 3 : 41;
+    }
+    const int w = m.weapon < 3 ? m.weapon : 0;
+    if (m.light && lit_art)
+        return FRAMES + w * 3 + (m.light > 3 ? 3 : m.light) - 1;
+    if (m.kill < 1500 && m.kill <= m.got)
+        return sprite_at(PC_WIN, m.kill, false);
+    if (m.got < 1500)
+        return sprite_at(PC_SMILE, m.got, false);
+    return m.shot < HOLD[w] ? DARK[w] : -1;
+}
+
 typedef struct {
     lv_obj_t *cv;
     lv_color_t *buf, bg;
-    int w, h, drawn, spr;
-    bool headless;
+    int w, h, drawn, spr, own;   // own: what he'd be doing without the game
+    bool headless, plays;
     // the show
     int a, b;                // clip a once, then b on repeat
     uint32_t t, arm_t, disarm_t, show_t, crash_t, pop_t;
@@ -141,6 +135,27 @@ static void idle(pilot_t *u, uint32_t now, int base, const int *fill, int nf) {
     u->last_fill = c;
     u->a = c, u->b = base, u->t = now;
     u->idle_next = now + clen(c) + 4000 + rnd(&seed) % 5000;
+}
+
+static void paint(pilot_t *u) {
+    kick_x = 0;
+    const int g = u->plays ? game_face() : -1, spr = g >= 0 ? g : u->own;
+    u->spr = spr;
+    if (u->headless || spr == u->drawn)
+        return;
+    u->drawn = spr;
+    // nearest-neighbour into the canvas, his feet on the bottom edge
+    const uint8_t *src = pilot_art(spr);
+    const lv_color_t *pal = spr >= FRAMES ? pilot_pal(spr) : PAL;
+    for (int y = 0; y < u->h; y++) {
+        const uint8_t *row = src + (y * 150 / u->h) * 144;
+        lv_color_t *d = &u->buf[y * u->w];
+        for (int x = 0; x < u->w; x++) {
+            const uint8_t v = row[x * 144 / u->w];
+            d[x] = v ? pal[v] : u->bg;
+        }
+    }
+    lv_obj_invalidate(u->cv);
 }
 
 void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
@@ -230,26 +245,16 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in) {
     int spr = u->a >= 0 && age < clen(u->a) ? sprite_at(u->a, age, false) : sprite_at(u->b, u->a >= 0 ? age - clen(u->a) : age, true);
     if (spr < 0 || spr >= FRAMES)
         spr = 0;
-    kick_x = kick_y = 0;
-    if (!in->crash && !in->link_lost && !in->hot && in->bat_lvl < 2) {   // a warning always comes before the game
-        const int g = game_face(now);
-        spr = g >= 0 ? g : spr;
-    }
-    u->spr = spr;
-    if (u->headless || spr == u->drawn)
-        return;
-    u->drawn = spr;
-    // nearest-neighbour into the canvas, his feet on the bottom edge
-    const uint8_t *src = pilot_art(spr);
-    for (int y = 0; y < u->h; y++) {
-        const uint8_t *row = src + (y * 150 / u->h) * 144;
-        lv_color_t *d = &u->buf[y * u->w];
-        for (int x = 0; x < u->w; x++) {
-            const uint8_t v = row[x * 144 / u->w];
-            d[x] = v ? PAL[v] : u->bg;
-        }
-    }
-    lv_obj_invalidate(u->cv);
+    u->own = spr, u->plays = !in->crash && !in->link_lost && !in->hot && in->bat_lvl < 2;   // a warning always comes before the game
+    paint(u);
+}
+// between two whole pictures of the HUD: only the light on his face. True = he looks different now
+bool pilot_relight(int f) {
+    pilot_t *u = &P[f];
+    const int was = u->spr;
+    if (u->cv)
+        paint(u);
+    return u->spr != was;
 }
 
 int pilot_frame(int f, bool *wind) {
@@ -257,9 +262,10 @@ int pilot_frame(int f, bool *wind) {
     return P[f].spr;
 }
 const uint8_t *pilot_art(int sprite) {
-    if (extra && sprite >= FRAMES && sprite < FRAMES + n_extra)
-        return extra + (sprite - FRAMES) * 144 * 150;
+    if (lit_art && sprite >= FRAMES && sprite < FRAMES + 9)
+        return lit_art + (sprite - FRAMES) * 144 * 150;
     return portraits[sprite >= 0 && sprite < FRAMES ? sprite : 0];
 }
+const lv_color_t *pilot_pal(int sprite) { return lit_art && sprite >= FRAMES && sprite < FRAMES + 9 ? lit_pal[(sprite - FRAMES) % 3] : NULL; }
 const uint32_t *pilot_rgb(void) { return portrait_rgb; }
 void pilot_headless(int f, bool on) { P[f].headless = on; }

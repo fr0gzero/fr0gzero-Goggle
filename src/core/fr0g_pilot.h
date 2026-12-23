@@ -15,7 +15,9 @@ void pilot_tick(int f, uint32_t now, const pilot_in_t *in);
 int pilot_frame(int f, bool *wind);
 const uint8_t *pilot_art(int sprite);        // 144 x 150, index 0 = clear
 const uint32_t *pilot_rgb(void);
-// live AR: the game's faces (150 rows of 144 each, same palette), and how far the shot or the laugh throws him, in art pixels
-void pilot_faces(const uint8_t *art, int n);
-void pilot_kick(int *dx, int *dy);
+const lv_color_t *pilot_pal(int sprite);     // his colours in the muzzle light; NULL = the usual ones
+// live AR: his face in the light of the muzzle flash: scowl, grin, smirk, each lit faint, half and full, and 256 colours for each of the three lights
+void pilot_faces(const uint8_t *art, const uint32_t *pal);
+int pilot_kick(void);                        // how far a hit throws him sideways, in art pixels
+bool pilot_relight(int f);                   // only the light on his face; true = it changed
 void pilot_headless(int f, bool on);         // keep his act running without painting the Apex portrait

@@ -4,9 +4,9 @@
  * The tracker (in the recorder process, src/record/fr0g_ar_tap.c) leaves the camera's newest position and speed in
  * shared memory. This thread works out where the camera will be when the picture is shown and draws the monsters.
  *
- * 7.4: everything is drawn at half size, 640 x 360, and goes to a layer of its own, which the display chip stretches and
- * lays over the picture (fr0g_layer.c). The HUD's words stay on top: where the HUD has something, the game leaves a hole.
- * If the chip won't, it is doubled here and mixed into the HUD's framebuffer, as before: only the rows that changed, and
+ * 7.4 put the game on a layer of its own in the display chip (fr0g_layer.c). Flown on 23 Dec 2026: that channel ignores see-through, so
+ * everything around the monsters came out black, the live picture included. 7.5: never used; the game is mixed into the HUD's picture.
+ * The game is drawn at half size, 640 x 360, doubled here and mixed into the HUD's framebuffer: only the rows that changed, and
  * the HUD calls in here for each row it draws, so that the monsters go straight back on and nothing blinks.
  *
  * Visual only. It reads two radio channels, the trigger and the weapon; nothing goes back to the quad or the radio.
@@ -55,7 +55,7 @@ static volatile bool on, want;       // want: the monsters are waiting for the s
 #define MAXB (AG_BOXES + 1)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
 static uint32_t *plane, *under;      // monsters, at half size (0 = nothing here); the HUD's own pixels in the picture area
-static bool layer;                   // the display chip mixes the game in
+static const bool layer = false;     // NEVER true as it is: it blacks out the pilot's view (see the top)
 static uint8_t cover[H][GX1 - GX0];  // where the HUD has something, in the game's columns: the game leaves these out of its layer
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
 static uint32_t *fb_row[H];          // where each row went last time (follows the screen-shift that protects the OLEDs)
@@ -66,7 +66,8 @@ static volatile uint32_t glow_c = 0xffffd23fu;   // red when he's hit
 #define GLOW glow_c
 static int glow_now, glow_old;       // picked shells up: every how many rows the picture gets a yellow one; 0 = none. Rows, so you can still see where you fly
 static volatile uint32_t ev_shot, ev_kill, ev_got, ev_hurt;   // ms, 0 = never
-static volatile bool ev_gat, ev_gun;
+static volatile bool ev_gun;
+static volatile int ev_weapon, ev_light;
 static ar_room room;
 static ar_game game;
 
@@ -169,7 +170,7 @@ static uint32_t ago(uint32_t at) {
     const int32_t d = (int32_t)((uint32_t)(ar_now_us() / 1000) - at);   // `at` is made odd, so that it is never 0: it can be a millisecond ahead
     return on && at ? (uint32_t)(d < 0 ? 0 : d) : 1u << 30;
 }
-fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gat, ev_gun}; }
+fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gun, ev_weapon, on ? ev_light : 0}; }
 bool fr0g_ar_on(void) { return on; }
 static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
 bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
@@ -400,16 +401,22 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < game.nev; i++) {   // the frog plays along
             const uint32_t t = (uint32_t)(now / 1000) | 1;
             const ag_event e = game.ev[i];
-            if (e == AGE_SHOT || e == AGE_GAT)
-                ev_shot = t, ev_gat = e == AGE_GAT;
-            else if (e == AGE_LAUNCH)
-                ev_shot = t, ev_gat = false;
+            if (e == AGE_SHOT || e == AGE_GAT || e == AGE_LAUNCH)
+                ev_shot = t, ev_weapon = e == AGE_GAT ? 1 : e == AGE_LAUNCH ? 2 : 0;
             else if (e == AGE_KILL || e == AGE_BURST)
                 ev_kill = t;
             else if (e == AGE_GOT || e == AGE_BOX)
                 ev_got = t, ev_gun = false;
             else if (e == AGE_OUCH)
                 ev_hurt = t;
+        }
+        {   // the gun's fire on his face: up at once, down a step at a time, each long enough for the HUD to draw it
+            static uint64_t step_at;
+            const int l = ag_light(&game, (uint32_t)(now / 1000));
+            if (l >= ev_light)
+                ev_light = l, step_at = now;
+            else if (now - step_at >= 34000)
+                ev_light = ev_light - 1, step_at = now;
         }
         for (int i = 0; i < game.nev; i++)
             switch (game.ev[i]) {
@@ -495,31 +502,31 @@ static void *show_proc(void *arg) {
     }
     return NULL;
 }
-void pilot_faces(const uint8_t *art, int n);   // fr0g_pilot.c
-static void load_faces(void) {   // the frog's faces for the game, from the card: the app has no room for them
+void pilot_faces(const uint8_t *art, const uint32_t *pal);   // fr0g_pilot.c
+static void load_faces(void) {   // the frog in the light of the muzzle flash, from the card: the app has no room for him
     FILE *f = fopen(AR_DIR "/faces.bin", "rb");
     if (!f)
         return;
+    enum { PAL = 3 * 256 * 4, ART = 9 * 144 * 150 };   // "FRF2", the sum of what follows, three times 256 colours, nine pictures
+    static uint32_t pal[3 * 256];
     char id[4];
-    uint32_t h[2], sum = 0;
-    if (fread(id, 1, 4, f) == 4 && !memcmp(id, "FRF1", 4) && fread(h, 4, 2, f) == 2 && h[0] > 0 && h[0] <= 32) {
-        const size_t n = h[0] * 144u * 150u;
-        uint8_t *b = malloc(n);
-        if (b && fread(b, 1, n, f) == n)
-            for (size_t i = 0; i < n; i++)
-                sum += b[i];
-        if (b && sum == h[1])
-            pilot_faces(b, (int)h[0]);
-        else
-            free(b);
+    uint32_t want_sum, sum = 0;
+    uint8_t *b = malloc(ART);
+    if (b && fread(id, 1, 4, f) == 4 && !memcmp(id, "FRF2", 4) && fread(&want_sum, 4, 1, f) == 1 && fread(pal, 1, PAL, f) == PAL && fread(b, 1, ART, f) == ART) {
+        for (size_t i = 0; i < PAL; i++)
+            sum += ((uint8_t *)pal)[i];
+        for (size_t i = 0; i < ART; i++)
+            sum += b[i];
+        if (sum == want_sum)
+            pilot_faces(b, pal), b = NULL;
     }
+    free(b);
     fclose(f);
 }
 void fr0g_ar_start(void) {
     if (!ar_room_load(&room, AR_ROOM_PATH))
         return;
     load_faces();
-    layer = room.layer && layer_open();
     plane = calloc(GW * GH, 4), under = calloc(W * H, 4);
     if (!plane || !under)
         return;

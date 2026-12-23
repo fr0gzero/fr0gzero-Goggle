@@ -12,6 +12,15 @@ Format:
 
 ---
 
+## 2026-12-23 23:05 AEDT - Claude (Dev chat) - STATUS: working - 7.5 BLACK SCREEN FIXED, MUZZLE LIGHT ON THE FROG
+Flown: 7.4, 13 s on 5-1. DO NOT USE 7.4: the picture went black whenever the game drew something, in all for about 6 of those 13 seconds.
+Cause: display channel 0 takes an ARGB1555 or ARGB8888 layer but ignores its alpha, so empty pixels came out black over the HUD and over the grey that the goggles swap for the live picture. Screen tests 26 and 27 ran without a live picture, so they could not show it; the pretend chip in the PC tests honoured alpha. The recorder's picture went black too, and the tracker reads that one: markers lost, monster gone, layer off, markers found, monster beams in, and round again.
+Changed (branch fr0g-ar): fr0g_ar_show.c never opens the layer; the game is mixed into the HUD's frame buffer as in 7.3. "layer" in room.txt has no effect any more. The frog: misc/fr0g/pilot/muzzle_faces.py cuts Tom's sheet into faces.bin (FRF2), ag_light() in ar_game.c gives the brightness from the same times as the gun's flash pictures, pilot_relight() and cab_light() draw it between two HUD pictures.
+Measured on the goggles in 7.4 (hud.txt): HUD 36 to 43 pictures a second, 13 to 25 on the ground in 7.2.
+If the layer is tried again: fill it with 0x7f7f7f instead of nothing, keep the HUD out from under it, and test over a live picture, looking at the recording.
+Tested on a PC: HUD pixels against full redraws with shots, 5 set-ups, 12 000 pictures, no differences; the real show loop with Tom's flight and sanitizers: nothing drawn in the side bars, no errors; game rules pass.
+Next / needs Tom: install 30, fly.
+
 ## 2026-12-23 22:35 AEDT - Claude (Dev chat) - STATUS: working - 7.4 ITS OWN LAYER, VOXELS, ROCKETS
 Measured on Tom's goggles (screen tests 26 and 27): the display chip has two channels, 0 and 2. The overlay is on 2; 0 is free. A 640 x 360 ARGB1555 layer on channel 0, stretched to 1280 x 720, is accepted, 60.0 a second, none late, a swap costs 0.12 ms. Tom: solid. Note: in 720p the layer info still says 1920 x 1080 for the overlay, but the app writes rows 1280 wide and that is what is shown.
 Also found: the two stick boxes were half or more of all HUD drawing; in the air the same sums took 3 to 4 times longer than on the ground (hud.txt), so the two cores are the limit as much as the memory.
