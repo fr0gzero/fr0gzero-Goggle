@@ -64,7 +64,8 @@ const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f) {
     static const uint32_t EMBER[STEPS + 1] = {0xff3a0702, 0xff6a1004, 0xff9a1d05, 0xffc93409, 0xffee5a10, 0xffff8a1e, 0xffffb63a, 0xffffdb6a, 0xfffff3b0, 0xffffffff, 0xff160a08};
     if (!ready) start();
     int t = 0;
-    while (t < s->tiers - 1 && (size > 2.2f * s->tier[t].n || s->tier[t].n < 48)) t++;
+    while (t < s->tiers - 1 && s->tier[t].n < 24) t++;   /* always the cubes */
+    (void)size;
     const ad_art *a = &s->tier[t];
     const int n = a->n, st = N / n;
     if (n > N || st < 1) return s;
@@ -125,18 +126,18 @@ const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f) {
     const bool burn = f->out > 0;
     const float p = burn ? f->out : f->in;
     if ((burn && p < 1) || (!burn && p < 1 && f->here >= .5f))
-        for (uint32_t i = 0; i < (burn ? 44u : 18u); i++) {
+        for (uint32_t i = 0; i < (burn ? 14u : 6u); i++) {
             uint32_t h = (i + 1) * 2654435761u ^ f->seed * 40503u;
             rnd(&h);
             const float from = (float)(h >> 4 & 255) / 255 * .55f, q = (p - from) / .45f;
             if (q <= 0 || q >= 1) continue;
             float x0, y0;
             if (burn) {   /* starts on the body: look down its column for something solid */
-                const int cx = 8 + (int)(h >> 12 & 127) * (n - 16) / 128;
+                const int cx = n / 12 + (int)(h >> 12 & 127) * (n - n / 6) / 128;
                 int cy = 0;
                 while (cy < n && !a->px[cy * n + cx]) cy++;
                 if (cy >= n) continue;
-                x0 = (float)cx, y0 = (float)cy + (float)(h >> 20 & 15) * .5f;
+                x0 = (float)cx, y0 = (float)cy + (float)(h >> 20 & 15) * (float)n / 192;
             } else
                 x0 = (float)n * (.2f + .6f * (float)(h >> 12 & 255) / 255), y0 = (float)n * (.55f + .4f * (float)(h >> 20 & 255) / 255);
             const float X = x0 + sinf(q * 5 + (float)i) * (float)n * .03f, Y = y0 - q * (float)n * (burn ? .30f + .30f * (float)(h >> 25 & 63) / 63 : .55f);
@@ -150,7 +151,7 @@ const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f) {
     return &out;
 }
 const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
-    enum { B = 48 };
+    enum { B = 24 };
     static uint8_t px[B * B];
     static const uint32_t FIRE[STEPS + 1] = {0, 0xff5a0c02, 0xff9c1c04, 0xffd63a08, 0xfff8620e, 0xffff8e1c, 0xffffb832, 0xffffdc5c, 0xfffff2a0, 0xfffffbe0, 0xffffffff};
     static const uint32_t PLASMA[STEPS + 1] = {0, 0xff06104e, 0xff0a1c88, 0xff1234c8, 0xff1e58f4, 0xff3a86ff, 0xff62b0ff, 0xff92d2ff, 0xffc4ecff, 0xffe8faff, 0xffffffff};
@@ -162,12 +163,12 @@ const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
     out.pal = pal[blue], ad_changing = px;
     const int up = (int)(ms / 7), side = (int)(ms / 23);
     for (int y = 0; y < B; y++) {
-        const uint8_t *w = lump + ((y * 2 + up) % N) * N, *g = grain + ((y + up) % N) * N;
+        const uint8_t *w = lump + ((y * 4 + up) % N) * N, *g = grain + ((y + up) % N) * N;
         for (int x = 0; x < B; x++) {
-            const float dx = (float)(x - B / 2) + .5f, dy = (float)(y - B / 2) - 3.5f;
+            const float dx = (float)(x - B / 2) * 2 + 1, dy = (float)(y - B / 2) * 2 - 3;
             const float lick = dy < 0 ? .62f : 1;                          /* flames lick upwards */
             const float r2 = (dx * dx + dy * dy * lick * lick) / 324;      /* 1 at 18 px */
-            float b = 1.25f - r2 - (float)w[(x * 2 + side) % N] * (r2 * .9f + .1f) / 255 - (float)g[x] * .0006f;
+            float b = 1.25f - r2 - (float)w[(x * 4 + side) % N] * (r2 * .9f + .1f) / 255 - (float)g[x] * .0006f;
             b = b * 11;
             px[y * B + x] = (uint8_t)(b < 1 ? 0 : b > STEPS ? STEPS : b);
         }
@@ -176,8 +177,8 @@ const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
 }
 
 /* ---- the cracked visor ---- */
-#define CR_MAX 9000            /* dots of 2 x 2 in one crack */
-#define CR_CLEAR 130           /* this far round the middle of the picture stays whole */
+#define CR_MAX 9000            /* dots in one crack; everything here is in the game's own pixels, two of the screen's */
+#define CR_CLEAR 65           /* this far round the middle of the picture stays whole */
 typedef struct { int16_t x, y; uint8_t far, kind; } cr_dot;      /* far: 0 at the hit, 255 at the tips. kind: 0 shadow, 1 glass, 2 bright edge */
 static struct { cr_dot d[CR_MAX]; int n; uint32_t at; bool on; } CR[3];
 void fx_crack_clear(void) {
@@ -186,11 +187,11 @@ void fx_crack_clear(void) {
 typedef struct { int k; ad_box c; float mx, my, hx, hy, reach; } cr_pen;
 static bool cr_line(const cr_pen *q, float x0, float y0, float x1, float y1, int wide) {   /* false: it ran into the clear middle or off the picture */
     const float len = hypotf(x1 - x0, y1 - y0), sx = (x1 - x0) / len, sy = (y1 - y0) / len;
-    for (float t = 0; t < len; t += 1.5f) {
+    for (float t = 0; t < len; t += .75f) {
         const float x = x0 + sx * t, y = y0 + sy * t, far = hypotf(x - q->hx, y - q->hy) / q->reach * 255;
         if (hypotf(x - q->mx, y - q->my) < CR_CLEAR || x < (float)q->c.x0 || y < (float)q->c.y0 || x >= (float)q->c.x1 - 2 || y >= (float)q->c.y1 - 2) return false;
         for (int w = -1; w <= wide && CR[q->k].n < CR_MAX; w++)   /* across: shadow, bright edge, glass */
-            CR[q->k].d[CR[q->k].n++] = (cr_dot){(int16_t)(x - sy * (float)w * 2), (int16_t)(y + sx * (float)w * 2), (uint8_t)(far > 255 ? 255 : far), w < 0 ? 0 : w ? 1 : 2};
+            CR[q->k].d[CR[q->k].n++] = (cr_dot){(int16_t)(x - sy * (float)w), (int16_t)(y + sx * (float)w), (uint8_t)(far > 255 ? 255 : far), w < 0 ? 0 : w ? 1 : 2};
     }
     return true;
 }
@@ -204,23 +205,23 @@ void fx_crack_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
     uint32_t h = (seed + 1) * 2654435761u | 1;
     for (int i = 0; i < 4; i++) rnd(&h);
 #define R01 ((float)(rnd(&h) >> 8 & 1023) / 1023)
-    cr_pen q = {k, p->clip, (float)(p->clip.x0 + p->clip.x1) * .5f, (float)(p->clip.y0 + p->clip.y1) * .5f, 0, 0, 430};
-    q.hx = q.mx + (R01 < .5f ? -1.0f : 1.0f) * (230 + 110 * R01), q.hy = q.my + (R01 < .7f ? -1.0f : .6f) * (110 + 130 * R01);   /* mostly high up, clear of the gun */
+    cr_pen q = {k, p->clip, (float)(p->clip.x0 + p->clip.x1) * .5f, (float)(p->clip.y0 + p->clip.y1) * .5f, 0, 0, 215};
+    q.hx = q.mx + (R01 < .5f ? -1.0f : 1.0f) * (115 + 55 * R01), q.hy = q.my + (R01 < .7f ? -1.0f : .6f) * (55 + 65 * R01);   /* mostly high up, clear of the gun */
     CR[k].n = 0, CR[k].at = ms, CR[k].on = true;
     float web[3][ARMS][2];
     bool has[3][ARMS] = {{false}};
-    static const float RING[3] = {22, 52, 96};
+    static const float RING[3] = {11, 26, 48};
     for (int a = 0; a < ARMS; a++) {
-        const float dir = ((float)a + .7f * R01) * 6.2832f / ARMS, reach = 130 + 300 * R01 * R01 + (a % 3 ? 0 : 90);
+        const float dir = ((float)a + .7f * R01) * 6.2832f / ARMS, reach = 65 + 150 * R01 * R01 + (a % 3 ? 0 : 45);
         float x = q.hx, y = q.hy, go = dir, d = 0;
         int ring = 0;
         while (d < reach) {
-            const float st = ring < 3 ? RING[ring] - d : 26 + 26 * R01, nx = x + cosf(go) * st, ny = y + sinf(go) * st;
-            if (!cr_line(&q, x, y, nx, ny, d < 50 ? 2 : d < 150 ? 1 : 0)) break;
+            const float st = ring < 3 ? RING[ring] - d : 13 + 13 * R01, nx = x + cosf(go) * st, ny = y + sinf(go) * st;
+            if (!cr_line(&q, x, y, nx, ny, d < 25 ? 1 : 0)) break;
             x = nx, y = ny, d += st;
             if (ring < 3) web[ring][a][0] = x, web[ring][a][1] = y, has[ring][a] = true, ring++;
             else if (R01 < .28f) {   /* a splinter off to the side */
-                const float g2 = go + (R01 < .5f ? -.8f : .8f), l = 24 + 46 * R01;
+                const float g2 = go + (R01 < .5f ? -.8f : .8f), l = 12 + 23 * R01;
                 cr_line(&q, x, y, x + cosf(g2) * l, y + sinf(g2) * l, 0);
             }
             go = dir + (R01 - .5f) * .75f;
@@ -252,15 +253,14 @@ int fx_crack_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
             for (int i = 0; i < CR[k].n; i++) {
                 const cr_dot *d = &CR[k].d[i];
                 if (d->kind != pass || d->far > lim) continue;
-                if (d->x < p->clip.x0 || d->y < p->clip.y0 || d->x + 2 > p->clip.x1 || d->y + 2 > p->clip.y1) continue;
-                if (cloud[(d->y >> 1) % N * N + (d->x >> 1) % N] >= keep) continue;
-                uint32_t *o = p->px + d->y * p->stride + d->x;
-                o[0] = o[1] = o[p->stride] = o[p->stride + 1] = COL[pass];
+                if (d->x < p->clip.x0 || d->y < p->clip.y0 || d->x + 1 > p->clip.x1 || d->y + 1 > p->clip.y1) continue;
+                if (cloud[d->y % N * N + d->x % N] >= keep) continue;
+                p->px[d->y * p->stride + d->x] = COL[pass];
                 ad_box *c = &cell[(d->y - p->clip.y0) / ch * GX + (d->x - p->clip.x0) / cw];
                 if (d->x < c->x0) c->x0 = d->x;
                 if (d->y < c->y0) c->y0 = d->y;
-                if (d->x + 2 > c->x1) c->x1 = d->x + 2;
-                if (d->y + 2 > c->y1) c->y1 = d->y + 2;
+                if (d->x + 1 > c->x1) c->x1 = d->x + 1;
+                if (d->y + 1 > c->y1) c->y1 = d->y + 1;
                 any = true;
             }
     }

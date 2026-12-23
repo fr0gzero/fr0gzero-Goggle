@@ -3,7 +3,7 @@
 #define AR_LIVE_H
 #include "ar_tags.h"
 #include "fr0g_ar_pose.h"
-#define AR_WALL 32
+#define AR_WALL 64
 typedef struct {
     ar_pose pose;
     ar_lens full;                    /* lens for the 960 x 600 picture */

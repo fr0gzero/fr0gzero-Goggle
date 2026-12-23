@@ -2,14 +2,17 @@
  * fr0gOS live AR: the drawing half (HDZero Goggle 2, 720p sources).
  *
  * The tracker (in the recorder process, src/record/fr0g_ar_tap.c) leaves the camera's newest position and speed in
- * shared memory. This thread works out where the camera will be when the picture is shown, draws the monsters into its
- * own plane and copies only the rows that changed into the HUD's framebuffer. HUD text always stays on top.
- * The HUD rewrites the whole screen on every refresh, so it calls in here for each row and the monsters go straight
- * back on: nothing blinks.
+ * shared memory. This thread works out where the camera will be when the picture is shown and draws the monsters.
  *
- * Visual only. It reads one radio channel as a trigger; nothing goes back to the quad or the radio.
+ * 7.4: everything is drawn at half size, 640 x 360, and goes to a layer of its own, which the display chip stretches and
+ * lays over the picture (fr0g_layer.c). The HUD's words stay on top: where the HUD has something, the game leaves a hole.
+ * If the chip won't, it is doubled here and mixed into the HUD's framebuffer, as before: only the rows that changed, and
+ * the HUD calls in here for each row it draws, so that the monsters go straight back on and nothing blinks.
+ *
+ * Visual only. It reads two radio channels, the trigger and the weapon; nothing goes back to the quad or the radio.
  */
 #include "fr0g_ar_show.h"
+#include "fr0g_layer.h"
 #include "fr0g_ar_snd.h"
 
 #include <math.h>
@@ -20,6 +23,7 @@
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -30,11 +34,16 @@
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
 #include "core/fr0g_note.h"
+#include "core/fr0g_hud.h"
 
 #define W  1280
 #define H  720
 #define PX FR0G_AR_X0
 #define PW (FR0G_AR_X1 - FR0G_AR_X0)
+#define GW (W / 2)                    // the game's own pixels: two of the screen's each way
+#define GH (H / 2)
+#define GX0 (PX / 2)
+#define GX1 ((PX + PW) / 2)
 
 extern FBDEV fbdev;
 extern volatile float fr0g_radio_ch[16];
@@ -45,7 +54,9 @@ static volatile bool on, want;       // want: the monsters are waiting for the s
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
 #define MAXB (AG_BOXES + 1)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
-static uint32_t *plane, *under;      // monsters (0 = nothing here); the HUD's own pixels in the picture area
+static uint32_t *plane, *under;      // monsters, at half size (0 = nothing here); the HUD's own pixels in the picture area
+static bool layer;                   // the display chip mixes the game in
+static uint8_t cover[H][GX1 - GX0];  // where the HUD has something, in the game's columns: the game leaves these out of its layer
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
 static uint32_t *fb_row[H];          // where each row went last time (follows the screen-shift that protects the OLEDs)
 static bool video;                   // the HUD is in its 720p layout
@@ -81,35 +92,89 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
     }
     return m;
 }
-static bool glows(int y, int step) {
+static bool glows(int y, int step) {   // y: a row of the game's
     return step && y % step == 0;
 }
-static bool put_row(int y) {   // monsters + HUD -> screen, each pixel written once with its final colour
-    if (!fb_row[y])   // pushed off the edge by the screen shift
-        return false;
+static bool put_row(int y) {   // one of the game's rows + HUD -> two of the screen's, each pixel written once with its final colour
     int16_t s[2 * MAXB][2];
-    static uint32_t line[W];
-    const uint32_t *restrict p = plane + y * W, *restrict u = under + y * W;
+    static uint32_t two[W], line[W];
+    const uint32_t *restrict p = plane + y * GW;
     int n = spans(y, now_b, n_now, old_b, n_old, s);
     const uint32_t back = glows(y, glow_now) ? GLOW : KEY;
     if (glows(y, glow_now) || glows(y, glow_old))
-        s[0][0] = PX, s[0][1] = PX + PW, n = 1;
+        s[0][0] = GX0, s[0][1] = GX1, n = 1;
+    bool did = false;
     for (int i = 0; i < n; i++) {
         const int x0 = s[i][0], x1 = s[i][1];
         for (int x = x0; x < x1; x++)
-            line[x] = p[x] ? p[x] : back;
-        const int t0 = text_x[y][0] > x0 ? text_x[y][0] : x0, t1 = text_x[y][1] < x1 ? text_x[y][1] : x1;
-        for (int x = t0; x < t1; x++)
-            line[x] = EMPTY(u[x]) ? line[x] : u[x];
-        memcpy(fb_row[y] + x0, line + x0, (size_t)(x1 - x0) * 4);
+            two[2 * x] = two[2 * x + 1] = p[x] ? p[x] : back;
+        for (int k = 0; k < 2; k++) {
+            const int Y = 2 * y + k, a = 2 * x0, b = 2 * x1;
+            if (!fb_row[Y])   // pushed off the edge by the screen shift
+                continue;
+            const uint32_t *restrict u = under + Y * W;
+            const int t0 = text_x[Y][0] > a ? text_x[Y][0] : a, t1 = text_x[Y][1] < b ? text_x[Y][1] : b;
+            const uint32_t *from = two;
+            if (t1 > t0) {
+                memcpy(line + a, two + a, (size_t)(b - a) * 4), from = line;
+                for (int x = t0; x < t1; x++)
+                    line[x] = EMPTY(u[x]) ? line[x] : u[x];
+            }
+            memcpy(fb_row[Y] + a, from + a, (size_t)(b - a) * 4);
+            did = true;
+        }
     }
-    return n > 0;
+    return did;
 }
-static uint32_t ago(uint32_t at) { return on && at ? (uint32_t)(ar_now_us() / 1000) - at : 1u << 30; }
+// the same for the layer: only what changed since this page was last drawn on
+typedef struct {
+    ad_box b[MAXB];
+    int n, glow;
+} page_t;
+static page_t pages[LAY_PAGES];
+static uint32_t put_page(int k) {
+    page_t *o = &pages[k];
+    uint16_t *to = layer_page(k);
+    uint32_t px = 0;
+    ad_box d = {0, 0, 0, 0};
+    for (int i = 0; i < n_now; i++)
+        d = ad_join(d, now_b[i]);
+    for (int i = 0; i < o->n; i++)
+        d = ad_join(d, o->b[i]);
+    if (glow_now || o->glow)
+        d = (ad_box){GX0, 0, GX1, GH};
+    for (int y = d.y0; y < d.y1; y++) {
+        int16_t s[2 * MAXB][2];
+        static uint16_t line[GW];
+        int n = spans(y, now_b, n_now, o->b, o->n, s);
+        const uint32_t back = glows(y, glow_now) ? GLOW : 0;
+        if (back || glows(y, o->glow))
+            s[0][0] = GX0, s[0][1] = GX1, n = 1;
+        const uint32_t *restrict p = plane + y * GW;
+        const uint8_t *restrict c0 = cover[2 * y] - GX0, *restrict c1 = cover[2 * y + 1] - GX0;
+        for (int i = 0; i < n; i++) {
+            const int x0 = s[i][0], x1 = s[i][1];
+            for (int x = x0; x < x1; x++) {
+                const uint32_t v = p[x] ? p[x] : back;
+                line[x] = (uint16_t)(((v >> 16 & 0x8000) | (v >> 9 & 0x7c00) | (v >> 6 & 0x3e0) | (v >> 3 & 31)) & ((c0[x] | c1[x]) ? 0 : 0xffff));
+            }
+            memcpy(to + y * LAY_W + x0, line + x0, (size_t)(x1 - x0) * 2);
+            px += (uint32_t)(x1 - x0);
+        }
+    }
+    o->n = n_now, o->glow = glow_now, memcpy(o->b, now_b, sizeof(ad_box) * (size_t)n_now);
+    return px;
+}
+static uint32_t ago(uint32_t at) {
+    const int32_t d = (int32_t)((uint32_t)(ar_now_us() / 1000) - at);   // `at` is made odd, so that it is never 0: it can be a millisecond ahead
+    return on && at ? (uint32_t)(d < 0 ? 0 : d) : 1u << 30;
+}
 fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gat, ev_gun}; }
 bool fr0g_ar_on(void) { return on; }
-void fr0g_ar_lock(void) {
-    if (on)
+static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
+bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
+void fr0g_ar_lock(void) {   // on a layer of its own the game and the HUD never wait for each other
+    if (on && !layer)
         pthread_mutex_lock(&mx);
 }
 // The HUD hands over x0..x1 of one row. Only that stretch is looked at: a thin frame down the side of the picture used to drag the whole row
@@ -124,6 +189,17 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     const int p0 = x0 > PX ? x0 : PX, p1 = x1 < PX + PW ? x1 : PX + PW;
     if (p1 <= p0)
         return false;
+    if (layer) {
+        uint8_t *c = cover[y] - GX0;
+        int x = p0;   // a bit for each of the two screen pixels: a stretch can begin or end between them
+        if (x & 1)
+            c[x / 2] = (uint8_t)((c[x / 2] & 1) | (EMPTY(hud[x]) ? 0 : 2)), x++;
+        for (; x + 1 < p1; x += 2)
+            c[x / 2] = (uint8_t)((EMPTY(hud[x]) ? 0 : 1) | (EMPTY(hud[x + 1]) ? 0 : 2));
+        if (x < p1)
+            c[x / 2] = (uint8_t)((c[x / 2] & 2) | (EMPTY(hud[x]) ? 0 : 1));
+        return false;
+    }
     int a = p0, b = p1;   // where there is HUD in this stretch
     while (a < b && EMPTY(hud[a]))
         a++;
@@ -147,32 +223,34 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     if (u1 > u0)
         memcpy(under + y * W + u0, hud + u0, (size_t)(u1 - u0) * 4);
     int16_t s[MAXB][2];
-    int n = spans(y, now_b, n_now, NULL, 0, s);
-    const bool glow = glows(y, glow_now);
+    int n = spans(y / 2, now_b, n_now, NULL, 0, s);
+    const bool glow = glows(y / 2, glow_now);
     if (glow)
-        s[0][0] = PX, s[0][1] = PX + PW, n = 1;
+        s[0][0] = GX0, s[0][1] = GX1, n = 1;
+    for (int i = 0; i < n; i++)
+        s[i][0] = (int16_t)(2 * s[i][0]), s[i][1] = (int16_t)(2 * s[i][1]);
     bool ours = false;
     for (int i = 0; i < n; i++)
         ours |= s[i][0] < p1 && s[i][1] > p0;
     if (!ours)
         return false;
     static uint32_t line[W];
-    const uint32_t *restrict p = plane + y * W;
+    const uint32_t *restrict p = plane + y / 2 * GW;
     memcpy(line + x0, hud + x0, (size_t)(x1 - x0) * 4);
     for (int i = 0; i < n; i++)
         for (int x = s[i][0] > p0 ? s[i][0] : p0; x < s[i][1] && x < p1; x++)
-            line[x] = !EMPTY(line[x]) ? line[x] : p[x] ? p[x] : glow ? GLOW : line[x];
+            line[x] = !EMPTY(line[x]) ? line[x] : p[x / 2] ? p[x / 2] : glow ? GLOW : line[x];
     memcpy(fb + x0, line + x0, (size_t)(x1 - x0) * 4);
     return true;
 }
 void fr0g_ar_unlock(void) {
-    if (on)
+    if (on && !layer)
         pthread_mutex_unlock(&mx);
 }
 
 // The HUD copies the whole screen in one go, which can take longer than a picture lasts. Called between its rows: if the monsters are waiting, they go first
 void fr0g_ar_breathe(void) {
-    if (!on || !want)
+    if (!on || !want || layer)
         return;
     pthread_mutex_unlock(&mx);
     for (int i = 0; i < 30 && want; i++)
@@ -190,8 +268,8 @@ static ad_box digits(uint32_t v, int x, int y, int k, uint32_t c) {
         for (int j = 0; j < 7 * k; j++)
             for (int i = 0; i < 5 * k; i++)
                 if (DIG[*p - '0'][j / k] >> (4 - i / k) & 1)
-                    plane[(y + j) * W + x + i] = c, plane[(y + j + 2) * W + x + i + 2] = plane[(y + j + 2) * W + x + i + 2] ? plane[(y + j + 2) * W + x + i + 2] : 0xff101810;
-    return (ad_box){x0, y, x + 2, y + 7 * k + 2};
+                    plane[(y + j) * GW + x + i] = c, plane[(y + j + 1) * GW + x + i + 1] = plane[(y + j + 1) * GW + x + i + 1] ? plane[(y + j + 1) * GW + x + i + 1] : 0xff101810;
+    return (ad_box){x0, y, x + 1, y + 7 * k + 1};
 }
 static void sync_rows(int y0, int y1) {
     if (!fb_cached(&fbdev)) {   // the Goggle 2: nothing waits in a cache, so there is nothing to hand over
@@ -203,18 +281,27 @@ static void sync_rows(int y0, int y1) {
     void *a[2] = {fb_row[y0], (uint8_t *)(fb_row[y1 - 1] + W)};
     ioctl(fbdev.fb, 0x4630 /* FBIO_CACHE_SYNC */, a);
 }
+static uint64_t cpu_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
+}
 static void *show_proc(void *arg) {
     (void)arg;
     ar_share *sh = ar_share_open();
     if (!sh)
         return NULL;
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -6);   // ahead of the menus and the HUD, behind the camera
-    const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
+    const ad_plane p = {plane, GW, {GX0, 0, GX1, GH}};
+    int page = 0;
+    uint32_t part_px = 0;
+    uint64_t quiet = 0;   // since when there has been nothing on the layer
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
     uint32_t gi = 0, seen_q = 0;
     int steady_wall = -1;
     uint32_t live_n = sh->frames;
+    uint64_t cpu0 = cpu_us();
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
         const uint32_t q = sh->seq;
@@ -236,10 +323,11 @@ static void *show_proc(void *arg) {
         // The camera takes its pictures as regular as a clock, but the tracker is sometimes quick and sometimes slow. Aim for the usual moment after
         // the picture was taken, not for a moment after it was dealt with, or the monster jumps about with the tracker's workload
         static float age = 9000;
+        const uint64_t lead = (uint64_t)room.lead_us + (layer ? 8000 : 0);   // a finished picture waits for the next refresh, half of one on average
         const float since = (float)(now - m.t);
         if (ok && q != seen_q)
             age += (fminf(since, 30000) - age) * .02f;
-        const uint64_t show_at = fabsf(since - age) < 12000 ? m.t + (uint64_t)age + (uint64_t)room.lead_us : now + (uint64_t)room.lead_us;
+        const uint64_t show_at = fabsf(since - age) < 12000 ? m.t + (uint64_t)age + lead : now + lead;
         if (ok) {
             float X[3] = {0, 0, 0};
             for (int i = 0; i < room.nmon; i++)
@@ -274,7 +362,7 @@ static void *show_proc(void *arg) {
             gone = last, game.gwall = last_wall, gone_at = now, have = false;
         game.ghost = gone_at && now - gone_at < 300000;
         if (game.ghost) {
-            const uint64_t t = now + (uint64_t)room.lead_us, end = gone_at + (uint64_t)room.lead_us + 50000;   // carried on a little, then left standing
+            const uint64_t t = now + lead, end = gone_at + lead + 50000;   // carried on a little, then left standing
             if (!ar_steady_at(&gone, t < end ? t : end, &game.gpose))
                 game.ghost = false;
         }
@@ -282,22 +370,22 @@ static void *show_proc(void *arg) {
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         if (ok)
             game.wall = wall;
-        const float w3 = fr0g_radio_ch[room.weapon_ch - 1];   // MK5-1's right trim: up 1190 = shotgun, left 2000 = minigun; right 1508 is kept for a third one, down 1000 changes nothing
-        static int trim_was = -1;   // only a change counts: a chaingun picked up goes straight into his hands, wherever the trim happens to be
-        const int trim = w3 > -.85f && w3 < -.35f ? AG_SHOTGUN : w3 > .6f ? AG_MINIGUN : -1;
-        if (trim >= 0 && trim != trim_was)
-            game.next = (ag_weapon)trim;
-        trim_was = trim >= 0 ? trim : trim_was;
+        // MK5-1's right trim is the gun in his hands, always: left 2000 = minigun, right 1508 = rocket launcher, anything else = shotgun. The quad's
+        // LEDs go by the very same rule (fr0gOS 4.6 on MK5-1), so the light always fits the gun
+        const float w3 = fr0g_radio_ch[room.weapon_ch - 1];
+        game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         const uint64_t c0 = ar_now_us();
-        want = true;
-        pthread_mutex_lock(&mx);
-        want = false;
+        if (!layer) {
+            want = true;
+            pthread_mutex_lock(&mx);
+            want = false;
+        }
         const uint64_t cl = ar_now_us();
         for (int i = 0; i < n_now; i++)
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
-        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
+        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, GH / 2, &p);
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
         bool red;
@@ -307,15 +395,19 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
         fr0g_ar_snd_live(game.gun);
+        if (game.gun && game.lift > 0)
+            fight_at = (uint32_t)(now / 1000) | 1;
         for (int i = 0; i < game.nev; i++) {   // the frog plays along
             const uint32_t t = (uint32_t)(now / 1000) | 1;
             const ag_event e = game.ev[i];
             if (e == AGE_SHOT || e == AGE_GAT)
                 ev_shot = t, ev_gat = e == AGE_GAT;
+            else if (e == AGE_LAUNCH)
+                ev_shot = t, ev_gat = false;
             else if (e == AGE_KILL || e == AGE_BURST)
                 ev_kill = t;
-            else if (e == AGE_GOT || e == AGE_BOX || e == AGE_GUN)
-                ev_got = t, ev_gun = e == AGE_GUN;
+            else if (e == AGE_GOT || e == AGE_BOX)
+                ev_got = t, ev_gun = false;
             else if (e == AGE_OUCH)
                 ev_hurt = t;
         }
@@ -324,7 +416,8 @@ static void *show_proc(void *arg) {
             case AGE_FIRE: fr0g_ar_snd_play(ARS_FIRE, 0, 150); break;
             case AGE_BOOM: fr0g_ar_snd_play(ARS_BOOM, 0, 170); break;
             case AGE_OUCH: fr0g_ar_snd_play(ARS_BOOM, 0, 150), fr0g_ar_snd_play(ARS_PAIN, 40, 190); break;
-            case AGE_GUN: fr0g_ar_snd_play(ARS_GUN, 0, 220), fr0g_ar_snd_play(ARS_RACK, 350, 150); break;
+            case AGE_LAUNCH: fr0g_ar_snd_play(ARS_LAUNCH, 0, 200); break;
+            case AGE_BLAST: fr0g_ar_snd_play(ARS_BLAST, 0, 230); break;
             case AGE_BEAM: fr0g_ar_snd_play(ARS_TELE, 0, 110); break;
             case AGE_SHOT: fr0g_ar_snd_play(ARS_SHOT, 0, 210), fr0g_ar_snd_play(ARS_RACK, 400, 170); break;   // the rack lands with the picture
             case AGE_HIT: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_HURT, 60, 130); break;
@@ -341,22 +434,35 @@ static void *show_proc(void *arg) {
             default: break;
             }
         if (game.gun ? game.lift > 0 && game.shots : game.shots && ok)
-            now_b[n_now++] = digits(game.score, PX + 24, 96, 4, 0xff9bee42);
-        ad_box dirty = {0, 0, 0, 0};
-        for (int i = 0; i < n_now; i++)
-            dirty = ad_join(dirty, now_b[i]);
-        for (int i = 0; i < n_old; i++)
-            dirty = ad_join(dirty, old_b[i]);
-        if (glow_now || glow_old)
-            dirty = (ad_box){PX, 0, PX + PW, H};
-        if (video && dirty.y1 > dirty.y0) {
-            int from = -1, to = -1;   // one hand-over from the first changed row to the last: it takes the goggles 2 ms whatever the size, so never do it in pieces
-            for (int y = dirty.y0; y < dirty.y1; y++)
-                if (put_row(y))
-                    from = from < 0 ? y : from, to = y;
-            c2 = c3 = ar_now_us();
-            if (from >= 0)
-                sync_rows(from, to + 1), c3 = ar_now_us();
+            now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
+        if (layer) {
+            const bool see = video && fr0g_hud_in_view();
+            quiet = n_now || glow_now ? 0 : quiet ? quiet : now;
+            if (see && (!quiet || now - quiet < 200000)) {
+                page = (page + 1) % LAY_PAGES;
+                part_px += put_page(page);
+                c2 = ar_now_us();
+                layer_show(page);
+                c3 = ar_now_us();
+            } else
+                layer_hide();   // menus, another picture size, or nothing to show
+        } else {
+            ad_box dirty = {0, 0, 0, 0};
+            for (int i = 0; i < n_now; i++)
+                dirty = ad_join(dirty, now_b[i]);
+            for (int i = 0; i < n_old; i++)
+                dirty = ad_join(dirty, old_b[i]);
+            if (glow_now || glow_old)
+                dirty = (ad_box){GX0, 0, GX1, GH};
+            if (video && dirty.y1 > dirty.y0) {
+                int from = -1, to = -1;   // one hand-over from the first changed row to the last: it takes the goggles 2 ms whatever the size, so never do it in pieces
+                for (int y = dirty.y0; y < dirty.y1; y++)
+                    if (put_row(y))
+                        from = from < 0 ? y : from, to = y;
+                c2 = c3 = ar_now_us();
+                if (from >= 0)
+                    sync_rows(2 * from, 2 * to + 2), c3 = ar_now_us();
+            }
         }
         // The gun moves with the screen, not the room: tell the tracker where it has been lately (the camera's picture runs a few behind)
         guns[gi++ % 14] = game.gun_box;
@@ -364,7 +470,7 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < 14; i++)
             all = ad_join(all, guns[i]);
         int16_t *o = (int16_t *)sh->box[0];
-        o[0] = (int16_t)all.x0, o[1] = (int16_t)all.y0, o[2] = (int16_t)all.x1, o[3] = (int16_t)all.y1;
+        o[0] = (int16_t)(2 * all.x0), o[1] = (int16_t)(2 * all.y0), o[2] = (int16_t)(2 * all.x1), o[3] = (int16_t)(2 * all.y1);
         for (int k = 0; k < 3; k++) {   // the ammo counter, the message and the health don't move about: a box each, held a little longer than they show
             static ad_box last[3];
             static uint64_t at[3];
@@ -372,16 +478,18 @@ static void *show_proc(void *arg) {
                 last[k] = game.hud_box[k], at[k] = now;
             const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
             int16_t *e = (int16_t *)sh->box[k + 1];
-            e[0] = (int16_t)b.x0, e[1] = (int16_t)b.y0, e[2] = (int16_t)b.x1, e[3] = (int16_t)b.y1;
+            e[0] = (int16_t)(2 * b.x0), e[1] = (int16_t)(2 * b.y0), e[2] = (int16_t)(2 * b.x1), e[3] = (int16_t)(2 * b.y1);
         }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;
-        pthread_mutex_unlock(&mx);
+        if (!layer)
+            pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
-            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s\n", (double)n * 1e6 / (double)(now - t_log),
-                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed());
+            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u\n", (double)n * 1e6 / (double)(now - t_log),
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : "mixed in", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes);
+            cpu0 = cpu_us(), part_px = 0;
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }
@@ -411,12 +519,11 @@ void fr0g_ar_start(void) {
     if (!ar_room_load(&room, AR_ROOM_PATH))
         return;
     load_faces();
-    plane = calloc(W * H, 4), under = calloc(W * H, 4);
+    layer = room.layer && layer_open();
+    plane = calloc(GW * GH, 4), under = calloc(W * H, 4);
     if (!plane || !under)
         return;
-    ar_lens l = room.lens;   // tracking picture -> full 720p pixels
-    l.fx *= 2, l.fy *= 2, l.cx = l.cx * 2 + .5f, l.cy = l.cy * 2 + .5f;
-    ag_init(&game, &l, PX, 0, room.up, room.unit);
+    ag_init(&game, &room.lens, GX0, 0, room.up, room.unit);   // the tracker's picture and the game's have the same pixels
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
     game.hostile = room.hostile;

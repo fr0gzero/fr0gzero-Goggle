@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "art3.inc"
@@ -10,10 +11,10 @@
 #include "art5.inc"
 
 /* art: 0-3 walk, 4 hurt, then die_n pictures of dying, mess_n of dying messily, bite_n of lunging */
-static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; int die_n, die_ms, mess_n, bite_n; uint32_t lie_ms; float reel, bob; ag_weapon drops; } KIND[AG_KINDS] = {
-    {AR_CENTIPEDE, .36f, 3, 200, 5, 110, 8, 3, 1700, 1, 0, AG_SHOTGUN},
+static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; int die_n, die_ms, mess_n, bite_n; uint32_t lie_ms; float reel, bob; } KIND[AG_KINDS] = {
+    {AR_CENTIPEDE, .36f, 3, 200, 5, 110, 8, 3, 1700, 1, 0},
     /* floaters: the art hangs in a bigger square, so `tall` is more than the body */
-    {AR_EYE, .85f, 8, 300, 6, 110, 0, 3, 1000, 1, 0, AG_SHOTGUN}, {AR_MAW, .85f, 8, 400, 6, 100, 0, 3, 0, 1, 0, AG_MINIGUN}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
+    {AR_EYE, .85f, 8, 300, 6, 110, 0, 3, 1000, 1, 0}, {AR_MAW, .85f, 8, 400, 6, 100, 0, 3, 0, 1, 0}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
 enum { FIRE_MS = 140, HURT_MS = 110, BITE_EVERY = 3200, BITE_MS = 170, RAISE_MS = 300, LOWER_MS = 380, REEL_MS = 190, WIND_MS = 380 };   /* REEL_MS: it flinches this long before it falls, so the hits can be seen */
 #define MESSY_M 1.4f
 
@@ -23,7 +24,7 @@ static uint32_t lie_ms(const ag_monster *m) {   /* until the burning starts */
     return a > KIND[m->kind].lie_ms ? a : KIND[m->kind].lie_ms;
 }
 static uint32_t burn_ms(const ag_monster *m) { return m->kind == AG_MAW ? 620 : 950; }   /* the maw has blown itself to bits already */
-static uint32_t gone_ms(const ag_monster *m) { return lie_ms(m) + burn_ms(m); }
+static uint32_t gone_ms(const ag_monster *m) { return m->gibbed ? 0 : lie_ms(m) + burn_ms(m); }
 static int picture(const ag_monster *m, uint32_t ms) {
     const int dn = KIND[m->kind].die_n, mn = KIND[m->kind].mess_n, bn = KIND[m->kind].bite_n;
     if (!m->alive) {
@@ -54,6 +55,36 @@ static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
 static void say(ar_game *g, ag_event e) {
     if (g->nev < AG_EVENTS) g->ev[g->nev++] = e;
 }
+/* the floaters have depth: how far out every pixel of their art is, and how it catches the light, beside the art itself */
+#define OUT_M 0.28f          /* how far they stick out from the wall, in body heights */
+#define GAP_M 0.02f
+static uint8_t DEEP[sizeof AR_ART], LIT[sizeof AR_ART];
+static bool bodies;
+#define LEVELS 7             /* cubes deep, at the most: that makes them as deep as they are wide */
+static void make_bodies(void) {
+    for (int k = 0; k < AG_KINDS; k++) {
+        const ad_sprite *s = KIND[k].art;
+        if (s != AR_EYE && s != AR_MAW) continue;
+        for (int i = 0; i < (int)(sizeof AR_EYE / sizeof *AR_EYE); i++) {
+            const ad_art *big = &s[i].tier[s[i].tiers - 1];
+            const size_t at = (size_t)(big->px - AR_ART);
+            ad_make_body(big, s[i].pal, (float)big->n * .24f, DEEP + at, LIT + at);
+            for (int t = 0; t < s[i].tiers - 1; t++) {
+                const size_t o = (size_t)(s[i].tier[t].px - AR_ART);
+                ad_half_body(big, &s[i].tier[t], DEEP + at, LIT + at, DEEP + o, LIT + o);
+                ad_cubes(s[i].tier[t].n, LEVELS, DEEP + o, LIT + o);
+            }
+        }
+    }
+    bodies = true;
+}
+/* art as it is drawn now, which may be glowing or burning, with the shape of the picture it was made from */
+static ad_body body_of(const ad_sprite *now, const ad_sprite *from) {
+    const ad_art *a = &now->tier[0];   /* always the smallest art: 24 cubes tall, near or far */
+    const size_t at = (size_t)(from->tier[0].px - AR_ART);
+    return (ad_body){a, now->pal, DEEP + at, LIT + at};
+}
+static void make_pics(void);
 bool ag_art_load(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
@@ -62,26 +93,90 @@ bool ag_art_load(const char *path) {
     const bool ok = fread(id, 1, 4, f) == 4 && !memcmp(id, "FRA1", 4) && fread(h, 4, 2, f) == 2 && h[0] == sizeof AR_ART && fread(AR_ART, 1, sizeof AR_ART, f) == sizeof AR_ART;
     fclose(f);
     for (size_t i = 0; ok && i < sizeof AR_ART; i++) sum += AR_ART[i];
-    if (ok && sum == h[1]) return true;
+    if (ok && sum == h[1]) return make_bodies(), make_pics(), true;
     memset(AR_ART, 0, sizeof AR_ART);
     return false;
+}
+/* The guns, at the size they are drawn: one of Doom's pixels is one and a half of ours, so each is worked out once, at the start, and then only copied */
+typedef struct { uint32_t *px; int w, h, x, y; } ag_pic;    /* x, y: from the gun's own middle, bottom edge */
+enum { P_SG = 0, P_GAT_A = 15, P_GAT_B, P_GATF_A, P_GATF_B, P_RL, P_N = P_RL + 6 };
+#define GZ 1.5f
+static ag_pic PIC[P_N];
+static ag_pic scaled(const uint32_t *px, int w, int h, int x, int y) {
+    ag_pic o = {NULL, 0, 0, (int)floorf((float)x * GZ), (int)floorf((float)y * GZ)};
+    o.w = (int)ceilf((float)(x + w) * GZ) - o.x, o.h = (int)ceilf((float)(y + h) * GZ) - o.y;
+    if (!(o.px = calloc((size_t)(o.w * o.h), 4))) return o.w = o.h = 0, o;
+    for (int v = 0; v < o.h; v++)
+        for (int u = 0; u < o.w; u++) {   /* the average of what is under it */
+            const float x0 = (float)(o.x + u) / GZ - (float)x, y0 = (float)(o.y + v) / GZ - (float)y;
+            float sum[4] = {0};
+            for (int j = (int)floorf(y0); (float)j < y0 + 1 / GZ - 1e-3f; j++)
+                for (int i = (int)floorf(x0); (float)i < x0 + 1 / GZ - 1e-3f; i++) {
+                    const float a = (fminf((float)i + 1, x0 + 1 / GZ) - fmaxf((float)i, x0)) * (fminf((float)j + 1, y0 + 1 / GZ) - fmaxf((float)j, y0)) * GZ * GZ;
+                    if (i < 0 || j < 0 || i >= w || j >= h || !px[j * w + i]) continue;
+                    const uint32_t c = px[j * w + i];
+                    sum[0] += a, sum[1] += a * (float)(c >> 16 & 255), sum[2] += a * (float)(c >> 8 & 255), sum[3] += a * (float)(c & 255);
+                }
+            if (sum[0] < .5f) continue;
+            uint32_t r = (uint32_t)(sum[1] / sum[0]), g = (uint32_t)(sum[2] / sum[0]), b = (uint32_t)(sum[3] / sum[0]);
+            if (r - 0x74u < 0x17u && g - 0x74u < 0x17u && b - 0x74u < 0x17u) r = g = b = 0x70;   /* the see-through grey */
+            o.px[v * o.w + u] = 0xff000000u | r << 16 | g << 8 | b;
+        }
+    return o;
+}
+static const uint32_t *solid_pal(void);
+static void make_pics(void) {
+    static uint32_t t[128 * 128];
+    for (int i = 0; i < P_N; i++) free(PIC[i].px), PIC[i].px = NULL;
+    for (int i = 0; i < 15; i++) {
+        const ar_piece *a = &AR_SHOTGUN[i];
+        const bool gun = i < 6;   /* the rest are thrown about: they have no place of their own */
+        for (int k = 0; k < a->w * a->h; k++) t[k] = a->px[k] ? solid_pal()[a->px[k]] : 0;
+        PIC[P_SG + i] = scaled(t, a->w, a->h, gun ? a->x : 0, gun ? a->y : 0);
+    }
+    const ar_pic *g[4] = {&AR_GAT_A, &AR_GAT_B, &AR_GATF_A, &AR_GATF_B};
+    for (int i = 0; i < 4; i++) PIC[P_GAT_A + i] = scaled(g[i]->px, g[i]->w, g[i]->h, g[i]->x, g[i]->y);
+    for (int i = 0; i < 6; i++) {
+        const ar_cpic *a = &AR_RL[i];
+        for (int k = 0; k < a->w * a->h; k++) t[k] = AR_RL_PAL[AR_ART[a->at + k]];
+        PIC[P_RL + i] = scaled(t, a->w, a->h, a->x, a->y);
+    }
+}
+static ad_box put(const ad_plane *p, int which, int x, int y) {
+    const ag_pic *a = &PIC[which];
+    x += a->x, y += a->y;
+    const ad_box c = p->clip, b = {x < c.x0 ? c.x0 : x, y < c.y0 ? c.y0 : y, x + a->w > c.x1 ? c.x1 : x + a->w, y + a->h > c.y1 ? c.y1 : y + a->h};
+    if (b.x1 <= b.x0 || b.y1 <= b.y0 || !a->px) return (ad_box){0, 0, 0, 0};
+    for (int v = b.y0; v < b.y1; v++) {
+        const uint32_t *from = a->px + (v - y) * a->w - x;
+        uint32_t *to = p->px + v * p->stride;
+        for (int u = b.x0; u < b.x1; u++) to[u] = from[u] ? from[u] : to[u];
+    }
+    return b;
 }
 static uint32_t dice(ar_game *g) {
     g->rng ^= g->rng << 13, g->rng ^= g->rng >> 17, g->rng ^= g->rng << 5;
     return g->rng >> 8;
 }
-/* a shotgun and nothing else. One of the first few kills, the second to the fourth, leaves a chaingun */
+/* ---- loose cubes: bits of monster, fire, blood. They fly about in the wall's own world, fall, and bounce off the wall ---- */
+#define BITS 420
+enum { BIT_GIB, BIT_FIRE, BIT_BLOOD };
+typedef struct { float p[3], v[3], size; uint32_t c, at; uint16_t life; uint8_t kind; bool on; int16_t mon; } bit_t;   /* mon: whose wall it bounces off, -1 = none */
+static bit_t BIT[BITS];
+static const int LOAD[AG_WEAPONS] = {AG_SHELLS, AG_BULLETS, AG_ROCKETS};
+/* all three guns, loaded */
 static void new_run(ar_game *g) {
-    g->ammo[AG_SHOTGUN] = AG_SHELLS, g->ammo[AG_MINIGUN] = 0, g->has_gat = g->gat_out = g->down = false;
-    g->weapon = g->next = AG_SHOTGUN, g->hp = 100, g->over_at = 0, g->score = g->kills = 0, g->gat_kill = 2 + dice(g) % 3;
+    memcpy(g->ammo, LOAD, sizeof LOAD), g->down = false;
+    g->weapon = g->next, g->hp = 100, g->over_at = 0, g->score = g->kills = 0;
     for (int i = 0; i < AG_BALLS; i++) g->ball[i].on = false;
-    for (int i = 0; i < g->n; i++) g->m[i].fire_at = g->m[i].wind_at = 0, g->m[i].drop_at = g->m[i].drops == AG_DROP_GAT ? 0 : g->m[i].drop_at;
+    for (int i = 0; i < g->n; i++) g->m[i].fire_at = g->m[i].wind_at = g->m[i].drop_at = 0;
 }
 void ag_init(ar_game *g, const ar_lens *l, float ox, float oy, const float up[3], float unit) {
     memset(g, 0, sizeof *g);
     g->lens = *l, g->ox = ox, g->oy = oy, g->unit = unit;
     memcpy(g->up, up, sizeof g->up);
     fx_crack_clear();
+    memset(BIT, 0, sizeof BIT);
     g->rng = 0x6b8b4567u, g->reach = .5f, g->wall = -1;
     new_run(g);
 }
@@ -131,63 +226,51 @@ static ad_box stain(const ad_plane *p, const ar_piece *a, float x, float y, floa
     }
     return b;
 }
-static ad_box piece(const ad_plane *p, const ar_piece *a, int x, int y, int z) {   /* z screen pixels to one of the art's */
-    const uint32_t *pal = solid_pal();
-    const ad_box c = p->clip;
-    ad_box b = {x, y, x + a->w * z, y + a->h * z};
-    for (int j = 0; j < a->h; j++) {
-        const uint8_t *s = a->px + j * a->w;
-        const int y0 = y + j * z < c.y0 ? c.y0 : y + j * z, y1 = y + (j + 1) * z > c.y1 ? c.y1 : y + (j + 1) * z;
-        if (y0 >= y1) continue;
-        for (int i = 0; i < a->w; i++) {
-            if (!s[i]) continue;
-            const int x0 = x + i * z < c.x0 ? c.x0 : x + i * z, x1 = x + (i + 1) * z > c.x1 ? c.x1 : x + (i + 1) * z;
-            for (int v = y0; v < y1; v++)
-                for (int u = x0; u < x1; u++) p->px[v * p->stride + u] = pal[s[i]];
-        }
-    }
-    if (b.x0 < c.x0) b.x0 = c.x0;
-    if (b.y0 < c.y0) b.y0 = c.y0;
-    if (b.x1 > c.x1) b.x1 = c.x1;
-    if (b.y1 > c.y1) b.y1 = c.y1;
-    return b.x1 > b.x0 && b.y1 > b.y0 ? b : (ad_box){0, 0, 0, 0};
-}
 static void keep(ar_game *g, ad_box b, ad_box *all) {
     if (b.x1 > b.x0) g->box[g->nbox++] = b, *all = ad_join(*all, b);
 }
 /* The minigun: two pictures of the barrels, swapped faster as it spins up and slower as it runs down */
-static ad_box pic(const ad_plane *p, const ar_pic *a, int x, int y, int z);
 static void block(const ad_plane *p, int x, int y, int w, int h, uint32_t c);
 static ad_box fit(const ad_plane *p, ad_box b);
 static bool gat_fires(const ar_game *g, uint32_t ms) { return g->last_shot && ms - g->last_shot < AG_GAT_MS && g->spin_at; }
 static ad_box draw_gat(ar_game *g, uint32_t ms, const ad_plane *p) {
-    enum { Z = 3 };
     const bool fires = gat_fires(g, ms);
     const uint32_t s = ms - g->last_shot, since = ms - g->spun_at;
     const bool turning = g->spun_at && since < 450;
     const int step = fires ? AG_GAT_MS / 2 : since < 40 ? 70 : 90 + (int)since / 3;
     const bool b = turning && (fires ? s >= AG_GAT_MS / 2 : ms / (uint32_t)step & 1);
     const float k = 1 - g->lift;
-    const int sway = fires || g->lift < 1 ? 0 : (int)lrintf(sinf((float)ms * .0021f) * 2), jolt = fires ? (s < 45 ? 4 : 2) : 0;
-    const int x = (p->clip.x0 + p->clip.x1) / 2 + sway + (fires ? (int)(g->shots % 3) * 2 - 2 : 0), y = p->clip.y1 + (jolt + (int)lrintf(k * k * 60)) * Z;
+    const int sway = fires || g->lift < 1 ? 0 : (int)lrintf(sinf((float)ms * .0021f)), jolt = fires ? (s < 45 ? 4 : 2) : 0;
+    const int x = (p->clip.x0 + p->clip.x1) / 2 + sway + (fires ? (int)(g->shots % 3) - 1 : 0), y = p->clip.y1 + (int)lrintf(((float)jolt + k * k * 60) * GZ);
     ad_box all = {0, 0, 0, 0};
-    keep(g, pic(p, b ? &AR_GAT_B : &AR_GAT_A, x, y, Z), &all);
-    if (fires && s < 60) keep(g, pic(p, g->shots & 1 ? &AR_GATF_A : &AR_GATF_B, x, y, Z), &all);
+    keep(g, put(p, b ? P_GAT_B : P_GAT_A, x, y), &all);
+    if (fires && s < 60) keep(g, put(p, g->shots & 1 ? P_GATF_A : P_GATF_B, x, y), &all);
     if (fires || (g->last_shot && s < 300)) {   /* brass */
         ad_box c = {0, 0, 0, 0};
         for (int i = 0; i < 3; i++) {
             const float t = (float)(s + (uint32_t)i * AG_GAT_MS) * .001f;
             if (t > .3f) break;
-            const int u = x + 120 + (int)(700 * t) + (int)((g->shots - (uint32_t)i) * 37 % 23), v = p->clip.y1 - 120 - (int)(520 * t - 1900 * t * t);
-            block(p, u, v, 12, 6, 0xffe0b040u), block(p, u, v, 4, 6, 0xffa06a18u), c = ad_join(c, fit(p, (ad_box){u, v, u + 12, v + 6}));
+            const int u = x + 60 + (int)(350 * t) + (int)((g->shots - (uint32_t)i) * 37 % 11), v = p->clip.y1 - 60 - (int)(260 * t - 950 * t * t);
+            block(p, u, v, 6, 3, 0xffe0b040u), block(p, u, v, 2, 3, 0xffa06a18u), c = ad_join(c, fit(p, (ad_box){u, v, u + 6, v + 3}));
         }
         keep(g, c, &all);
     }
     return all;
 }
+/* The rocket launcher: a kick back, fire round the muzzle, and the next one goes in */
+static ad_box draw_launcher(ar_game *g, uint32_t ms, const ad_plane *p) {
+    const uint32_t s = g->last_shot ? ms - g->last_shot : 100000;
+    const float l = g->lift, k = 1 - l;
+    const float back = s < 60 ? 10 : s < 340 ? 10 * (1 - (float)(s - 60) / 280) : s > 560 && s < 860 ? 9 * sinf((float)(s - 560) / 300 * 3.1416f) : 0;
+    const int x = (p->clip.x0 + p->clip.x1) / 2 + (l < 1 || s < 900 ? 0 : (int)lrintf(sinf((float)ms * .0021f))), y = p->clip.y1 + (int)lrintf((back + k * k * 66) * GZ);
+    ad_box all = {0, 0, 0, 0};
+    if (s < 190) keep(g, put(p, P_RL + RL_F0 + (int)(s / 48), x, y), &all);
+    keep(g, put(p, P_RL + (s < 160 ? RL_KICK : RL_GUN), x, y), &all);
+    return all;
+}
 static ad_box draw_gun(ar_game *g, uint32_t ms, const ad_plane *p) {
     if (g->weapon == AG_MINIGUN) return draw_gat(g, ms, p);
-    enum { Z = 3 };
+    if (g->weapon == AG_ROCKET) return draw_launcher(g, ms, p);
     const int mx = (p->clip.x0 + p->clip.x1) / 2, by = p->clip.y1;
     const uint32_t s = g->last_shot ? ms - g->last_shot : 100000;
     beat b = {0, 0, -1, 0, 0};
@@ -195,17 +278,17 @@ static ad_box draw_gun(ar_game *g, uint32_t ms, const ad_plane *p) {
         if (s < BEAT[i].until) { b = BEAT[i]; break; }
     /* coming up it swings a touch past its place and settles; going down it just drops away */
     const float l = g->lift, k = 1 - l, up = l >= 1 ? 0 : k * k * (1 - 1.2f * l) * 74;
-    const int sway = l < 1 ? 0 : (int)lrintf(sinf((float)ms * .0021f) * 2), x = mx + b.x * Z + sway, y = by + (b.y + (int)lrintf(up)) * Z;
+    const int sway = l < 1 ? 0 : (int)lrintf(sinf((float)ms * .0021f)), x = mx + (int)lrintf((float)b.x * GZ) + sway, y = by + (int)lrintf(((float)b.y + up) * GZ);
     ad_box all = {0, 0, 0, 0};
-    if (b.flash >= 0) keep(g, piece(p, &AR_SHOTGUN[b.flash], x + AR_SHOTGUN[b.flash].x * Z, y + AR_SHOTGUN[b.flash].y * Z, Z), &all);
-    keep(g, piece(p, &AR_SHOTGUN[b.pic], x + AR_SHOTGUN[b.pic].x * Z, y + AR_SHOTGUN[b.pic].y * Z, Z), &all);
+    if (b.flash >= 0) keep(g, put(p, P_SG + b.flash, x, y), &all);
+    keep(g, put(p, P_SG + b.pic, x, y), &all);
     if (s >= 90 && s < 440) {   /* smoke off the muzzle */
         const int f = (int)(s - 90) / 70;
-        keep(g, piece(p, &AR_SHOTGUN[10 + f], mx - 13 * Z + f * 3, by - 74 * Z - (int)(s - 90) / 7, Z), &all);
+        keep(g, put(p, P_SG + 10 + f, mx - 19 + f, by - 111 - (int)(s - 90) / 14), &all);
     }
     if (s >= 440 && s < 900) {  /* the spent shell, thrown out to the right */
         const float t = (float)(s - 440) * .001f;
-        keep(g, piece(p, &AR_SHOTGUN[6 + (s / 55) % 4], mx + 30 + (int)(620 * t), by - 190 - (int)(560 * t - 1750 * t * t), Z), &all);
+        keep(g, put(p, P_SG + 6 + (int)((s / 55) % 4), mx + 15 + (int)(310 * t), by - 95 - (int)(280 * t - 875 * t * t)), &all);
     }
     return all;
 }
@@ -219,18 +302,23 @@ static void mark(ag_monster *m, float u, float v, uint32_t ms, int spray, uint32
     }
 }
 /* n pellets, scattered afresh every shot; wide: screen pixels. The ones that land on the body leave a mark; misses leave nothing. */
-static int blast(ar_game *g, ag_monster *m, const ad_sprite *s, const ad_spot *a, const ad_flat *f, float x, float y, uint32_t ms, int n, float wide) {
+static int blast(ar_game *g, ag_monster *m, const ad_sprite *s, const ad_spot *a, const ad_flat *f, const ad_solid *so, float x, float y, uint32_t ms, int n, float wide) {
+    const ad_body body = so->near.ok ? body_of(s, s) : (ad_body){0};
     const float ux = a->hx - a->fx, uy = a->hy - a->fy, q = 1 / (ux * ux + uy * uy);
     uint32_t r = (g->shots * 2654435761u ^ ms) | 1;
     int hits = 0;
     for (int i = 0; i < n; i++) {
         r ^= r << 13, r ^= r >> 17, r ^= r << 5;
-        const float t = (float)i * 2.4f + (float)(r & 255) * (n > 1 ? .003f : .0246f), d = n > 1 ? (i ? 12 + wide * sqrtf((float)i / 9) * (.75f + (float)(r >> 8 & 255) * .001f) : 0) : wide * (float)(r >> 8 & 255) / 255;
+        const float t = (float)i * 2.4f + (float)(r & 255) * (n > 1 ? .003f : .0246f), d = n > 1 ? (i ? 6 + wide * sqrtf((float)i / 9) * (.75f + (float)(r >> 8 & 255) * .001f) : 0) : wide * (float)(r >> 8 & 255) / 255;
         const float px = x + cosf(t) * d, py = y + sinf(t) * d * .8f;
         float u, v;
         if (f->ok) {
-            if (!ad_hit_flat(s, f, px, py)) continue;
-            ad_flat_map(f->to, px, py, &u, &v);
+            if (so->near.ok) {
+                if (!ad_hit_solid(&body, so, px, py, &u, &v)) continue;
+            } else {
+                if (!ad_hit_flat(s, f, px, py)) continue;
+                ad_flat_map(f->to, px, py, &u, &v);
+            }
             const float across = u, down = v;
             mark(m, across, down, ms + (uint32_t)i * 9, n > 1 ? 1 : 2, &r);
         } else {
@@ -243,18 +331,19 @@ static int blast(ar_game *g, ag_monster *m, const ad_sprite *s, const ad_spot *a
     }
     return hits;
 }
-static ad_box draw_hits(const ad_plane *p, const ag_monster *m, const ad_spot *a, const ad_flat *q, uint32_t ms, ad_box b) {
+static ad_box draw_hits(const ad_plane *p, const ag_monster *m, const ad_spot *a, const ad_flat *q, const ad_body *body, const ad_solid *so, uint32_t ms, ad_box b) {
     enum { STEP = 165 };
     const float ux = a->hx - a->fx, uy = a->hy - a->fy;
     float z = a->size * .0215f;
-    z = z < 1.8f ? 1.8f : z > 11 ? 11 : z;
+    z = z < .9f ? .9f : z > 5.5f ? 5.5f : z;
     for (int i = 0; i < m->nhit && i < 24; i++) {
         const int32_t s = (int32_t)(ms - m->hit_ms[i]);
         if (s < 0 || s >= 4 * STEP) continue;
         const ar_piece *c = &AR_SHOTGUN[15 + s / STEP];
         const float u = m->hit[i][0], v = m->hit[i][1];
         float x = a->fx + ux * u - uy * v, y = a->fy + uy * u + ux * v;
-        if (q->ok) ad_flat_map(q->from, u, v, &x, &y);
+        if (so) ad_solid_at(body, so, u, v, &x, &y);
+        else if (q->ok) ad_flat_map(q->from, u, v, &x, &y);
         b = ad_join(b, stain(p, c, x + (float)c->x * z, y + ((float)c->y + (float)(s / 60) * .5f) * z, z));
     }
     return b;
@@ -305,7 +394,6 @@ static ad_box pixels(const ad_plane *p, const uint32_t *a, int w, int h, int x, 
     }
     return b;
 }
-static ad_box pic(const ad_plane *p, const ar_pic *a, int x, int y, int z) { return pixels(p, a->px, a->w, a->h, x + a->x * z, y + a->y * z, z, false); }
 /* numbers in two tones, and a panel like the HUD's own: cut corners, a border, a stripe of colour */
 static ad_box number(const ad_plane *p, int v, int x, int y, int k, uint32_t hi, uint32_t lo) {
     char s[8];
@@ -316,7 +404,7 @@ static ad_box number(const ad_plane *p, int v, int x, int y, int k, uint32_t hi,
             for (int i = 0; i < 5; i++)
                 if (NUM[s[c] - '0'][j] >> (4 - i) & 1) {
                     const int X = x + (c * 6 + i) * k, Y = y + j * k;
-                    block(p, X + k / 2, Y + k / 2, k, k, 0xff05060fu);
+                    block(p, X + 1, Y + 1, k, k, 0xff05060fu);
                 }
     for (int c = 0; c < n; c++)
         for (int j = 0; j < 7; j++)
@@ -326,73 +414,82 @@ static ad_box number(const ad_plane *p, int v, int x, int y, int k, uint32_t hi,
 }
 static ad_box panel(const ad_plane *p, int x, int y, int w, int h, uint32_t accent) {
     for (int j = 0; j < h; j++) {
-        const int c = j < 8 ? 8 - j : j >= h - 8 ? j - (h - 9) : 0, edge = j < 2 || j >= h - 2;
+        const int c = j < 4 ? 4 - j : j >= h - 4 ? j - (h - 5) : 0, edge = j < 1 || j >= h - 1;
         block(p, x + c, y + j, w - 2 * c, 1, 0xff424766u);
-        if (!edge) block(p, x + c + 2, y + j, w - 2 * c - 4, 1, j < 5 || j >= h - 5 ? 0xff1d203bu : 0xff0b0c19u);
+        if (!edge) block(p, x + c + 1, y + j, w - 2 * c - 2, 1, j < 2 || j >= h - 2 ? 0xff1d203bu : 0xff0b0c19u);
     }
-    for (int j = 0; j < 5; j++)
-        for (int i = 0; i < 3; i++) block(p, x + 16 + 9 * i - j, y + j, 6, 1, accent);
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++) block(p, x + 9 + 5 * i - j, y + j, 3, 1, accent);
     return fit(p, (ad_box){x, y, x + w, y + h});
 }
-enum { PANEL_W = 196, PANEL_H = 86 };
+enum { PANEL_W = 100, PANEL_H = 44 };
 static void bar(const ad_plane *p, int x, int y, int n, int of, int w, int h, uint32_t c) {
     for (int i = 0; i < of; i++) {
-        block(p, x + i * (w + 2), y, w, h, i < n ? c : 0xff23233eu);
-        if (i < n) block(p, x + i * (w + 2), y, w, 2, 0xfffff4cfu);
+        block(p, x + i * (w + 1), y, w, h, i < n ? c : 0xff23233eu);
+        if (i < n) block(p, x + i * (w + 1), y, w, 1, 0xfffff4cfu);
     }
 }
 /* bottom right, the ammo; bottom left, your health. They come and go with the gun */
 static void draw_ammo(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
-    const int drop = (int)((1 - g->lift) * 110), x = p->clip.x1 - 12 - PANEL_W, y = p->clip.y1 - 10 - PANEL_H + drop, n = g->ammo[g->weapon];
-    const bool dry = !n && ms % 400 < 200, gat = g->weapon == AG_MINIGUN, low = gat ? n <= 20 : n <= 1;
+    const int drop = (int)((1 - g->lift) * 55), x = p->clip.x1 - 6 - PANEL_W, y = p->clip.y1 - 5 - PANEL_H + drop, n = g->ammo[g->weapon];
+    const bool dry = !n && ms % 400 < 200, low = g->weapon == AG_MINIGUN ? n <= 20 : n <= 1;
+    static const char *NAME[AG_WEAPONS] = {"SHELLS", "BULLETS", "ROCKETS"};
     ad_box b = panel(p, x, y, PANEL_W, PANEL_H, low ? 0xffff5048u : 0xffffbf39u);
-    text(p, gat ? "BULLETS" : "SHELLS", x + 14, y + 11, 2, dry ? 0xffff5048u : 0xffa3a9cbu);
-    if (gat) {
-        pixels(p, AR_MGUN.px, AR_MGUN.w, AR_MGUN.h, x + PANEL_W - 14 - AR_MGUN.w, y + 9, 1, !n);
+    text(p, NAME[g->weapon], x + 7, y + 5, 1, dry ? 0xffff5048u : 0xffa3a9cbu);
+    for (int i = 0, u = x + PANEL_W - 9; i < AG_WEAPONS; i++, u -= 6)   /* a light for each gun that has something in it */
+        block(p, u, y + 6, 4, 4, g->ammo[AG_WEAPONS - 1 - i] ? (AG_WEAPONS - 1 - i == (int)g->weapon ? 0xfffff4cfu : 0xffffbf39u) : 0xff23233eu);
+    if (g->weapon == AG_MINIGUN) {
         for (int i = 0; i < 4; i++) {   /* a short belt, running while it fires */
-            const int run = g->last_shot && ms - g->last_shot < 140 ? (int)(ms / 25) % 9 : 0, X = x + 14 + i * 9 + run;
-            if (X > x + 44) continue;
-            block(p, X, y + 38, 6, 20, n > i ? 0xffc9952au : 0xff23233eu), block(p, X + 1, y + 32, 4, 6, n > i ? 0xffe07a3cu : 0xff23233eu);
-            if (n > i) block(p, X + 1, y + 38, 2, 20, 0xffffe08au);
+            const int run = g->last_shot && ms - g->last_shot < 140 ? (int)(ms / 25) % 5 : 0, X = x + 7 + i * 5 + run;
+            if (X > x + 23) continue;
+            block(p, X, y + 19, 3, 10, n > i ? 0xffc9952au : 0xff23233eu), block(p, X + 1, y + 16, 2, 3, n > i ? 0xffe07a3cu : 0xff23233eu);
+            if (n > i) block(p, X, y + 19, 1, 10, 0xffffe08au);
         }
-        number(p, n, x + 62, y + 28, 5, low ? 0xffff9a90u : 0xfffff4cfu, low ? 0xffff5048u : 0xffffbf39u);
-        bar(p, x + 14, y + PANEL_H - 15, (n + 9) / 10, 20, 6, 7, low ? 0xffff5048u : 0xffffbf39u);
+        number(p, n, x + 32, y + 14, 3, low ? 0xffff9a90u : 0xfffff4cfu, low ? 0xffff5048u : 0xffffbf39u);
+        bar(p, x + 7, y + PANEL_H - 6, (n + 4) / 5, 20, 3, 3, low ? 0xffff5048u : 0xffffbf39u);
+    } else if (g->weapon == AG_SHOTGUN) {
+        for (int i = 0; i < AG_SHELLS; i++) pixels(p, AR_SHELL, SHELL_W, SHELL_H, x + 7 + i * 11, y + 18, 2, i >= n);
     } else
-        for (int i = 0; i < AG_SHELLS; i++) pixels(p, AR_SHELL, SHELL_W, SHELL_H, x + 20 + i * 42, y + 28, 5, i >= n);
+        for (int i = 0; i < AG_ROCKETS; i++) {
+            const ar_cpic *a = &AR_RL[RL_ROCKET];
+            for (int k = 0; k < a->w * a->h; k++) {
+                const uint8_t c = AR_ART[a->at + k];
+                if (c) block(p, x + 8 + i * 18 + k % a->w, y + 15 + k / a->w, 1, 1, i < n ? AR_RL_PAL[c] : 0xff241c1cu);
+            }
+        }
     keep(g, g->hud_box[0] = b, all);
     if (!g->hostile) return;
-    const int hx = p->clip.x0 + 12, hp = g->hp < 0 ? 0 : g->hp;
+    const int hx = p->clip.x0 + 6, hp = g->hp < 0 ? 0 : g->hp;
     const bool hit = g->hurt_at && ms - g->hurt_at < 500 && ms % 160 < 80;
     const uint32_t c = hp > 60 ? 0xff9bee42u : hp > 30 ? 0xffffbf39u : 0xffff5048u;
     static const uint8_t HEART[7] = {0x36, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0x08};
     b = panel(p, hx, y, PANEL_W, PANEL_H, hit ? 0xffff5048u : c);
-    text(p, "HEALTH", hx + 14, y + 11, 2, hit ? 0xffff5048u : 0xffa3a9cbu);
+    text(p, "HEALTH", hx + 7, y + 5, 1, hit ? 0xffff5048u : 0xffa3a9cbu);
     const int beat = hp <= 30 && ms % 500 < 120 ? 1 : 0;
     for (int j = 0; j < 7; j++)
         for (int i = 0; i < 7; i++)
-            if (HEART[j] >> (6 - i) & 1) block(p, hx + 16 + i * 5 - beat, y + 29 + j * 5 - beat, 5 + beat, 5 + beat, j < 2 && i > 0 && i < 3 ? 0xffffb0a8u : j > 4 ? 0xffa3181fu : 0xffe8323cu);
-    number(p, hp, hx + 66, y + 28, 5, hit ? 0xffff9a90u : 0xfffff4cfu, hit ? 0xffff5048u : c);
-    bar(p, hx + 14, y + PANEL_H - 15, (hp + 9) / 10, 10, 14, 7, c);
+            if (HEART[j] >> (6 - i) & 1) block(p, hx + 8 + i * 3 - beat, y + 15 + j * 3 - beat, 3 + beat, 3 + beat, j < 2 && i > 0 && i < 3 ? 0xffffb0a8u : j > 4 ? 0xffa3181fu : 0xffe8323cu);
+    number(p, hp, hx + 36, y + 14, 3, hit ? 0xffff9a90u : 0xfffff4cfu, hit ? 0xffff5048u : c);
+    bar(p, hx + 7, y + PANEL_H - 6, (hp + 9) / 10, 10, 7, 3, c);
     keep(g, g->hud_box[2] = b, all);
 }
 static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
     const int mid = (p->clip.x0 + p->clip.x1) / 2;
     ad_box b = {0, 0, 0, 0};
     if (g->got_at && ms - g->got_at < 1800)
-        b = g->got == AG_DROP_GAT ? text(p, "YOU GOT THE CHAINGUN", p->clip.x0 + 24, 138, 4, 0xffff8e1cu)
-                                  : text(p, g->got == AG_DROP_BULLETS ? "YOU GOT 50 BULLETS" : "YOU GOT 4 SHOTGUN SHELLS", p->clip.x0 + 24, 138, 3, 0xffffd23fu);
+        b = text(p, g->got == AG_MINIGUN ? "YOU GOT 100 BULLETS" : g->got == AG_ROCKET ? "YOU GOT 5 ROCKETS" : "YOU GOT 8 SHOTGUN SHELLS", p->clip.x0 + 12, 69, 2, 0xffffd23fu);
     else if (g->over_at && (g->lift > 0 || g->down)) {
         const char *w = g->down ? "YOU DIED" : "OUT OF AMMO";
-        b = text(p, w, mid - text_w(w, 6) / 2, 150, 6, 0xffff3b30u);
-        if (ms - g->over_at >= 1500) b = ad_join(b, text(p, "PULL TRIGGER TO TRY AGAIN", mid - text_w("PULL TRIGGER TO TRY AGAIN", 3) / 2, 212, 3, 0xffffffffu));
+        b = text(p, w, mid - text_w(w, 3) / 2, 75, 3, 0xffff3b30u);
+        if (ms - g->over_at >= 1500) b = ad_join(b, text(p, "PULL TRIGGER TO TRY AGAIN", mid - text_w("PULL TRIGGER TO TRY AGAIN", 2) / 2, 106, 2, 0xffffffffu));
     }
     g->hud_box[1] = b, keep(g, b, all);
 }
 int ag_flash(const ar_game *g, uint32_t ms, bool *red) {
     const uint32_t s = ms - g->got_at, h = ms - g->hurt_at;
     *red = g->hurt_at && h < AG_FLASH_MS + 60 && (!g->got_at || h <= s);
-    if (*red) return h < 130 ? 4 : 8;
-    return !g->got_at || s >= AG_FLASH_MS ? 0 : s < 110 ? 4 : 8;
+    if (*red) return h < 130 ? 2 : 4;
+    return !g->got_at || s >= AG_FLASH_MS ? 0 : s < 110 ? 2 : 4;
 }
 static bool lying(const ar_game *g) {
     for (int i = 0; i < g->n; i++)
@@ -417,15 +514,11 @@ static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
             drop_pos(g, m, ms, D);
             const float x = D[0] - c[0], y = D[1] - c[1], z = D[2] - c[2], r = g->reach * g->unit;
             if (x * x + y * y + z * z > r * r) continue;
-            m->drop_at = 0, g->got = m->drops, g->got_at = ms ? ms : 1;
-            if (g->got == AG_DROP_SHELLS) g->ammo[AG_SHOTGUN] = AG_SHELLS;
-            else if (g->got == AG_DROP_GAT) g->has_gat = true, g->gat_out = false, g->ammo[AG_MINIGUN] = AG_BULLETS_MAX, g->next = AG_MINIGUN;   /* straight into your hands */
-            else g->ammo[AG_MINIGUN] = g->ammo[AG_MINIGUN] + AG_BULLETS > AG_BULLETS_MAX ? AG_BULLETS_MAX : g->ammo[AG_MINIGUN] + AG_BULLETS;
-            say(g, g->got == AG_DROP_SHELLS ? AGE_GOT : g->got == AG_DROP_GAT ? AGE_GUN : AGE_BOX);
+            m->drop_at = 0, g->got = m->drops, g->got_at = ms ? ms : 1, g->ammo[m->drops] = LOAD[m->drops], say(g, m->drops == AG_SHOTGUN ? AGE_GOT : AGE_BOX);
         }
     }
     if (g->down) return;
-    if (g->ammo[AG_SHOTGUN] || g->ammo[AG_MINIGUN] || lying(g))
+    if (g->ammo[AG_SHOTGUN] || g->ammo[AG_MINIGUN] || g->ammo[AG_ROCKET] || g->rocket.on || lying(g))
         g->over_at = 0;
     else if (!g->over_at && (!g->last_shot || ms - g->last_shot >= AG_GUN_MS))
         g->over_at = ms ? ms : 1, say(g, AGE_OVER);
@@ -436,21 +529,26 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
         if (!m->drop_at || m->wall != wall || m->sight < 3 || m->vis <= 0 || ms - m->drop_at < DROP_MS) continue;
         float X[3];
         drop_pos(g, m, ms, X);
-        const ar_pic *c = m->drops == AG_DROP_GAT ? &AR_MGUN : m->drops == AG_DROP_BULLETS ? &AR_BOX : &AR_SBOX;
-        static const float WIDE[3] = {.26f, .15f, .42f};   /* metres: shells, bullets, chaingun */
+        static uint32_t rbox[64 * 32];   /* the rockets come in a crate, whose picture is on the card */
+        const ar_cpic *rb = &AR_RL[RL_BOX];
+        const ar_pic crate = {rbox, rb->w, rb->h, 0, 0};
+        if (m->drops == AG_ROCKET && !rbox[rb->w * rb->h / 2])
+            for (int k = 0; k < rb->w * rb->h && k < 64 * 32; k++) rbox[k] = AR_RL_PAL[AR_ART[rb->at + k]];
+        const ar_pic *c = m->drops == AG_ROCKET ? &crate : m->drops == AG_MINIGUN ? &AR_BOX : &AR_SBOX;
+        static const float WIDE[AG_WEAPONS] = {.26f, .15f, .36f};   /* metres */
         const float tall = WIDE[m->drops] * (float)c->h / (float)c->w;
         const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall * g->unit);
         if (!a.ok) continue;
         float z = a.size / (float)c->h;
-        z = z < 1.2f ? 1.2f : z > 20 ? 20 : z;
+        z = z < .7f ? .7f : z > 10 ? 10 : z;
         const float w = (float)(c->w + 2) * z, h = (float)(c->h + 2) * z, x = a.fx - w / 2, y = a.fy - h;
         const ad_box b = fit(p, (ad_box){(int)floorf(x), (int)floorf(y), (int)ceilf(x + w), (int)ceilf(y + h)});
         /* a rim of light round it, breathing, and a gleam that runs across now and then */
         const float beat = .5f + .5f * sinf((float)ms * .009f);
-        const uint32_t rim = m->drops == AG_DROP_GAT ? (beat > .5f ? 0xffffb832u : 0xfff8620eu) : beat > .5f ? 0xfffff4cfu : 0xffffbf39u;
+        const uint32_t rim = m->drops == AG_ROCKET ? (beat > .5f ? 0xffffb832u : 0xfff8620eu) : beat > .5f ? 0xfffff4cfu : 0xffffbf39u;
         const int gleam = (int)(ms % 1300) / 12 - 20;
 #define AT(i, j) ((i) >= 0 && (j) >= 0 && (i) < c->w && (j) < c->h ? c->px[(j) * c->w + (i)] : 0)
-        int8_t col[960];
+        int8_t col[640];
         for (int u = b.x0; u < b.x1; u++) col[u - p->clip.x0] = (int8_t)((int)(((float)u + .5f - x) / z) - 1);
         for (int v = b.y0; v < b.y1; v++) {
             const int j = (int)(((float)v + .5f - y) / z) - 1;
@@ -474,6 +572,245 @@ static ad_box cracks(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used) {
     for (int i = 0, n = fx_crack_draw(p, ms, b); i < n && g->nbox < AG_BOXES; i++) keep(g, b[i], &used);
     return used;
 }
+static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, float dist);
+static void side_of(const ar_game *g, const ag_monster *m, float out[3]) {   /* straight out from the wall */
+    const float *a = m->side, *u = g->up;
+    out[0] = a[1] * u[2] - a[2] * u[1], out[1] = a[2] * u[0] - a[0] * u[2], out[2] = a[0] * u[1] - a[1] * u[0];
+}
+static float chance(ar_game *g) { return (float)(dice(g) & 1023) / 1023; }
+static bit_t *bit_new(void) {
+    static int next;
+    for (int i = 0; i < BITS; i++, next++)
+        if (!BIT[next % BITS].on) break;
+    return &BIT[next++ % BITS];   /* all in use: the one that has been out longest, more or less */
+}
+/* it flies apart: every cube of the body, or a share of them, thrown away from `from` */
+static void gibs(ar_game *g, int i, uint32_t ms, const float from[3], float force, float share) {
+    ag_monster *m = &g->m[i];
+    const ad_sprite *s = &KIND[m->kind].art[4];
+    const ad_art *a = &s->tier[0];
+    const bool body = bodies && s->tier[0].px >= AR_ART && s->tier[0].px < AR_ART + sizeof AR_ART;
+    const uint8_t *deep = body ? DEEP + (a->px - AR_ART) : NULL;
+    float X[3], o[3];
+    where(g, i, ms, X), side_of(g, m, o);
+    for (int y = 0; y < a->n; y++)
+        for (int x = 0; x < a->n; x++) {
+            const uint8_t c = a->px[y * a->n + x];
+            if (!c || chance(g) > share) continue;
+            bit_t *b = bit_new();
+            const float u = ((float)x + .5f) / (float)a->n - .5f, v = 1 - ((float)y + .5f) / (float)a->n, w = GAP_M + (deep ? (float)deep[y * a->n + x] / 255 : .1f) * OUT_M * chance(g);
+            float d = 0;
+            for (int k = 0; k < 3; k++) b->p[k] = X[k] + m->tall * (m->side[k] * u + g->up[k] * v + o[k] * w), b->v[k] = b->p[k] - from[k], d += b->v[k] * b->v[k];
+            d = sqrtf(d) + .05f * g->unit;
+            const float f = force * (.35f + chance(g)) * g->unit;
+            for (int k = 0; k < 3; k++) b->v[k] = b->v[k] / d * f + g->unit * (g->up[k] * (.3f + 1.3f * chance(g)) + o[k] * (.2f + 1.5f * chance(g)) + (chance(g) - .5f) * .9f);
+            b->size = m->tall / (float)a->n * (1 + .9f * chance(g)), b->c = s->pal[c], b->at = ms, b->life = (uint16_t)(900 + dice(g) % 700), b->kind = BIT_GIB, b->mon = (int16_t)i, b->on = true;
+        }
+}
+static void blood(ar_game *g, int i, uint32_t ms, float across, float down, int n) {
+    static const uint32_t RED[4] = {0xffb00c0c, 0xff8a0808, 0xffd42a1a, 0xff640404};
+    ag_monster *m = &g->m[i];
+    float X[3], o[3];
+    where(g, i, ms, X), side_of(g, m, o);
+    while (n--) {
+        bit_t *b = bit_new();
+        for (int k = 0; k < 3; k++) {
+            b->p[k] = X[k] + m->tall * (m->side[k] * (across - .5f) + g->up[k] * (1 - down) + o[k] * .26f);
+            b->v[k] = g->unit * (o[k] * (.4f + 1.4f * chance(g)) + m->side[k] * (chance(g) - .5f) * 2 + g->up[k] * (chance(g) * 1.6f - .2f));
+        }
+        b->size = g->unit * (.018f + .018f * chance(g)), b->c = RED[dice(g) & 3], b->at = ms, b->life = (uint16_t)(350 + dice(g) % 350), b->kind = BIT_BLOOD, b->mon = (int16_t)i, b->on = true;
+    }
+}
+static void fire(ar_game *g, uint32_t ms, const float at[3], int mon) {
+    for (int n = 0; n < 90; n++) {
+        bit_t *b = bit_new();
+        float d[3], l = 0;
+        for (int k = 0; k < 3; k++) d[k] = chance(g) - .5f, l += d[k] * d[k];
+        l = sqrtf(l) + .01f;
+        const float f = (.8f + 3.4f * chance(g)) * g->unit;
+        for (int k = 0; k < 3; k++) b->p[k] = at[k] + d[k] * .16f * g->unit, b->v[k] = d[k] / l * f;
+        b->size = g->unit * (.04f + .06f * chance(g)), b->c = 0, b->at = ms, b->life = (uint16_t)(320 + dice(g) % 520), b->kind = BIT_FIRE, b->mon = (int16_t)mon, b->on = true;
+    }
+}
+static void bits_step(ar_game *g, uint32_t ms, uint32_t dt) {
+    const float t = (float)dt * .001f;
+    g->cubes = 0;
+    for (int i = 0; i < BITS; i++) {
+        bit_t *b = &BIT[i];
+        if (!b->on) continue;
+        if (ms - b->at >= b->life) { b->on = false; continue; }
+        const float pull = (b->kind == BIT_FIRE ? -.5f : b->kind == BIT_GIB ? 5.2f : 7) * g->unit * t, drag = b->kind == BIT_FIRE ? fmaxf(0, 1 - 4.5f * t) : 1;
+        for (int k = 0; k < 3; k++) b->v[k] = b->v[k] * drag - g->up[k] * pull, b->p[k] += b->v[k] * t;
+        if (b->mon >= 0) {   /* off the wall */
+            const ag_monster *m = &g->m[b->mon];
+            float o[3], d = 0, v = 0;
+            side_of(g, m, o);
+            for (int k = 0; k < 3; k++) d += (b->p[k] - m->home[k]) * o[k], v += b->v[k] * o[k];
+            if (d < b->size * .5f && v < 0)
+                for (int k = 0; k < 3; k++) b->p[k] += o[k] * (b->size * .5f - d), b->v[k] = (b->v[k] - 1.4f * v * o[k]) * .75f;
+        }
+        g->cubes++;
+    }
+}
+typedef struct { float x, y, z, s; uint32_t c; } seen_t;
+static int further(const void *a, const void *b) { const float x = ((const seen_t *)a)->z, y = ((const seen_t *)b)->z; return (x < y) - (x > y); }
+static bool see_cube(const ar_game *g, const ar_se3 *pose, const float P[3], float size, uint32_t c, seen_t *o) {
+    const float z = pose->R[6] * P[0] + pose->R[7] * P[1] + pose->R[8] * P[2] + pose->t[2];
+    if (z < .12f * g->unit || !ar_project(&g->lens, pose, P, &o->x, &o->y)) return false;
+    o->x += g->ox, o->y += g->oy, o->z = z, o->s = fminf(40, size * g->lens.fx / z), o->c = c;
+    return true;
+}
+/* what flies about, the rocket on its way with its smoke, and explosions */
+static ad_box draw_bits(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane *p, ad_box used) {
+    enum { BINS = 8 };
+    static seen_t v[BITS + 64];
+    ad_box bin[BINS] = {{0, 0, 0, 0}};
+    int n = 0;
+    for (int k = 0; k < 2; k++) {   /* the ball of fire itself, behind the cubes it throws */
+        if (!g->boom[k].on || g->boom[k].wall != g->wall) continue;
+        const uint32_t s = ms - g->boom[k].at;
+        if (s >= 3 * 95) continue;
+        const ad_sprite *a = &AR_BOOMX[s / 95], one = {{a->tier[1]}, 1, a->pal};
+        const float tall = 1.25f * g->unit;
+        float X[3];
+        for (int z = 0; z < 3; z++) X[z] = g->boom[k].p[z] - g->up[z] * tall * .5f;
+        const ad_spot at = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall);
+        if (at.ok && at.size < 700 && g->nbox < 2 * AG_MAX) keep(g, ad_draw(p, &one, &at, 256), &used);
+    }
+    for (int i = 0; i < BITS; i++) {
+        const bit_t *b = &BIT[i];
+        if (!b->on || (b->mon >= 0 && g->m[b->mon].wall != g->wall)) continue;
+        const float q = (float)(ms - b->at) / (float)b->life;
+        static const uint32_t HOT[8] = {0xfffffbe0, 0xffffdc5c, 0xffffb832, 0xffff8e1c, 0xfff8620e, 0xffc93409, 0xff5a1c10, 0xff2c2422};
+        n += see_cube(g, pose, b->p, b->size * (b->kind == BIT_FIRE ? 1.25f - q : q < .75f ? 1 : (1 - q) * 4), b->kind == BIT_FIRE ? HOT[(int)(q * 8) & 7] : b->c, &v[n]);
+    }
+    if (g->rocket.on && g->rocket.wall == g->wall) {
+        const float t = (float)(ms - g->rocket.at) / AG_FLY_MS;
+        for (int i = 0; i < 26; i++) {   /* front to back: nose, body, fins and flame, then the smoke it leaves standing */
+            float P[3], len = 0, w;
+            for (int k = 0; k < 3; k++) len += (g->rocket.b[k] - g->rocket.a[k]) * (g->rocket.b[k] - g->rocket.a[k]);
+            len = sqrtf(len) + 1e-4f;
+            const float back = i < 7 ? (float)i * .035f * g->unit / len : 0;
+            w = i < 7 ? t * (.55f + .45f * t) - back : 0;
+            uint32_t c = i == 0 ? 0xffd43020u : i < 5 ? (i & 1 ? 0xffc8ccd4u : 0xffa2a8b4u) : i == 5 ? 0xffffdc5cu : ms / 30 & 1 ? 0xffff8e1cu : 0xfffffbe0u;
+            float size = (i < 5 ? .05f : .062f) * g->unit;
+            if (i >= 7) {
+                const float then = t - (float)(i - 6) * .05f, age = (float)(i - 6) / 20;
+                if (then <= 0) break;
+                w = then * (.55f + .45f * then), size = (.03f + .07f * age) * g->unit;
+                c = age < .12f ? 0xffffb832u : age < .3f ? 0xffb0a49cu : age < .6f ? 0xff6a6462u : 0xff46424au;
+                if ((i * 7 + (int)(g->shots * 3)) % 20 < (int)(age * 14)) continue;   /* it thins out */
+            }
+            if (w < 0) continue;
+            for (int k = 0; k < 3; k++) P[k] = g->rocket.a[k] + (g->rocket.b[k] - g->rocket.a[k]) * w + (i >= 7 ? sinf((float)(i * (k + 3))) * .02f * g->unit : 0);
+            const bool ok = see_cube(g, pose, P, size, c, &v[n]);
+            n += ok && (i < 5 || v[n].z > .75f * g->unit);   /* no smoke in your eyes */
+        }
+    }
+    qsort(v, (size_t)n, sizeof *v, further);
+    const int wide = p->clip.x1 - p->clip.x0;
+    for (int i = 0; i < n; i++) {
+        const ad_box b = ad_cube(p, v[i].x, v[i].y, v[i].s, v[i].c);
+        if (b.x1 <= b.x0) continue;
+        const int k = (b.x0 - p->clip.x0) * BINS / wide;
+        bin[k] = ad_join(bin[k], b);
+    }
+    for (int k = 0; k < BINS && g->nbox < 2 * AG_MAX + 8; k++) keep(g, bin[k], &used);
+    return used;
+}
+static void eye_at(const ar_se3 *p, float c[3]);
+/* it leaves a little below your eye and goes where the crosshair was: to the monster there, or else to the wall the monsters hang on */
+static void launch(ar_game *g, uint32_t ms, const ar_se3 *pose, float ax, float ay, const int *ord, int n, const ad_spot *at) {
+    float r[3], d[3], c[3];
+    g->rocket.on = true, g->rocket.at = ms, g->rocket.wall = -99;   /* no idea where we are: it is only heard */
+    if (!pose) return;
+    ar_ray(&g->lens, ax - g->ox, ay - g->oy, r);
+    const float l = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    for (int k = 0; k < 3; k++) d[k] = (pose->R[k] * r[0] + pose->R[3 + k] * r[1] + pose->R[6 + k] * r[2]) / l;
+    eye_at(pose, c);
+    float far = 4 * g->unit;
+    for (int q = n - 1; q >= -1; q--) {   /* the nearest one under the crosshair; at last, the wall behind the first */
+        const int i = q >= 0 ? ord[q] : n ? ord[n - 1] : -1;
+        if (i < 0) break;
+        const ag_monster *m = &g->m[i];
+        float X[3], o[3], top = 0, down = 0;
+        where(g, i, ms, X), side_of(g, m, o);
+        if (q >= 0) {
+            const ad_solid so = solid(g, pose, X, m, at[i].dist);
+            float u, v;
+            const ad_body b = body_of(&KIND[m->kind].art[0], &KIND[m->kind].art[0]);
+            if (!m->alive || m->beam < .5f || !so.near.ok || !ad_hit_solid(&b, &so, ax, ay, &u, &v)) continue;
+        }
+        const float out = q >= 0 ? m->tall * OUT_M * .7f : .03f * g->unit;
+        for (int k = 0; k < 3; k++) top += (X[k] + o[k] * out - c[k]) * o[k], down += d[k] * o[k];
+        if (down > -.05f) break;
+        far = top / down;
+        break;
+    }
+    far = far < .4f * g->unit ? .4f * g->unit : far > 7 * g->unit ? 7 * g->unit : far;
+    g->rocket.wall = g->wall;
+    for (int k = 0; k < 3; k++) {
+        g->rocket.a[k] = c[k] + g->unit * (pose->R[k] * .02f + pose->R[3 + k] * .13f + pose->R[6 + k] * .5f);   /* right, down, ahead */
+        g->rocket.b[k] = c[k] + d[k] * far;
+    }
+}
+static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *from) {   /* from: what blew it to bits, or NULL */
+    ag_monster *m = &g->m[i];
+    float X[3], o[3];
+    where(g, i, ms, X), side_of(g, m, o);
+    m->messy = KIND[m->kind].mess_n && dist < MESSY_M * g->unit;
+    m->alive = false, m->dead_at = ms, g->alive--, g->kills++, g->score += KIND[m->kind].pts, m->gibbed = from != NULL;
+    float mid[3];
+    for (int k = 0; k < 3; k++) mid[k] = X[k] + g->up[k] * m->tall * .5f;
+    gibs(g, i, ms, from ? from : mid, from ? 2.6f : 1.1f, from ? 1 : .16f);
+    say(g, m->messy || from ? AGE_BURST : AGE_KILL);
+    g->hp = g->hp + 10 > 100 ? 100 : g->hp + 10;
+    if (g->gun && !m->drop_at) {   /* ammo falls out only for a gun that is empty, and only once: just off the wall and a little below the body */
+        int need[AG_WEAPONS], n = 0;
+        for (int w = 0; w < AG_WEAPONS; w++) {
+            bool lies = g->ammo[w] > 0;
+            for (int k = 0; k < g->n && !lies; k++) lies = g->m[k].drop_at && g->m[k].drops == (ag_weapon)w;
+            if (!lies) need[n++] = w;
+        }
+        if (n) {
+            m->drops = (ag_weapon)need[dice(g) % (uint32_t)n];
+            for (int q = 0; q < 3; q++) m->drop[q] = X[q] + g->unit * (o[q] * .05f - g->up[q] * .02f);
+            m->drop_at = ms ? ms : 1;
+        }
+    }
+    if (!g->alive) say(g, AGE_CLEAR);
+}
+static void rocket_step(ar_game *g, uint32_t ms) {
+    for (int k = 0; k < 2; k++)
+        if (g->boom[k].on && ms - g->boom[k].at > 1200) g->boom[k].on = false;
+    if (!g->rocket.on || ms - g->rocket.at < AG_FLY_MS) return;
+    g->rocket.on = false, say(g, AGE_BLAST);
+    if (g->rocket.wall == -99) return;
+    const int k = g->boom[0].on ? 1 : 0;
+    g->boom[k].on = true, g->boom[k].wall = g->rocket.wall, g->boom[k].at = ms, memcpy(g->boom[k].p, g->rocket.b, sizeof g->boom[k].p);
+    int near = -1;
+    for (int i = 0; i < g->n; i++) {
+        ag_monster *m = &g->m[i];
+        if (m->wall != g->rocket.wall) continue;
+        near = i;
+        if (!m->alive || m->beam < .5f) continue;
+        float X[3], d = 0;
+        where(g, i, ms, X);
+        for (int q = 0; q < 3; q++) { const float e = X[q] + g->up[q] * m->tall * .5f - g->rocket.b[q]; d += e * e; }
+        d = sqrtf(d) / g->unit;
+        if (d >= AG_BLAST_M) continue;
+        m->hurt_at = ms ? ms : 1, m->hp -= d < .45f ? 100 : (int)(14 * (1 - d / AG_BLAST_M)) + 1;
+        if (m->hp <= 0) kill_one(g, i, ms, 0, g->rocket.b);
+        else g->score += 10;
+    }
+    fire(g, ms, g->rocket.b, near);
+    for (int i = 0; i < AG_BALLS; i++)
+        if (g->ball[i].on && !g->ball[i].burst_at) {
+            float d = 0;
+            for (int q = 0; q < 3; q++) d += (g->ball[i].p[q] - g->rocket.b[q]) * (g->ball[i].p[q] - g->rocket.b[q]);
+            if (d < AG_BLAST_M * AG_BLAST_M * g->unit * g->unit) g->ball[i].burst_at = ms ? ms : 1, g->score += 25;
+        }
+}
 static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, bool seen) {
     g->gun_box = (ad_box){0, 0, 0, 0};
     const uint32_t dt = g->last_ms && ms - g->last_ms < 100 ? ms - g->last_ms : 0;
@@ -483,12 +820,8 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
         if (!g->seen_from || ms - g->seen_at > 400) g->seen_from = ms ? ms : 1;
         g->seen_at = ms ? ms : 1;
     }
-    const bool busy = g->last_shot && ms - g->last_shot < (g->weapon == AG_SHOTGUN ? AG_GUN_MS : AG_GAT_MS);
-    if (!g->has_gat && g->next == AG_MINIGUN) g->next = AG_SHOTGUN;
-    if (!g->ammo[g->weapon] && !busy && g->has_gat && g->next == g->weapon) {   /* empty: the other one, if there is anything in it */
-        const ag_weapon o = g->weapon == AG_SHOTGUN ? AG_MINIGUN : AG_SHOTGUN;
-        if (g->ammo[o]) g->next = o;
-    }
+    const bool busy = g->last_shot && ms - g->last_shot < (g->weapon == AG_SHOTGUN ? 440 : AG_GAT_MS);
+    /* the gun is always the one the trim is on, loaded or not: MK5-1's LEDs go by the same trim, and nothing can tell them otherwise */
     if (g->next != g->weapon && !busy) {   /* the other one comes up in its place */
         g->weapon = g->next, g->last_shot = g->spin_at = g->spun_at = 0, g->want = false;
         if (g->lift > 0) g->lift = .01f, say(g, AGE_SWAP);
@@ -505,6 +838,19 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
     return ad_join(used, g->gun_box);
 }
 enum { LAYERS = 3 };
+/* the two pictures a floater's body hangs between. Close up it flattens a little, so you never end up inside it */
+static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, float dist) {
+    ad_solid s = {{.ok = false}, {.ok = false}};
+    if (!bodies || (KIND[m->kind].art != AR_EYE && KIND[m->kind].art != AR_MAW)) return s;
+    const float *r = m->side, *u = g->up, out = fminf(m->tall * OUT_M, dist * .35f);
+    for (int i = 0; i < 2; i++) {
+        const float t = m->tall * GAP_M + (i ? 0 : out);
+        const float P[3] = {X[0] + (r[1] * u[2] - r[2] * u[1]) * t, X[1] + (r[2] * u[0] - r[0] * u[2]) * t, X[2] + (r[0] * u[1] - r[1] * u[0]) * t};
+        *(i ? &s.far : &s.near) = ad_place_flat(&g->lens, g->ox, g->oy, pose, P, r, u, m->tall);
+    }
+    s.near.ok &= s.far.ok;
+    return s;
+}
 /* one slice of a monster lying against the wall: 0 on it, LAYERS - 1 the front */
 static ad_flat layer(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, int i) {
     const float *r = m->side, *u = g->up, t = m->tall * .015f * (float)i;
@@ -519,9 +865,20 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
     const uint32_t dead = m->alive ? 0 : ms - m->dead_at, lie = m->alive ? 0 : lie_ms(m);
     const fx_state f = {m->alive ? m->beam : 1, dead > lie ? (float)(dead - lie) / (float)burn_ms(m) : 0, m->vis, ms, (uint32_t)i * 7 + (m->alive ? 0 : m->dead_at)};
     const bool fx = f.in < 1 || f.out > 0 || f.here < 1;
+    const ad_sprite *shape = art;
     ad_box b = {0, 0, 0, 0};
     if (f.out >= 1 || f.here <= 0) return b;
     if (fx) art = fx_make(art, fl->ok ? fl->size : at->size, &f);
+    float X0[3];
+    where(g, i, ms, X0);
+    const ad_solid so = fl->ok ? solid(g, pose, X0, m, at->dist) : (ad_solid){{.ok = false}, {.ok = false}};
+    if (so.near.ok) {
+        const ad_body body = body_of(art, shape);
+        b = ad_draw_solid(p, &body, &so, light);
+        if (f.here >= 1) b = draw_hits(p, m, at, fl, &body, &so, ms, b);
+        if (b.x1 > b.x0 && b.y1 > b.y0) g->box[g->nbox++] = b;
+        return b;
+    }
     if (fl->ok) {   /* the same shape a few times, dark at the back: from the side you see how thick it is */
         float X[3];
         where(g, i, ms, X);
@@ -529,13 +886,13 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
             const ad_flat l = layer(g, pose, X, m, q);
             float peek = 0;   /* how far it sticks out from behind the front one */
             for (int c = 0; l.ok && c < 4; c++) peek = fmaxf(peek, hypotf(l.q[c][0] - fl->q[c][0], l.q[c][1] - fl->q[c][1]));
-            if (peek < (q ? 6 : 2.5f)) continue;   /* seen from the front it is all hidden, and a small step needs only one */
+            if (peek < (q ? 3 : 1.3f)) continue;   /* seen from the front it is all hidden, and a small step needs only one */
             b = ad_join(b, ad_draw_flat(p, art, &l, light * (24 + 20 * q) / 100, true));
         }
         b = ad_join(b, ad_draw_flat(p, art, fl, light, false));
     } else
         b = ad_draw(p, art, at, light);
-    if (f.here >= 1) b = draw_hits(p, m, at, fl, ms, b);
+    if (f.here >= 1) b = draw_hits(p, m, at, fl, NULL, NULL, ms, b);
     if (b.x1 > b.x0 && b.y1 > b.y0) g->box[g->nbox++] = b;
     return b;
 }
@@ -623,7 +980,7 @@ static ad_box draw_balls(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_p
             float X[3];
             for (int z = 0; z < 3; z++) X[z] = q->p[z] - q->v[z] * .055f * (float)k - g->up[z] * tall * .5f;
             const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall);
-            if (!a.ok || a.size > 700) continue;
+            if (!a.ok || a.size > 350) continue;
             const ad_sprite *s = q->burst_at ? &(q->blue ? AR_PLASX : AR_FIREX)[(ms - q->burst_at) / BURST_MS % 3] : fx_ball(q->blue, a.size, ms + (uint32_t)(k * 90 + b * 777));
             all = ad_join(all, ad_draw(p, s, &a, 256 - k * 30));
         }
@@ -646,7 +1003,7 @@ static bool pop_ball(ar_game *g, uint32_t ms, const ar_se3 *pose, float x, float
 }
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
-    const bool gat = g->gun && g->weapon == AG_MINIGUN, tap = trigger && !g->held;
+    const bool gat = g->gun && g->weapon == AG_MINIGUN, rl = g->gun && g->weapon == AG_ROCKET, tap = trigger && !g->held;
     bool pull;
     if (g->gun && !gat) {   /* a pull is remembered for a moment, so a quick tap near the end of a reload still counts */
         if (tap) g->want = true, g->want_at = ms;
@@ -674,6 +1031,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         g->spin_at = 0;
     const bool ready = !g->gun ? pose != NULL && (!g->last_shot || ms - g->last_shot >= FIRE_MS)
                      : gat     ? g->spin_at && ms - g->spin_at >= AG_SPIN_MS && (!g->last_shot || ms - g->last_shot >= AG_GAT_MS)
+                     : rl      ? g->lift >= 1 && !g->rocket.on && (!g->last_shot || ms - g->last_shot >= AG_ROCKET_MS)
                                : g->lift >= 1 && (!g->last_shot || ms - g->last_shot >= AG_GUN_MS);
     const bool fire = pull && ready && (!g->gun || g->ammo[g->weapon] > 0);
     if (fire) {   /* the minigun keeps its own beat: 100 ms a bullet even though the screen comes round every 17 or 20 */
@@ -681,14 +1039,16 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         g->last_shot = gat && g->last_shot && ms - due < AG_GAT_MS / 2 ? due : ms ? ms : 1;
         g->shots++, g->want = false;
         if (g->gun) g->ammo[g->weapon]--;
-        say(g, gat ? AGE_GAT : AGE_SHOT);
+        say(g, gat ? AGE_GAT : rl ? AGE_LAUNCH : AGE_SHOT);
     }
     for (int i = 0; i < g->n && g->respawn_ms; i++) {
         ag_monster *m = &g->m[i];
-        if (!m->alive && ms - m->dead_at >= g->respawn_ms) m->alive = true, m->hp = KIND[m->kind].hp, m->hurt_at = 0, m->beam = 0, m->fire_at = m->wind_at = 0, g->alive++;
+        if (!m->alive && ms - m->dead_at >= g->respawn_ms) m->alive = true, m->hp = KIND[m->kind].hp, m->hurt_at = 0, m->beam = 0, m->gibbed = false, m->fire_at = m->wind_at = 0, g->alive++;
     }
     if (g->gun && !fire) shells_step(g, ms, pose);
     const uint32_t dt = g->last_ms && ms - g->last_ms < 100 ? ms - g->last_ms : 0;
+    rocket_step(g, ms);
+    bits_step(g, ms, dt);
     /* what was in view a moment ago thins out where it was */
     const bool gone_by = g->ghost && !(pose && g->gwall == g->wall);
     for (int i = 0; i < g->n; i++) {
@@ -704,6 +1064,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         g->ball_wall = g->wall;
     }
     if (!pose) {
+        if (fire && rl) launch(g, ms, NULL, ax, ay, NULL, 0, NULL);
         if (g->gun) draw_words(g, ms, p, &used);
         return gun_last(g, ms, p, used, false);
     }
@@ -752,33 +1113,30 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         ord[j] = i;
     }
     if (g->hostile && g->gun) throw_step(g, ms, pose, ord, n);
-    if (fire && !pop_ball(g, ms, pose, ax, ay, gat ? 22 : 40)) {
+    if (fire && rl) launch(g, ms, pose, ax, ay, ord, n, at);
+    else if (fire && !pop_ball(g, ms, pose, ax, ay, gat ? 11 : 20)) {
         for (int k = n - 1; k >= 0; k--) {   /* nearest first */
             ag_monster *m = &g->m[ord[k]];
             const ad_sprite *art = &KIND[m->kind].art[picture(m, ms)];
-            const int hits = !m->alive || m->beam < .5f ? 0 : g->gun ? blast(g, m, &KIND[m->kind].art[4], &at[ord[k]], &fl[ord[k]], ax, ay, ms, gat ? 1 : 10, gat ? 16 : 46)   /* against the flinch it goes into, so every mark sits on the body */
+            float X[3];
+            where(g, ord[k], ms, X);
+            const ad_solid so = fl[ord[k]].ok ? solid(g, pose, X, m, at[ord[k]].dist) : (ad_solid){{.ok = false}, {.ok = false}};
+            const int hits = !m->alive || m->beam < .5f ? 0 : g->gun ? blast(g, m, &KIND[m->kind].art[4], &at[ord[k]], &fl[ord[k]], &so, ax, ay, ms, gat ? 1 : 10, gat ? 8 : 23)   /* against the flinch it goes into, so every mark sits on the body */
                                           : fl[ord[k]].ok ? ad_hit_flat(art, &fl[ord[k]], ax, ay) : ad_hit(art, &at[ord[k]], ax, ay);
             if (!hits) continue;
             m->hurt_at = ms ? ms : 1, m->hp -= hits;
+            if (g->gun && fl[ord[k]].ok) {
+                const float *h = m->hit[(m->nhit - 1) % 24];
+                blood(g, ord[k], ms, h[0], h[1], gat ? 3 : 14);
+            }
             if (m->hp > 0) {
                 g->score += 10;
                 say(g, AGE_HIT);
             } else {
-                m->messy = KIND[m->kind].mess_n && at[ord[k]].dist < MESSY_M * g->unit;
-                m->alive = false, m->dead_at = ms, g->alive--, g->kills++, g->score += KIND[m->kind].pts;
-                say(g, m->messy ? AGE_BURST : AGE_KILL);
-                g->hp = g->hp + 10 > 100 ? 100 : g->hp + 10;
-                if (g->gun && !(m->drop_at && m->drops == AG_DROP_GAT)) {   /* a refill, just off the wall and a little below the body */
-                    m->drops = !g->has_gat && !g->gat_out && g->kills >= g->gat_kill ? AG_DROP_GAT : g->has_gat && dice(g) & 1 ? AG_DROP_BULLETS : AG_DROP_SHELLS;
-                    if (m->drops == AG_DROP_GAT) g->gat_out = true;
-                    const float *a = m->side, *u = g->up;
-                    float X[3];
-                    where(g, ord[k], ms, X);
-                    const float out[3] = {a[1] * u[2] - a[2] * u[1], a[2] * u[0] - a[0] * u[2], a[0] * u[1] - a[1] * u[0]};
-                    for (int q = 0; q < 3; q++) m->drop[q] = X[q] + g->unit * (out[q] * .05f - u[q] * .02f);
-                    m->drop_at = ms ? ms : 1;
-                }
-                if (!g->alive) say(g, AGE_CLEAR);
+                float c[3], X2[3], close = at[ord[k]].dist < 1.1f * g->unit && !gat;   /* a shotgun in its face */
+                eye_at(pose, c);
+                for (int q = 0; q < 3; q++) X2[q] = X[q] + g->up[q] * m->tall * .5f + (c[q] - X[q]) * .4f;
+                kill_one(g, ord[k], ms, at[ord[k]].dist, close ? X2 : NULL);
             }
             break;
         }
@@ -788,6 +1146,6 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (b.x1 > b.x0 && b.y1 > b.y0) g->shown++;
         used = ad_join(used, b);
     }
-    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), draw_words(g, ms, p, &used);
+    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), draw_words(g, ms, p, &used);
     return gun_last(g, ms, p, used, g->shown > 0);
 }

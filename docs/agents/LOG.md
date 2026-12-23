@@ -12,6 +12,13 @@ Format:
 
 ---
 
+## 2026-12-23 22:35 AEDT - Claude (Dev chat) - STATUS: working - 7.4 ITS OWN LAYER, VOXELS, ROCKETS
+Measured on Tom's goggles (screen tests 26 and 27): the display chip has two channels, 0 and 2. The overlay is on 2; 0 is free. A 640 x 360 ARGB1555 layer on channel 0, stretched to 1280 x 720, is accepted, 60.0 a second, none late, a swap costs 0.12 ms. Tom: solid. Note: in 720p the layer info still says 1920 x 1080 for the overlay, but the app writes rows 1280 wide and that is what is shown.
+Also found: the two stick boxes were half or more of all HUD drawing; in the air the same sums took 3 to 4 times longer than on the ground (hud.txt), so the two cores are the limit as much as the memory.
+Changed (branch fr0g-ar): src/core/fr0g_layer.c (new), fr0g_ar_show.c, ar_game.c, fr0g_ar_draw.c, fr0g_gimbal.c, fr0g_cab.c, fr0g_apex.c, fr0g_hud.c, ui_porting.c (tiles). See the changelog. Quad side: fr0gOS 4.6 for MK5-1, rocket lights; shotgun and minigun lights are the same as in 4.5 in 353 200 compared moments.
+Tested on a PC only: HUD pixels against full redraws (7 set-ups, 16 800 pictures, no differences); the layer against the mixed-in way (9 600 pictures, no differences); game rules with sanitizers, all passed; the tracker on hdz_0330, 38.8% tracked, was 38.7%.
+Next / needs Tom: install 28, flash 4.6 on 5-1, print the second marker pack, fly, send hud.txt and show.txt.
+
 ## 2026-12-23 21:05 AEDT - Claude (Dev chat) - STATUS: working - 7.3 STEADIER MONSTERS
 Flown: 7.2, about 3.5 minutes on 5-1. Tom: flies well, monsters more jittery.
 Measured on the goggles (hud.txt): 7.2 did NOT make the HUD fast. Drawing took 35 ms on the ground with 9% of the screen changed (the old way: 40 ms), 13 to 25 pictures a second; 25 to 47 in the air. The PC estimate missed the cost of reading memory. Main cause on the ground: with live AR on, fr0g_ar_row looked at 960 pixels of every row a dirty area touched, about 1 580 rows a picture for the thin disarmed frame.

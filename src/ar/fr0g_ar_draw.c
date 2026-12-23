@@ -19,7 +19,7 @@ ad_spot ad_place(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const
     a.ok = a.size >= 5 && a.size < 3000;
     return a;
 }
-static const ad_art *pick(const ad_sprite *s, float size) {   /* smallest art that still has a pixel per 2.2 screen px */
+const ad_art *ad_pick(const ad_sprite *s, float size) {   /* smallest art that still has a pixel per 2.2 screen px */
     int i = 0;
     while (i < s->tiers - 1 && size > 2.2f * s->tier[i].n) i++;
     return &s->tier[i];
@@ -68,7 +68,7 @@ ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int ligh
     if (b.x1 > p->clip.x1) b.x1 = p->clip.x1;
     if (b.y1 > p->clip.y1) b.y1 = p->clip.y1;
     if (b.x1 <= b.x0 || b.y1 <= b.y0) return none;
-    const ad_art *art = pick(s, a->size);
+    const ad_art *art = ad_pick(s, a->size);
     const int n = art->n;
     const map_t m = mapping(a, n);
     uint32_t pal[256];
@@ -176,7 +176,7 @@ ad_box ad_draw(const ad_plane *p, const ad_sprite *s, const ad_spot *a, int ligh
 }
 bool ad_hit(const ad_sprite *s, const ad_spot *a, float x, float y) {
     if (!a->ok) return false;
-    const ad_art *art = pick(s, a->size);
+    const ad_art *art = ad_pick(s, a->size);
     const map_t m = mapping(a, art->n);
     const int64_t S = m.s0 + (int64_t)((float)m.sx * x + (float)m.sy * y) , T = m.t0 + (int64_t)((float)m.tx * x + (float)m.ty * y), lim = (int64_t)art->n << 16;
     return S >= 0 && T >= 0 && S < lim && T < lim && art->px[(T >> 16) * art->n + (S >> 16)];
@@ -242,7 +242,7 @@ const uint8_t *ad_filled(const ad_art *a) {
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough) {
     const ad_box none = {0, 0, 0, 0};
     if (!f->ok) return none;
-    const ad_art *art = pick(s, f->size);
+    const ad_art *art = ad_pick(s, f->size);
     const int n = art->n;
     const uint8_t *in = ad_filled(art);
     const float U[4] = {in[0], in[2], in[2], in[0]}, V[4] = {in[1], in[1], in[3], in[3]};
@@ -305,6 +305,227 @@ bool ad_hit_flat(const ad_sprite *s, const ad_flat *f, float x, float y) {
     if (!f->ok) return false;
     float u, v;
     ad_flat_map(f->to, x, y, &u, &v);
-    const ad_art *art = pick(s, f->size);
+    const ad_art *art = ad_pick(s, f->size);
     return u >= 0 && v >= 0 && u < 1 && v < 1 && art->px[(int)(v * art->n) * art->n + (int)(u * art->n)];
+}
+
+/* ---- a body with depth ---- */
+enum { SIDES = 16 };
+void ad_make_body(const ad_art *a, const uint32_t *pal, float round, uint8_t *deep, uint8_t *lit) {
+    enum { M = AD_MAXN };
+    static float h[M * M], t[M * M];
+    const int n = a->n;
+    /* how far is it to the nearest empty pixel? down each column first, then across: exact, and quick */
+    for (int x = 0; x < n; x++) {
+        int d = 0;
+        for (int y = 0; y < n; y++) d = a->px[y * n + x] ? d + 1 : 0, t[y * n + x] = (float)d;
+        d = 0;
+        for (int y = n - 1; y >= 0; y--) d = a->px[y * n + x] ? d + 1 : 0, t[y * n + x] = fminf(t[y * n + x], (float)d);
+    }
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            float b = 1e9f;
+            if (a->px[y * n + x])
+                for (int i = -1; i <= n; i++) {
+                    const float q = i < 0 || i >= n ? 0 : t[y * n + i], e = (float)((x - i) * (x - i)) + q * q;
+                    b = e < b ? e : b;
+                }
+            float r = b < 1e8f ? sqrtf(b) / round : 0;
+            r = r > 1 ? 1 : r;
+            const uint32_t c = pal[a->px[y * n + x]];   /* bright parts stand out a little: teeth, eyes, ridges */
+            const float g = ((float)(c >> 16 & 255) * .3f + (float)(c >> 8 & 255) * .59f + (float)(c & 255) * .11f) / 255;
+            h[y * n + x] = a->px[y * n + x] ? fminf(1, .82f * sqrtf(1 - (1 - r) * (1 - r)) + .3f * g * r) : 0;
+        }
+    for (int k = 0; k < 2; k++) {   /* smoother, without letting the emptiness outside pull the rim down */
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                float s = 0, w = 0;
+                for (int j = y ? y - 1 : 0; j <= y + 1 && j < n; j++)
+                    for (int i = x ? x - 1 : 0; i <= x + 1 && i < n; i++)
+                        if (a->px[j * n + i]) s += h[j * n + i], w++;
+                t[y * n + x] = a->px[y * n + x] ? s / w : 0;
+            }
+        memcpy(h, t, sizeof(float) * (size_t)(n * n));
+    }
+    const float k = (float)n * .11f;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            const int i = y * n + x;
+            const float nx = ((x ? h[i - 1] : 0) - (x < n - 1 ? h[i + 1] : 0)) * k, ny = ((y ? h[i - n] : 0) - (y < n - 1 ? h[i + n] : 0)) * k;
+            const float s = .52f + .62f * (.66f - .42f * nx - .62f * ny) / sqrtf(nx * nx + ny * ny + 1);   /* the light comes from above, a little from the left */
+            deep[i] = a->px[i] ? (uint8_t)(1 + 254 * h[i]) : 0;
+            lit[i] = (uint8_t)lrintf(fmaxf(0, fminf(1, (s - .35f) / .87f)) * (SIDES - 1));
+        }
+}
+/* the same as cubes: as many steps out as there are cubes across for that distance, and hardly two next to each other lit the same */
+void ad_cubes(int n, int levels, uint8_t *deep, uint8_t *lit) {
+    for (int i = 0; i < n * n; i++) {
+        if (!deep[i]) continue;
+        const int q = (deep[i] * levels + 127) / 255;
+        deep[i] = (uint8_t)((q < 1 ? 1 : q) * 255 / levels);
+        const int l = 5 + lit[i] * 9 / (SIDES - 1) + ((i % n + i / n) & 1);
+        lit[i] = (uint8_t)(l > SIDES - 1 ? SIDES - 1 : l);
+    }
+}
+void ad_half_body(const ad_art *big, const ad_art *small, const uint8_t *D, const uint8_t *L, uint8_t *deep, uint8_t *lit) {   /* the small pictures get the big one's shape, so it doesn't change as you come closer */
+    const int n = small->n, z = big->n / n;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            int d = 0, l = 0, w = 0;
+            for (int j = 0; j < z; j++)
+                for (int i = 0; i < z; i++) {
+                    const int q = (y * z + j) * big->n + x * z + i;
+                    if (D[q]) d += D[q], l += L[q], w++;
+                }
+            const int q = y * n + x;
+            deep[q] = !small->px[q] ? 0 : (uint8_t)(w ? d / w : 1), lit[q] = (uint8_t)(w ? l / w : SIDES / 2);
+        }
+}
+/* Straight through the body from near to far, on the picture: s, t and their steps in 16.16. Where does it meet the surface? -1 = it doesn't */
+enum { FRONT, SIDE, TOP, UNDER };
+static inline int meet(const ad_body *b, uint32_t lim, int32_t s, int32_t t, int32_t ds, int32_t dt, int steps, int fall, int *side) {   /* side: which face of the cube */
+    const int n = b->art->n;
+    const uint8_t *px = b->art->px, *deep = b->deep;
+    for (int k = steps, at = 255; k >= 0; k--, s += ds, t += dt, at -= fall) {
+        if ((uint32_t)s >= lim || (uint32_t)t >= lim) continue;
+        const int i = (t >> 16) * n + (s >> 16);
+        if (!px[i] || (deep[i] < at && k)) continue;   /* on the wall itself anything in the picture counts: glows and sparks have no depth */
+        *side = FRONT;
+        if (deep[i] - at > fall && k < steps) {   /* came in below its top, so through a wall: the one between this cube and the one the ray was over before */
+            const int32_t os = s - ds, ot = t - dt;
+            if ((ot >> 16) != (t >> 16) && ((os >> 16) == (s >> 16) || (dt < 0 ? -dt : dt) > (ds < 0 ? -ds : ds))) *side = dt > 0 ? TOP : UNDER;
+            else *side = SIDE;
+        }
+        return i;
+    }
+    return -1;
+}
+static int steps_for(const ad_solid *f, int n) {   /* a step per art pixel that near and far are apart, seen from here */
+    float m = 0;
+    for (int i = 0; i < 4; i++) {
+        float u, v, a, b;
+        ad_flat_map(f->near.to, f->far.q[i][0], f->far.q[i][1], &u, &v), ad_flat_map(f->far.to, f->far.q[i][0], f->far.q[i][1], &a, &b);
+        m = fmaxf(m, fmaxf(fabsf(u - a), fabsf(v - b)));
+    }
+    const int k = (int)ceilf(m * (float)n);
+    return k < 2 ? 2 : k > 16 ? 16 : k;
+}
+static inline int32_t near_int(float v) { return (int32_t)fmaxf(-2.6e8f, fminf(2.6e8f, v)); }   /* right at the edge of the wall's plane everything is infinitely far away */
+ad_box ad_draw_solid(const ad_plane *p, const ad_body *s, const ad_solid *f, int light) {
+    const ad_box none = {0, 0, 0, 0}, c = p->clip;
+    const int n = s->art->n;
+    const uint8_t *in = ad_filled(s->art);
+    float q[2][4][2], lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 4; i++) {   /* the filled part's corners, on both pictures */
+            float *o = q[k][i];
+            ad_flat_map(k ? f->far.from : f->near.from, (float)(i == 1 || i == 2 ? in[2] : in[0]) / (float)n, (float)(i > 1 ? in[3] : in[1]) / (float)n, &o[0], &o[1]);
+            lx = fminf(lx, o[0]), hx = fmaxf(hx, o[0]), ly = fminf(ly, o[1]), hy = fmaxf(hy, o[1]);
+        }
+    if (hx <= (float)c.x0 || lx >= (float)c.x1 || hy <= (float)c.y0 || ly >= (float)c.y1) return none;
+    const float size = f->near.size;
+    const int st = size >= 7 * (float)n ? 4 : size >= 1.9f * (float)n ? 2 : 1;
+    ad_box b = {(int)fmaxf(floorf(lx), (float)c.x0) & -st, (int)fmaxf(floorf(ly), (float)c.y0) & -st, (int)fminf(ceilf(hx) + 1, (float)c.x1), (int)fminf(ceilf(hy) + 1, (float)c.y1)};
+    if (b.x0 < c.x0) b.x0 = c.x0;
+    if (b.y0 < c.y0) b.y0 = c.y0;
+    /* every colour in every light, once per monster */
+    static uint32_t pal[SIDES][256];
+    for (int k = 0; k < SIDES; k++) {
+        const int l = (light < 0 ? 0 : light > 256 ? 256 : light) * (90 + k * 222 / (SIDES - 1)) >> 8;   /* .35 to 1.22 */
+        for (int i = 1; i < 256; i++) {
+            const uint32_t o = s->pal[i];
+            int R = (int)(o >> 16 & 255) * l >> 8, G = (int)(o >> 8 & 255) * l >> 8, B = (int)(o & 255) * l >> 8;
+            R = R > 255 ? 255 : R, G = G > 255 ? 255 : G, B = B > 255 ? 255 : B;
+            if ((unsigned)(R - 0x74) < 0x17 && (unsigned)(G - 0x74) < 0x17 && (unsigned)(B - 0x74) < 0x17) R -= 0x18, G -= 0x18, B -= 0x18;   /* the see-through grey: see shade() */
+            pal[k][i] = 0xff000000u | (uint32_t)R << 16 | (uint32_t)G << 8 | (uint32_t)B;
+        }
+    }
+    const int steps = steps_for(f, n), fall = 254 / steps;
+    const uint32_t lim = (uint32_t)n << 16;
+    const float N = (float)n * 65536.0f, per = 1 / (float)steps;
+    static uint32_t line[2048];
+    int16_t run[1024][2];
+    for (int y = b.y0; y < b.y1; y += st) {
+        const float yc = (float)y + (float)(st - 1) * .5f;
+        float lo = 1e9f, hi = -1e9f;   /* between the outermost sides of the two pictures and what joins them */
+        for (int i = 0; i < 12; i++) {
+            const float *A = i < 8 ? q[i >> 2][i & 3] : q[0][i & 3], *B = i < 8 ? q[i >> 2][(i + 1) & 3] : q[1][i & 3];
+            if ((A[1] <= yc) == (B[1] <= yc)) continue;
+            const float x = A[0] + (B[0] - A[0]) * (yc - A[1]) / (B[1] - A[1]);
+            lo = fminf(lo, x), hi = fmaxf(hi, x);
+        }
+        if (hi < lo || hi < (float)b.x0 || lo > (float)b.x1) continue;
+        int x = b.x0 + (lo > (float)b.x0 ? (int)((lo - (float)b.x0) / (float)st) * st : 0), nr = 0;
+        const int e = hi < (float)b.x1 ? (int)hi + 1 : b.x1, rows = y + st > b.y1 ? b.y1 - y : st;
+        const float xc = (float)x + (float)(st - 1) * .5f;
+        float S[2], T[2], V[2], dS[2], dT[2], dV[2];
+        int32_t g[4], j[4];   /* near s, t; far s, t */
+        for (int k = 0; k < 2; k++) {
+            const float *m = k ? f->far.to : f->near.to;
+            S[k] = m[0] * xc + m[1] * yc + m[2], T[k] = m[3] * xc + m[4] * yc + m[5], V[k] = m[6] * xc + m[7] * yc + m[8];
+            dS[k] = m[0] * (float)(8 * st), dT[k] = m[3] * (float)(8 * st), dV[k] = m[6] * (float)(8 * st);
+            const float r = N / V[k];
+            g[2 * k] = near_int(S[k] * r), g[2 * k + 1] = near_int(T[k] * r);
+        }
+        while (x < e) {   /* exact every eighth look-up, straight in between */
+            int32_t z[4];
+            for (int k = 0; k < 2; k++) {
+                S[k] += dS[k], T[k] += dT[k], V[k] += dV[k];
+                const float r = N / V[k];
+                z[2 * k] = near_int(S[k] * r), z[2 * k + 1] = near_int(T[k] * r);
+            }
+            for (int k = 0; k < 4; k++) j[k] = (z[k] - g[k]) / 8;
+            for (int i = 0; i < 8 && x < e; i++, x += st, g[0] += j[0], g[1] += j[1], g[2] += j[2], g[3] += j[3]) {
+                int face;
+                const int at = meet(s, lim, g[0], g[1], (int32_t)((float)(g[2] - g[0]) * per), (int32_t)((float)(g[3] - g[1]) * per), steps, fall, &face);
+                if (at < 0) continue;
+                static const int8_t TURN[4] = {0, -5, 3, -7};   /* the light comes from above */
+                int l = s->art->px[at] >= AD_GLOWS ? 11 : s->lit[at] + TURN[face];   /* light and embers shine by themselves */
+                l = l < 0 ? 0 : l > SIDES - 1 ? SIDES - 1 : l;
+                const uint32_t col = pal[l][s->art->px[at]];
+                const int w = x + st > b.x1 ? b.x1 - x : st;
+                if (nr && run[nr - 1][1] == x) run[nr - 1][1] = (int16_t)(x + w);
+                else if (nr < 1024) run[nr][0] = (int16_t)x, run[nr++][1] = (int16_t)(x + w);
+                for (int u = 0; u < w; u++) line[x + u] = col;
+            }
+            memcpy(g, z, sizeof g);
+        }
+        for (int r = 0; r < rows && nr; r++)
+            for (int i = 0; i < nr; i++) memcpy(p->px + (y + r) * p->stride + run[i][0], line + run[i][0], (size_t)(run[i][1] - run[i][0]) * 4);
+    }
+    return b;
+}
+bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v) {
+    const int n = s->art->n, steps = steps_for(f, n);
+    float a, b, c, d;
+    ad_flat_map(f->near.to, x, y, &a, &b), ad_flat_map(f->far.to, x, y, &c, &d);
+    if (fabsf(a) > 4 || fabsf(b) > 4 || fabsf(c) > 4 || fabsf(d) > 4) return false;
+    const float N = (float)n * 65536.0f, per = 1 / (float)steps;
+    int side;
+    const int i = meet(s, (uint32_t)n << 16, (int32_t)(a * N), (int32_t)(b * N), (int32_t)((c - a) * per * N), (int32_t)((d - b) * per * N), steps, 254 / steps, &side);
+    if (i < 0) return false;
+    *u = ((float)(i % n) + .5f) / (float)n, *v = ((float)(i / n) + .5f) / (float)n;
+    return true;
+}
+void ad_solid_at(const ad_body *s, const ad_solid *f, float u, float v, float *x, float *y) {
+    const int n = s->art->n, i = u >= 0 && v >= 0 && u < 1 && v < 1 ? (int)(v * (float)n) * n + (int)(u * (float)n) : -1;
+    const float h = i >= 0 ? (float)s->deep[i] / 255 : 0, a = h, b = (1 - h) * f->near.size / f->far.size;   /* nearer things weigh less: that is perspective */
+    float nx, ny, fx, fy;
+    ad_flat_map(f->near.from, u, v, &nx, &ny), ad_flat_map(f->far.from, u, v, &fx, &fy);
+    *x = (nx * a + fx * b) / (a + b), *y = (ny * a + fy * b) / (a + b);
+}
+
+static uint32_t clear_of_key(uint32_t c) {   /* the see-through grey: see shade() */
+    return ((c >> 16 & 255) - 0x74u < 0x17u && (c >> 8 & 255) - 0x74u < 0x17u && (c & 255) - 0x74u < 0x17u) ? c - 0x181818u : c;
+}
+/* one loose cube: a face, a lighter top and a darker side. x, y: its middle; size in pixels */
+ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c) {
+    const int z = size < 1.5f ? 1 : (int)lrintf(size), x0 = (int)lrintf(x - (float)z * .5f), y0 = (int)lrintf(y - (float)z * .5f), t = z >= 3 ? (z + 2) / 5 : 0;
+    ad_box b = {x0 < p->clip.x0 ? p->clip.x0 : x0, y0 < p->clip.y0 ? p->clip.y0 : y0, x0 + z > p->clip.x1 ? p->clip.x1 : x0 + z, y0 + z > p->clip.y1 ? p->clip.y1 : y0 + z};
+    if (b.x1 <= b.x0 || b.y1 <= b.y0) return (ad_box){0, 0, 0, 0};
+    const uint32_t up = clear_of_key(0xff000000u | ((c >> 1 & 0x7f7f7f) + 0x606060)), side = 0xff000000u | (c >> 1 & 0x7f7f7f);
+    c = clear_of_key(c);
+    for (int v = b.y0; v < b.y1; v++)
+        for (int u = b.x0; u < b.x1; u++) p->px[v * p->stride + u] = v < y0 + t ? up : u >= x0 + z - t ? side : c;
+    return b;
 }

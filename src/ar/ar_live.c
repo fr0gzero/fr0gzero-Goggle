@@ -10,7 +10,7 @@
 #define SUSPECT_EVERY 4
 #endif
 #ifndef LOSTWAIT
-#define LOSTWAIT 0                /* pictures to skip between full looks while lost */
+#define LOSTWAIT 1                /* pictures to skip between full looks while lost. 7.4: every second one. Half of a flight is spent between markers, and looking costs twice what following does */
 #endif
 #ifndef BLIND_LOOK
 #define BLIND_LOOK 100000         /* us without any marker before the slow search helps out now and then */

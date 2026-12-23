@@ -2,6 +2,19 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.4
+- Live AR has a layer of its own in the display chip. The game is drawn at 640 x 360 in 16 bits, and the chip stretches it over the live picture. That is an eighth of the screen memory for a picture, the game and the HUD no longer wait for each other, and pictures are swapped between two refreshes. `layer 0` in room.txt goes back to the old way.
+- Live AR: the monsters are made of cubes, 24 tall, with real depth.
+- Live AR: rocket launcher. The rocket flies to the monster, or to the wall it hangs on, always in 0.42 s, and explodes there. A monster that is hit flies apart into its own cubes. Blood and close shotgun kills throw cubes too.
+- Live AR: shotgun, minigun and rocket launcher from the start. Ammo drops only for a gun that is empty. The right trim is always the gun in hand, so MK5-1's LEDs (fr0gOS 4.6 on the quad) match it; the game no longer changes guns by itself.
+- Live AR: up to 64 markers. Eight more monsters with four markers each, and a printable pack.
+- Live AR: when no marker is in view, the slow search runs on every second picture. 30% less tracker work on a recorded flight, with the same share of it tracked.
+- HUD: the stick trails are gone, and only what the stick's dot leaves or moves onto is drawn again. The motors are bars (Retro) or rings (Apex), without numbers or spinning propellers. Everything but the sticks is worked out 30 times a second.
+- HUD: while you fight monsters, the sticks, the motors, the frog and the log are out of sight.
+- HUD: MK5-1's front lights show when they are on, HIGH BEAMS or POLICE.
+- HUD: drawn in 64 KB pieces that stay in the processor's cache. In a model of the goggles' memory a HUD picture costs 3.3 ms, was 8.2.
+- hud.txt and show.txt also say how much real processor time a picture takes.
+
 ## 7.3
 - Live AR: monsters shake about 40% less against the wall and their size pulses about 65% less (measured on a flown recording). The game now follows the spot where the monster hangs, instead of guessing the camera's own place and turn ahead of time.
 - Live AR: monsters no longer jump about when the tracker has a busy moment.

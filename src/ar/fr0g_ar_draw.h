@@ -28,6 +28,19 @@ typedef struct {
 } ad_flat;
 ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float feet[3], const float right[3], const float up[3], float tall);
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough);   /* rough: half the look-ups each way, for what is mostly hidden */
+/* The same monster as a body: it bulges out from the wall between two flat pictures of it, `far` on the wall and `near` as far out as it comes.
+ * deep: how far out each art pixel is, 0 (nothing there) .. 255 (at near). lit: how the light falls on it, 0 .. 15. */
+typedef struct { ad_flat near, far; } ad_solid;
+typedef struct { const ad_art *art; const uint32_t *pal; const uint8_t *deep, *lit; } ad_body;
+void ad_make_body(const ad_art *a, const uint32_t *pal, float round, uint8_t *deep, uint8_t *lit);   /* from the picture alone. round: art pixels from the rim to the top */
+void ad_half_body(const ad_art *big, const ad_art *small, const uint8_t *D, const uint8_t *L, uint8_t *deep, uint8_t *lit);
+void ad_cubes(int n, int levels, uint8_t *deep, uint8_t *lit);
+#define AD_GLOWS 224                /* colours from here on are light, not surface */
+ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c);
+ad_box ad_draw_solid(const ad_plane *p, const ad_body *s, const ad_solid *f, int light);
+bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v);   /* where on the body, 0..1 */
+void ad_solid_at(const ad_body *s, const ad_solid *f, float u, float v, float *x, float *y);     /* and back to the screen */
+const ad_art *ad_pick(const ad_sprite *s, float size);
 extern const uint8_t *ad_changing;     /* art made fresh for every frame (ar_fx.c): nothing about it is remembered */
 const uint8_t *ad_filled(const ad_art *a);   /* x0, y0, x1, y1 of the part with anything in it, a pixel to spare */
 void ad_flat_map(const float m[9], float x, float y, float *u, float *v);

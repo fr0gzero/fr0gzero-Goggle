@@ -39,14 +39,21 @@ static int disp_orbit_x, disp_orbit_y;
 static lv_disp_t *disp;
 uint32_t time_ms(void);
 
-// fr0gOS 7.2: the draw buffer always holds the complete picture, so only what changed has to be drawn and copied. Copying
-// it all takes 7 ms at 720p and 17 ms at 1080p on the Goggle 2, and drawing it all about as long again.
-static bool hand_all = true;    // the next picture goes over whole: first one, new resolution, or the screen shift has moved
-static uint32_t hand_px;        // pixels copied for the last picture
+// fr0gOS 7.4: the HUD is drawn in small pieces that fit in the processor's own cache, the way phone graphics chips do it. Backgrounds, panels
+// and letters go on top of each other in there, and only the finished pixels go out to the screen, once. Before, every layer went out to
+// main memory and back (500 MB/s), and then all of it was copied again.
+#ifndef TILE_PX
+#define TILE_PX (16 * 1024)     // 64 KB; the shared cache is a few hundred
+#endif
+static lv_color_t tile[TILE_PX] __attribute__((aligned(64)));
+static lv_disp_draw_buf_t tile_buf;
+static bool tiles;
+static bool show_all = true;    // everything has to be drawn again: first picture, new resolution, the screen shift has moved, or live AR has just started
+static uint32_t hand_px;        // pixels sent to the screen since the last time somebody asked
 
 #ifndef EMULATOR_BUILD
-static void hand_over(const lv_color_t *pic, const lv_area_t *a) {
-    const int w = disp_drv.hor_res, shown = w - DISP_OVERSCAN;
+static void hand_over(const lv_color_t *pic, const lv_area_t *a) {   // pic: just this area
+    const int w = a->x2 - a->x1 + 1, shown = disp_drv.hor_res - DISP_OVERSCAN;
     const int x0 = a->x1 < 0 ? 0 : a->x1, x1 = a->x2 + 1 > shown ? shown : a->x2 + 1;
     const int y0 = a->y1 < 0 ? 0 : a->y1, y1 = a->y2 + 1 > disp_drv.ver_res - disp_orbit_y ? disp_drv.ver_res - disp_orbit_y : a->y2 + 1;
     if (x1 <= x0 || y1 <= y0)
@@ -54,7 +61,7 @@ static void hand_over(const lv_color_t *pic, const lv_area_t *a) {
     const bool bars_only = shown == DISP_HOR_RES_HD && (x1 <= FR0G_AR_X0 || x0 >= FR0G_AR_X1);   // live AR only draws in the picture
     fr0g_ar_lock();
     for (int y = y0; y < y1; y++) {
-        const uint32_t *from = (const uint32_t *)pic + y * w;
+        const uint32_t *from = (const uint32_t *)pic + (y - a->y1) * w - a->x1;   // so that from[x] is screen column x
         uint32_t *to = (uint32_t *)fbdev.fb_mem + (y + disp_orbit_y) * shown + disp_orbit_x;
         if (bars_only || !fr0g_ar_row(y + disp_orbit_y, from, to, shown, x0, x1))
             memcpy(to + x0, from + x0, (size_t)(x1 - x0) * 4);
@@ -66,47 +73,44 @@ static void hand_over(const lv_color_t *pic, const lv_area_t *a) {
 }
 #endif
 
-// on: draw and copy only what changed. For the HUD; the goggles' own menus keep redrawing everything, as they always have
+static void step_orbit(void);
+// on: draw only what changed, in pieces. For the HUD, called before every picture; the goggles' own menus keep redrawing everything
 void lvgl_partial_refresh(bool on) {
-    if (disp_drv.direct_mode == on)
-        return;
-    disp_drv.direct_mode = on, disp_drv.full_refresh = !on;
-    hand_all = true;
-    if (disp)
-        lv_obj_invalidate(lv_scr_act());   // one whole picture, instead of one for each bit that was waiting
-}
-bool lvgl_is_partial(void) { return disp_drv.direct_mode; }
-uint32_t lvgl_handed_px(void) { return hand_px; }
-
-static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p) {
-    if (drv->direct_mode && !lv_disp_flush_is_last(drv)) {   // all areas are drawn first, then go over together
-        lv_disp_flush_ready(drv);
-        return;
+    if (tiles != on) {
+        tiles = on, show_all = true;
+        if (on)
+            lv_disp_draw_buf_init(&tile_buf, tile, NULL, TILE_PX);
+        disp_drv.draw_buf = on ? &tile_buf : &draw_buf;
+        disp_drv.full_refresh = !on;
     }
-    static uint32_t orbit_ms;   // the picture moves a pixel now and then, to spare the OLEDs
-    if (time_ms() - orbit_ms > 16000) {
-        orbit_ms = time_ms();
-        disp_orbit_state |= ORBIT_FLUSH;
-    }
-
+    if (on)
+        step_orbit();
 #ifndef EMULATOR_BUILD
     static bool ar_was;   // the game learns where the rows are, and what is on them, from a whole picture
     const bool ar = fr0g_ar_on();
     if (ar != ar_was)
-        ar_was = ar, hand_all = true;
-    const lv_disp_t *d = _lv_refr_get_disp_refreshing();
-    const bool all = hand_all || !drv->direct_mode || !d;
-    hand_all = false, hand_px = 0;
-    if (all)
-        hand_over(color_p, area);
-    else
-        for (int i = 0; i < d->inv_p; i++)
-            if (!d->inv_area_joined[i])
-                hand_over(color_p, &d->inv_areas[i]);
+        ar_was = ar, show_all = true;
+#endif
+    if (show_all && disp)
+        show_all = false, lv_obj_invalidate(lv_scr_act());
+}
+bool lvgl_is_partial(void) { return tiles; }
+uint32_t lvgl_handed_px(void) {
+    const uint32_t n = hand_px;
+    hand_px = 0;
+    return n;
+}
 
-    if (all || fb_cached(&fbdev))
-        fb_sync(&fbdev);
-    else
+static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p) {
+    if (!tiles)
+        step_orbit();
+
+#ifndef EMULATOR_BUILD
+    hand_over(color_p, area);
+    if (!tiles || fb_cached(&fbdev)) {
+        if (lv_disp_flush_is_last(drv))
+            fb_sync(&fbdev);
+    } else
         __sync_synchronize();   // the screen's memory isn't cached: there is nothing to push out, and asking costs 2 ms
 #else
     SDL_LockMutex(global_sdl_mutex);
@@ -134,6 +138,16 @@ static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
     SDL_UnlockMutex(global_sdl_mutex);
 #endif
 
+    lv_disp_flush_ready(drv);
+}
+
+// the picture moves a pixel now and then, to spare the OLEDs
+static void step_orbit(void) {
+    static uint32_t orbit_ms;
+    if (time_ms() - orbit_ms <= 16000)
+        return;
+    orbit_ms = time_ms();
+    disp_orbit_state |= ORBIT_FLUSH;
     const int orbit_x = disp_orbit_x, orbit_y = disp_orbit_y;
     if (disp_orbit_state & ORBIT_FLUSH) {
         disp_orbit_state &= ~ORBIT_FLUSH;
@@ -168,8 +182,7 @@ static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
     }
 
     if (orbit_x != disp_orbit_x || orbit_y != disp_orbit_y)
-        hand_all = true;
-    lv_disp_flush_ready(drv);
+        show_all = true;
 }
 
 int lvgl_init_porting() {
@@ -226,7 +239,7 @@ int lvgl_init_porting() {
 int lvgl_switch_to_720p() {
     lvgl_screen_orbit(false);
     lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_HD * DRAW_VER_RES_HD);
-    disp_drv.draw_buf = &draw_buf;
+    disp_drv.draw_buf = tiles ? &tile_buf : &draw_buf;
     disp_drv.hor_res = DRAW_HOR_RES_HD;
     disp_drv.ver_res = DRAW_VER_RES_HD;
     lv_disp_drv_update(disp, &disp_drv);
@@ -237,7 +250,7 @@ int lvgl_switch_to_720p() {
 int lvgl_switch_to_1080p() {
     lvgl_screen_orbit(false);
     lv_disp_draw_buf_init(&draw_buf, disp_buf, NULL, DRAW_HOR_RES_FHD * DRAW_VER_RES_FHD);
-    disp_drv.draw_buf = &draw_buf;
+    disp_drv.draw_buf = tiles ? &tile_buf : &draw_buf;
     disp_drv.hor_res = DRAW_HOR_RES_FHD;
     disp_drv.ver_res = DRAW_VER_RES_FHD;
     lv_disp_drv_update(disp, &disp_drv);
@@ -246,7 +259,7 @@ int lvgl_switch_to_1080p() {
 }
 
 void lvgl_screen_orbit(bool enable) {
-    hand_all = true;
+    show_all = true;
     if (enable) {
         disp_orbit_state = ORBIT_D;
     } else {

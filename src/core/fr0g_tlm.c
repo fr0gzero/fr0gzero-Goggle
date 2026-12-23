@@ -300,6 +300,13 @@ void fr0g_quad_reset(void) {
 fr0g_link_t FL = {.rate = -1, .up_mw = -1, .dn_lq = -1, .tlm_denom = -1, .max_mw = -1};
 static uint32_t fl_ms, fr_ms;
 bool fr0g_link_fresh(void) { return fl_ms && wall_ms() - fl_ms < 3000; }
+// MK5-1's front lights: the same switch, SC (channel 7), by the same rule as in the quad. 0 = off, 1 = high beams, 2 = police
+int fr0g_lights(void) {
+    if (!rs_ms || wall_ms() - rs_ms > 1000 || !strstr(D.name, "5-1"))
+        return 0;
+    const float v = fr0g_radio_ch[6];
+    return v > 0.39f ? 2 : v > -0.39f ? 1 : 0;
+}
 bool fr0g_radio_fresh(void) { return fr_ms && wall_ms() - fr_ms < 3000; }
 const char *fr0g_rate_name(int r) {
     static const char *N24[] = {"25Hz", "50Hz", "100Hz", "100 FULL", "150Hz", "200Hz", "200 FULL", "250Hz", "333 FULL", "500Hz",

@@ -1,14 +1,17 @@
 /* fr0gOS live AR: the game. Monsters live at fixed places in the room; a virtual trigger shoots whatever solid pixel is
- * under the crosshair. Purely visual: takes a button and a pose, returns pictures and sounds to play. Never touches the quad. */
+ * under the crosshair. Everything is drawn in the game's own pixels, two of the screen's each way. Purely visual: takes a button and a pose, returns pictures and sounds to play. Never touches the quad. */
 #ifndef AR_GAME_H
 #define AR_GAME_H
 #include "fr0g_ar_draw.h"
-#define AG_MAX 24
-#define AG_EVENTS 8
+#define AG_MAX 32
+#define AG_EVENTS 14
+#define AG_BOXES (2 * AG_MAX + 50)           /* the last 24 are for a cracked visor */
+#define AG_SHELLS 8                          /* full loads: you start with them, and a pick-up fills that gun up again */
+#define AG_BULLETS 100
+#define AG_ROCKETS 5
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_KINDS } ag_kind;
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_GUN } ag_event;
-typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_WEAPONS } ag_weapon;
-typedef enum { AG_DROP_SHELLS, AG_DROP_BULLETS, AG_DROP_GAT } ag_drop;
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST } ag_event;
+typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these */
 typedef struct {                             /* a fireball on its way */
     bool on, blue, missed;
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
@@ -28,7 +31,8 @@ typedef struct {
     bool messy;                              /* killed from close by: the other way to go */
     float drop[3];                           /* shells it left behind when it died, and since when they lie there; 0 = none */
     uint32_t drop_at;
-    ag_drop drops;                           /* what it left */
+    ag_weapon drops;                         /* which gun it is for */
+    bool gibbed;                             /* blown to bits: there is no body */
     uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
     float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
     uint32_t shown_at;                       /* when it was last in view; 0 = never */
@@ -61,9 +65,10 @@ typedef struct {
     ag_weapon weapon, next;                  /* in hand, and the one asked for */
     int ammo[AG_WEAPONS];                    /* left to fire: shells, bullets. Kills drop more */
     uint32_t spin_at, spun_at;               /* minigun: when the barrels started turning, and when they were last driven; 0 = still */
-    ag_drop got;                             /* what the last pick-up was */
-    bool has_gat, gat_out;                   /* the chaingun: yours; or lying about somewhere */
-    uint32_t gat_kill, rng;                  /* the kill that drops it */
+    ag_weapon got;                           /* what the last pick-up was for */
+    uint32_t rng;
+    struct { bool on; int wall; float a[3], b[3]; uint32_t at; } rocket;       /* on its way from a to b, always for AG_FLY_MS */
+    struct { bool on; int wall; float p[3]; uint32_t at; } boom[2];
     bool hostile;                            /* they throw fireballs */
     ag_ball ball[AG_BALLS];
     int ball_wall;
@@ -73,18 +78,18 @@ typedef struct {
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
     ad_box hud_box[3];                       /* ammo counter, message, health: they sit still on the screen, so the tracker has to know */
+    uint32_t cubes;                          /* loose cubes in the air, for the logs */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
-    ad_box box[2 * AG_MAX + 34];             /* what each monster, and the gun, covered in the last frame */
+    ad_box box[AG_BOXES];             /* what each monster, and the gun, covered in the last frame */
     int nbox, shown;                         /* the first `shown` boxes are monsters */
 } ar_game;
-#define AG_BOXES (2 * AG_MAX + 34)           /* the last 24 are for a cracked visor */
-#define AG_SHELLS 4                          /* a full load; a pick-up fills it up again */
-#define AG_BULLETS 50                        /* in a box */
 #define AG_BALL_HURTS 20
 #define AG_DOWN_MS 7000                      /* killed: a new run starts by itself after this long, so the message never stays in the way */
-#define AG_BULLETS_MAX 200
 #define AG_GAT_MS 100                        /* minigun: one bullet every so often; MK5-1's LEDs run at the same pace */
 #define AG_SPIN_MS 200                       /* and this long to spin up first */
+#define AG_ROCKET_MS 1000                    /* one rocket to the next */
+#define AG_FLY_MS 420                        /* a rocket always takes this long, near or far: MK5-1's LEDs count the same time and light up with the explosion */
+#define AG_BLAST_M 1.0f                      /* metres: what is this near gets hurt */
 #define AG_FLASH_MS 260                      /* the screen glows this long after a pick-up */
 #define AG_BEAM_MS 760                       /* a monster takes this long to beam in */
 #define AG_FADE_MS 200                       /* and to thin out when the camera loses its place */

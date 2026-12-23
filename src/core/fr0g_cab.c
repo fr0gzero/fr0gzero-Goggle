@@ -239,15 +239,19 @@ typedef struct {
     int pop_kind, pop_seen;
     bool was_armed, was_rec;
     int sprite, bob, shake;
-    // the sticks
-    float tx[2][16], ty[2][16];
-    uint32_t t_last, hit[2][4];
+    // the sticks: when they hit an edge, and where they were drawn
+    uint32_t hit[2][4];
+    int spx[2], spy[2];
+    int lamp;                // the quad's front lights: 0 off, 1 high beams, 2 police
+    int seg[4];              // the motors' bars, in lit pieces
+    bool fight;              // live AR: sticks, motors and the frog are out of sight while he shoots
     // the four little cells
     float amt;
     bool chg;
     roll_t r_time, r_mah;
 } cab_t;
 static cab_t CB[2];
+#define MSEG 12
 #define S(v) ((int)lrintf((v) * u->s))
 static int FK(const cab_t *u, int k) { return u->s > 0.9f ? k : (int)fmaxf(1, lrintf(k * 2 / 3.0f)); }
 
@@ -350,7 +354,7 @@ void cab_create(int f, lv_obj_t *root) {
     item(u, I_STL, 0, 16, 578, 208, 210);
     panel(u, 0, 804, 1072, C_T);
     item(u, I_QICO, 0, 18, 812, 34, 34);
-    label(u, 0, &FUI, "MOTOR RPM", 141, 820, 3, C_T, 1);
+    label(u, 0, &FUI, "MOTORS", 141, 820, 3, C_T, 1);
     for (int i = 0; i < 4; i++) {
         char m[4];
         snprintf(m, sizeof(m), "M%d", i + 1);
@@ -600,7 +604,11 @@ static void r_thr(cab_t *u, surf_t *s, item_t *it) {
     for (int j = 0; j <= n; j += 3)   // ticks under
         rect(s, it->x0 + S(3) + j * pitch - (j == n ? S(2) : 0), y + h + S(3), S(2), S(3), C_M);
 }
-// a pixel puck with a comet trail, a dotted crosshair, a veil under the throttle, the gate flashing when it's hit
+// a pixel puck, a dotted crosshair, a veil under the throttle, the gate flashing when it's hit. 7.4: no trail
+static void puck(const cab_t *u, const item_t *it, int k, int *X, int *Y) {   // where it goes
+    const int P = S(3) < 2 ? 2 : S(3), W = it->x1 - it->x0, H = it->y1 - it->y0;
+    *X = (int)lrintf(it->x0 + W / 2.0f + u->in->st[k * 2] * (W / 2.0f - P * 5)), *Y = (int)lrintf(it->y0 + H / 2.0f - u->in->st[k * 2 + 1] * (H / 2.0f - P * 5));
+}
 static void r_stick(cab_t *u, surf_t *s, item_t *it, int k) {
     const uint32_t col = k ? C_P : C_G;
     const int P = S(3) < 2 ? 2 : S(3);
@@ -616,17 +624,16 @@ static void r_stick(cab_t *u, surf_t *s, item_t *it, int k) {
         for (int t = x0 + P * 2; t < it->x1 - P; t += P * 3)
             rect(s, t, gy, P / 2 + 1, P / 2 + 1, g == 2 ? C_BORDER : C_D);
     }
-    const float m = P * 5.0f, hw = W / 2.0f - m, hh = H / 2.0f - m, cx = x0 + W / 2.0f, cy = y0 + H / 2.0f;
-    const float sx = u->in->st[k * 2], sy = u->in->st[k * 2 + 1];
-    const int X = (int)lrintf(cx + sx * hw), Y = (int)lrintf(cy - sy * hh);
+    int X, Y;
+    puck(u, it, k, &X, &Y);
     if (k == 0)   // throttle veil: bands from the floor up to the stick
-        for (int y = Y; y < it->y1 - S(2); y += P * 2)
+        for (int y = it->y1 - S(2) - P; y > Y; y -= P * 2)   // counted from the floor, so that they stand still
             rect(s, x0 + S(2), y, W - S(4), P, mixc(C_FILL, col, 34));
     // gate flashes: the edge lights where the stick hits it
     for (int j = 0; j < 4; j++) {
-        if (!u->hit[k][j])
+        if (!u->hit[k][j] || now - u->hit[k][j] >= 400)
             continue;
-        const float q = clampf_((now - u->hit[k][j]) / 400.0f);
+        const float q = (now - u->hit[k][j]) / 400.0f;
         const uint32_t c = mixc(col, C_BEVEL, (int)(255 * q));
         if (j == 0)
             rect(s, it->x1 - P, y0, P, H, c);
@@ -642,33 +649,7 @@ static void r_stick(cab_t *u, surf_t *s, item_t *it, int k) {
         rect(s, t, Y, P / 2 + 1, P / 2 + 1, C_M);
     for (int t = y0 + P; t < it->y1 - P; t += P * 2)
         rect(s, X, t, P / 2 + 1, P / 2 + 1, C_M);
-    // the comet trail: a solid run of pixel squares along the path, shrinking and cooling toward its tail
-    float speed = 0;
-    for (int i = 15; i >= 1; i--) {
-        const float ax = cx + u->tx[k][i] * hw, ay = cy - u->ty[k][i] * hh, bx = cx + u->tx[k][i - 1] * hw, by = cy - u->ty[k][i - 1] * hh;
-        const float L = fabsf(bx - ax) + fabsf(by - ay);
-        if (i < 4)
-            speed += L;
-        const int n = (int)(L / P) + 1, sz = P * (1 + (16 - i) / 4);
-        const uint32_t c = mixc(C_FILL, i < 4 ? mixc(col, C_W, 90) : col, 255 - i * 15);
-        for (int j = 0; j < n; j++) {
-            const float t = (float)j / n;
-            const int qx = (int)lrintf(ax + (bx - ax) * t), qy = (int)lrintf(ay + (by - ay) * t);
-            if (abs(qx - X) + abs(qy - Y) < P * 3)
-                continue;
-            rect(s, qx - sz / 2, qy - sz / 2, sz, sz, c);
-        }
-    }
-    // the puck: a pixel disc, dark rim, a cream glint; it breathes a little at rest; a ring opens round it when it moves fast
-    const int R = P * 5 + ((now / 400) % 2 && fabsf(sx) + fabsf(sy) < 0.02f ? P / 2 : 0);
-    if (speed > P * 6) {
-        const int RR = R + P * 2 + (int)fminf(P * 4, speed / 6);
-        for (int a = 0; a < 32; a++) {
-            const float an = a * 6.2831853f / 32;
-            if (a % 2)
-                rect(s, X + (int)lrintf(cosf(an) * RR) - P / 2, Y + (int)lrintf(sinf(an) * RR) - P / 2, P, P, mixc(C_FILL, col, 170));
-        }
-    }
+    const int R = P * 5;   // a pixel disc, dark rim, a cream glint
     for (int dy = -R - P; dy <= R + P; dy += P)
         for (int dx = -R - P; dx <= R + P; dx += P) {
             const int d2 = dx * dx + dy * dy;
@@ -764,13 +745,15 @@ static void render(cab_t *u, int id) {
     case I_STR: r_stick(u, s, it, 1); break;
     case I_QICO: r_icon(u, s, it, CI_QUAD, in->armed ? (int)(now / 125) : 0); break;
     case I_MOT:
-        for (int i = 0; i < 4; i++) {
-            const int y = it->y0 + i * S(52), v = in->rpm[i] > 0 ? in->rpm[i] : 0;
-            snprintf(b, sizeof(b), "%d", v);
-            text(s, &FMT, b, it->x1 - S(10), y, FK(u, 3), C_W, 2);
-            const int seg = in->rpm_full > 0 ? clampi(v * 24 / in->rpm_full, 0, 24) : 0;
-            for (int j = 0; j < 24; j++)
-                rect(s, it->x0 + S(5) + j * S(8), y + S(38), S(6), S(8), j < seg ? (j > 19 ? C_A : C_T) : C_D);
+        for (int i = 0; i < 4; i++) {   // 7.4: bars, no numbers
+            const int y = it->y0 + i * S(52) + S(3), seg = u->seg[i];
+            for (int j = 0; j < MSEG; j++) {
+                const int x = it->x0 + S(46) + j * S(13);
+                const uint32_t c = j >= 10 ? C_A : C_T;
+                rect(s, x, y, S(11), S(34), j < seg ? c : C_D);
+                if (j < seg)
+                    rect(s, x, y, S(11), S(3), mixc(c, C_W, 140));
+            }
         }
         break;
     case I_REC:
@@ -839,6 +822,10 @@ static void render(cab_t *u, int id) {
         break;
     }
     case I_MSUB:
+        if (u->lamp) {   // 7.4: the quad's front lights are on
+            text(s, &FUI, u->lamp == 1 ? "HIGH BEAMS" : "POLICE", (it->x0 + it->x1) / 2, it->y0 + S(2), FK(u, 3), u->lamp == 1 ? 0xFFF2C0 : now / 500 & 1 ? C_R : 0x5C8CFF, 1);
+            break;
+        }
         if (in->armed && in->air)
             snprintf(b, sizeof(b), "AIR MODE");
         else
@@ -850,27 +837,30 @@ static void render(cab_t *u, int id) {
 }
 
 // redraw what changed: put each changed rectangle back from the base, then draw everything that reaches into it
-static void composite(cab_t *u) {
-    for (int i = 0; i < I_N; i++) {
-        item_t *d = &u->it[i];
-        if (!d->need)
-            continue;
-        surf_t *s = &u->sf[d->side];
-        clip(s, d->x0, d->y0, d->x1, d->y1);
-        for (int y = s->cy0; y < s->cy1; y++)
-            memcpy(&s->b[y * s->w + s->cx0], &s->base[y * s->w + s->cx0], sizeof(lv_color_t) * (s->cx1 - s->cx0));
-        for (int j = 0; j < I_N; j++) {
-            const item_t *o = &u->it[j];
-            if (o->side == d->side && o->x0 < s->cx1 && o->x1 > s->cx0 && o->y0 < s->cy1 && o->y1 > s->cy0)
-                render(u, j);
-        }
-        lv_area_t a;
-        lv_obj_get_coords(s->cv, &a);
-        const lv_area_t r = {a.x1 + s->cx0, a.y1 + s->cy0, a.x1 + s->cx1 - 1, a.y1 + s->cy1 - 1};
-        lv_obj_invalidate_area(s->cv, &r);
-        clip(s, 0, 0, s->w, s->h);
-        d->need = false;
+static void part(cab_t *u, int i, int x0, int y0, int x1, int y1) {   // one stretch of an item
+    const item_t *d = &u->it[i];
+    surf_t *s = &u->sf[d->side];
+    x0 = x0 < d->x0 ? d->x0 : x0, y0 = y0 < d->y0 ? d->y0 : y0, x1 = x1 > d->x1 ? d->x1 : x1, y1 = y1 > d->y1 ? d->y1 : y1;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    clip(s, x0, y0, x1, y1);
+    for (int y = s->cy0; y < s->cy1; y++)
+        memcpy(&s->b[y * s->w + s->cx0], &s->base[y * s->w + s->cx0], sizeof(lv_color_t) * (s->cx1 - s->cx0));
+    for (int j = 0; j < I_N; j++) {
+        const item_t *o = &u->it[j];
+        if (o->side == d->side && o->x0 < s->cx1 && o->x1 > s->cx0 && o->y0 < s->cy1 && o->y1 > s->cy0)
+            render(u, j);
     }
+    lv_area_t a;
+    lv_obj_get_coords(s->cv, &a);
+    const lv_area_t r = {a.x1 + s->cx0, a.y1 + s->cy0, a.x1 + s->cx1 - 1, a.y1 + s->cy1 - 1};
+    lv_obj_invalidate_area(s->cv, &r);
+    clip(s, 0, 0, s->w, s->h);
+}
+static void composite(cab_t *u) {
+    for (int i = 0; i < I_N; i++)
+        if (u->it[i].need)
+            part(u, i, u->it[i].x0, u->it[i].y0, u->it[i].x1, u->it[i].y1), u->it[i].need = false;
 }
 #define KEY(id, ...)                                                                                                       \
     do {                                                                                                                   \
@@ -887,10 +877,70 @@ static uint32_t hash(const char *t) {
 }
 static int q100(float v) { return (int)lrintf(v * 100); }
 
+// 7.4: only what the puck and its crosshair leave or move onto
+static void sticks(cab_t *u) {
+    for (int k = 0; k < 2; k++) {
+        const int id = k ? I_STR : I_STL;
+        item_t *it = &u->it[id];
+        const float *st = &u->in->st[k * 2];
+        const float e[4] = {st[0], -st[0], st[1], -st[1]};
+        bool hits = false;
+        for (int j = 0; j < 4; j++) {
+            if (e[j] > 0.97f && !u->hit[k][j])
+                u->hit[k][j] = now | 1;
+            if (e[j] < 0.9f && u->hit[k][j] && now - u->hit[k][j] > 400)
+                u->hit[k][j] = 0;
+            hits |= u->hit[k][j] && now - u->hit[k][j] < 420;
+        }
+        int X, Y;
+        puck(u, it, k, &X, &Y);
+        const int ox = u->spx[k], oy = u->spy[k], P = S(3) < 2 ? 2 : S(3), R = P * 6 + P;
+#ifdef FR0G_TEST_FULL
+        extern int fr0g_test_full;
+        if (fr0g_test_full)
+            it->valid = false, u->it[I_MOT].valid = false;
+#endif
+        KEY(id, hits ? (int)(now / 50) : 0, 0, 0, 0, 0, 0, 0, 0);
+        if (it->need) {
+            part(u, id, it->x0, it->y0, it->x1, it->y1), it->need = false;
+        } else if (X != ox || Y != oy) {
+            const int xa = X < ox ? X : ox, xb = (X > ox ? X : ox) + P, ya = Y < oy ? Y : oy, yb = (Y > oy ? Y : oy) + P, bx0 = xa - R, bx1 = xb + R, by0 = ya - R, by1 = yb + R;
+            part(u, id, bx0, by0, bx1, by1);
+            part(u, id, xa, it->y0, xb, by0), part(u, id, xa, by1, xb, it->y1);
+            part(u, id, it->x0, ya, bx0, yb), part(u, id, bx1, ya, it->x1, yb);
+        }
+        u->spx[k] = X, u->spy[k] = Y;
+    }
+}
+void cab_sticks(int f, uint32_t ms) {
+    cab_t *u = &CB[f];
+    if (!u->made || !u->on || !u->in || u->fight)
+        return;
+    now = ms;
+    float *st = ((cab_in_t *)u->in)->st;
+    st[0] = fr0g_gimbal_x(0), st[1] = fr0g_gimbal_y(0), st[2] = fr0g_gimbal_x(1), st[3] = fr0g_gimbal_y(1);
+    sticks(u);
+}
+// a stretch of a bar goes dark, or gets its empty panel back
+static void veil(cab_t *u, int side, int y0, int y1, bool dark) {
+    surf_t *s = &u->sf[side];
+    y1 = y1 > s->h ? s->h : y1;
+    if (dark) {
+        clip(s, 0, y0, s->w, y1), rect(s, 0, y0, s->w, y1 - y0, C_BG), clip(s, 0, 0, s->w, s->h);
+    } else
+        memcpy(s->b + y0 * s->w, s->base + y0 * s->w, sizeof(lv_color_t) * (size_t)(s->w * (y1 - y0)));
+    lv_area_t a;
+    lv_obj_get_coords(s->cv, &a);
+    const lv_area_t r = {a.x1, a.y1 + y0, a.x2, a.y1 + y1 - 1};
+    lv_obj_invalidate_area(s->cv, &r);
+}
+
 void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
     cab_t *u = &CB[f];
     if (!u->made || !u->on)
         return;
+    static cab_in_t kept[2];   // the sticks are drawn between two of these
+    kept[f] = *in, in = &kept[f];
     now = ms, u->in = in;
     static uint32_t last[2];
     const float dt = last[f] && ms > last[f] ? fminf((ms - last[f]) / 1000.0f, 0.1f) : 0.016f;
@@ -904,25 +954,6 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         }
     }
     show_tick(u, in);
-    // the sticks' trails (a sample every 25 ms) and gate hits
-    if (!u->t_last || ms - u->t_last >= 25) {
-        for (int k = 0; k < 2; k++) {
-            memmove(u->tx[k] + 1, u->tx[k], sizeof(float) * 15), memmove(u->ty[k] + 1, u->ty[k], sizeof(float) * 15);
-            u->tx[k][0] = in->st[k * 2], u->ty[k][0] = in->st[k * 2 + 1];
-        }
-        u->t_last = ms | 1;
-    }
-    bool hits[2] = {false, false};
-    for (int k = 0; k < 2; k++) {
-        const float e[4] = {in->st[k * 2], -in->st[k * 2], in->st[k * 2 + 1], -in->st[k * 2 + 1]};
-        for (int j = 0; j < 4; j++) {
-            if (e[j] > 0.97f && !u->hit[k][j])
-                u->hit[k][j] = ms | 1;
-            if (e[j] < 0.9f && u->hit[k][j] && ms - u->hit[k][j] > 400)
-                u->hit[k][j] = 0;
-            hits[k] |= u->hit[k][j] && ms - u->hit[k][j] < 420;
-        }
-    }
     // the four little cells: ease toward the charge, sweep up from empty when the pack goes in
     {
         const float tgt = in->cv > 0 ? clampf_((in->cv - 3.30f) / 0.90f) * 4 : 0;
@@ -943,21 +974,42 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         roll_set(&u->r_mah, b);
     }
     const int scnf = (int)((ms / 125) % 16), anim8 = (int)(ms / 125);
+    const bool fight = fr0g_ar_fighting();
+    if (fight != u->fight) {   // three panels go dark, or come back whole
+        u->fight = fight;
+        for (int k = 0; k < 3; k++) {
+            const int side = k == 1, y0 = S(k == 0 ? 0 : k == 1 ? 652 : 542), y1 = S(k == 0 ? 253 : k == 1 ? 910 : 1080);
+            veil(u, side, y0, y1, fight);
+        }
+        u->it[I_PORT].valid = u->it[I_SLH].valid = u->it[I_SRH].valid = u->it[I_STL].valid = u->it[I_STR].valid = u->it[I_MOT].valid = u->it[I_QICO].valid = false;
+    }
+    if (!fight)
     KEY(I_PORT, u->scn, scnf, u->sprite, u->bob, u->shake, u->fx, fx_frame(u), 0);
     KEY(I_BAN, u->ban, ban_frame(u), 0, 0, 0, 0, 0, 0);
     KEY(I_THR_M, in->thr, in->thr_pk, u->punch_t && ms - u->punch_t < 220, 0, 0, 0, 0, 0);
     KEY(I_THR_V, in->thr, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_G, in->g10, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_GPK, in->gpk10, 0, 0, 0, 0, 0, 0, 0);
-    KEY(I_SLH, q100(in->st[1]), q100(in->st[0]), 0, 0, 0, 0, 0, 0);
-    KEY(I_SRH, q100(in->st[2]), q100(in->st[3]), 0, 0, 0, 0, 0, 0);
-    for (int k = 0; k < 2; k++) {
-        const bool trail = fabsf(u->tx[k][15] - in->st[k * 2]) + fabsf(u->ty[k][15] - in->st[k * 2 + 1]) > 0.01f;
-        KEY(k ? I_STR : I_STL, q100(in->st[k * 2]), q100(in->st[k * 2 + 1]), trail ? (int)(ms / 25) : 0, hits[k] ? (int)(ms / 33) : 0,
-            k == 0 ? 0 : 0, (int)((ms / 400) % 2), 0, 0);
+    if (!fight) {
+        KEY(I_SLH, q100(in->st[1]), q100(in->st[0]), 0, 0, 0, 0, 0, 0);
+        KEY(I_SRH, q100(in->st[2]), q100(in->st[3]), 0, 0, 0, 0, 0, 0);
+        sticks(u);
     }
-    KEY(I_QICO, in->armed ? anim8 % 8 : 0, 0, 0, 0, 0, 0, 0, 0);
-    KEY(I_MOT, in->rpm[0], in->rpm[1], in->rpm[2], in->rpm[3], in->rpm_full, 0, 0, 0);
+    if (!fight) {
+        KEY(I_QICO, in->armed ? anim8 % 8 : 0, 0, 0, 0, 0, 0, 0, 0);
+        const item_t *mo = &u->it[I_MOT];
+        for (int i = 0; i < 4; i++) {
+            const int v = in->rpm[i] > 0 ? in->rpm[i] : 0, was = u->seg[i];
+            const float at = in->rpm_full > 0 ? (float)v * MSEG / (float)in->rpm_full : 0;
+            const int seg = clampi(fabsf(at - (float)was) < 0.7f ? was : (int)lrintf(at), 0, MSEG);   // doesn't flicker between two
+            if (seg == was)
+                continue;
+            u->seg[i] = seg;
+            if (mo->valid)   // just the pieces that change
+                part(u, I_MOT, mo->x0 + S(46) + (seg < was ? seg : was) * S(13), mo->y0 + i * S(52), mo->x0 + S(46) + (seg > was ? seg : was) * S(13), mo->y0 + i * S(52) + S(40));
+        }
+        KEY(I_MOT, 1, 0, 0, 0, 0, 0, 0, 0);
+    }
     KEY(I_REC, in->rec, in->rec ? (int)((ms / 500) % 2) : 0, 0, 0, 0, 0, 0, 0);
     KEY(I_WATCH, in->armed ? anim8 % 8 : 0, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_TIME, in->tenths / 10, roll_busy(&u->r_time) ? (int)(ms / 16) : 0, 0, 0, 0, 0, 0, 0);
@@ -983,6 +1035,7 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         const uint32_t g = hash(in->lnk[0][1]) ^ hash(in->lnk[1][1]) * 3 ^ hash(in->lnk[2][1]) * 5;
         KEY(I_LNK, (int)h, (int)g, 0, 0, 0, 0, 0, 0);
     }
-    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), 0, 0, 0, 0, 0);
+    u->lamp = fr0g_lights();
+    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), u->lamp, u->lamp == 2 ? (int)(ms / 500 & 1) : 0, 0, 0, 0);
     composite(u);
 }

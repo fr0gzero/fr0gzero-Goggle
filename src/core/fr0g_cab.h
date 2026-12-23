@@ -28,3 +28,4 @@ typedef struct cab_in_s {
 void cab_create(int f, lv_obj_t *root);
 void cab_tick(int f, uint32_t ms, const cab_in_t *in);
 void cab_show(int f, bool on);
+void cab_sticks(int f, uint32_t ms);   // just the sticks, between two whole pictures

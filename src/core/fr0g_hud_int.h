@@ -43,7 +43,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "7.3"
+#define FR0G_VERSION "7.4"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -230,6 +230,8 @@ void subcard_tick(subcard_t *c, int64_t t);
 extern bool fr0g_alert_no_batt;   // the theme announces the battery itself
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent);
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show);
+bool fr0g_apex_sticks(uint32_t ms);
+int fr0g_lights(void);   // MK5-1's front lights: 0 = off, 1 = high beams, 2 = police
 
 // ---- fr0gOS 3.3 stick gimbals (fr0g_gimbal.c)
 typedef struct {
@@ -243,10 +245,9 @@ typedef struct {
     bool bg_ok;
     int stick;   // 0 left (yaw / throttle), 1 right (roll / pitch)
     gimbal_style_t st;
-    float s, lx, ly, lt;   // last drawn: skip the redraw when nothing moved
-    uint32_t lms;          // 6.5: when it last drew (idle breathing, ripples)
-    float spin;            //      the puck's outer ring turns with the stick's energy
-    lv_obj_t *tfill;       //      throttle stick: a faint fill from the floor up to the throttle line
+    float s, lx, ly;       // lx = 9: draw everything again
+    float px, py;          // where the puck was drawn, in pixels
+    int gate;              // the edges that are lit
 } gimbal_t;
 void fr0g_gimbal_tick(uint32_t ms);
 float fr0g_gimbal_x(int stick);

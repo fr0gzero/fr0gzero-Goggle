@@ -21,18 +21,21 @@ ar_share *ar_share_open(void);
 void ar_stay_in_memory(void);   /* our program runs from the SD card, and the system only loads what it touches: get it all in now */
 uint64_t ar_now_us(void);
 /* room file */
+#define AR_TAGS 64             /* markers in a room, and monsters */
+#define AR_MONS 32
 typedef struct {
     ar_lens lens;
     float up[3], unit;
-    int ntag, tag_id[32];
-    float tag[32][4][3];
-    int tag_wall[32], nwall;   /* which wall each marker is on */
+    int ntag, tag_id[AR_TAGS];
+    float tag[AR_TAGS][4][3];
+    int tag_wall[AR_TAGS], nwall;   /* which wall each marker is on */
     bool walls;                /* "wall" and "ring" lines: every monster by itself, with its own marker or markers */
-    int nmon, mon_kind[24], mon_wall[24];
-    float mon[24][7];          /* feet xyz, walking direction xyz, metres to wander */
+    int nmon, mon_kind[AR_MONS], mon_wall[AR_MONS];
+    float mon[AR_MONS][7];          /* feet xyz, walking direction xyz, metres to wander */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];
+    int layer;                 /* the game on a layer of its own in the display chip: 1, or 0 = mixed into the HUD's picture as before */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     float reach;               /* metres: how close to fly to pick shells up */

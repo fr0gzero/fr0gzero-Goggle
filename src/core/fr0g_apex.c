@@ -98,10 +98,12 @@ typedef struct {
     lv_obj_t *lnk_l[3], *lnk_v[3];   // 6.9: live radio link, between the log and the specs
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
     odo_t tim, cell, mah, lq, core;
-    chip_t chip[2];
+    chip_t chip[2], lamp;
     f3cv_t g, hg, hcell, hdraw, hhd, hrc, rot;
     alert_t al;
     gimbal_t gm[2], gs[2];
+    lv_obj_t *dark[2];
+    int rot_q[4];   // 7.4: how much of each motor's ring is lit, in steps
     lv_obj_t *gr_v[2][2], *gs_v[2][2], *slotL[2], *slotR[2], *ctr2;   // slot[0] HDZero, slot[1] analog
     int hdv_x[2];
     f3cv_t tr2;
@@ -793,17 +795,15 @@ static void rotor_bg(ax_t *u, int fi) {   // frame, wells and the dark tach trac
             }
     }
 }
-static float bl_cx, bl_cy, bl_tx[8], bl_ty[8], rot_fs[4];
-static void draw_rotors(ax_t *u, bool armed, bool crash) {
+// 7.4: a ring per motor and nothing that spins. Drawn when a ring gains or loses a step, and only that quarter goes to the screen
+#define ROT_STEPS 20
+static void draw_rotors(ax_t *u, bool crash, unsigned which) {
     f3cv_t *c = &u->rot;
     const float s = u->s, bx = 68 * s, by_ = 39 * s;
     memcpy(c->b, b_rot_bg[u->SW > 1500], sizeof(lv_color_t) * c->w * c->h);
     for (int k = 0; k < 4; k++) {
-        const float x = RG[k].x * s, y = RG[k].y * s, om = rot_om[k];
-        const float ftgt = fmaxf(rot_f[k], rot_blip[k]);
-        rot_fs[k] += (ftgt - rot_fs[k]) * (ftgt > rot_fs[k] ? 0.6f : 0.25f);   // LED-quick up, a little afterglow down
-        const float fill = clampf(rot_fs[k]);
-        const float lit = clampf(om / 3.0f);
+        const float x = RG[k].x * s, y = RG[k].y * s;
+        const float fill = (float)u->rot_q[k] / ROT_STEPS;
         // lit part of the tach ring, with its glow
         if (fill > 0.004f) {
             const int fi = u->SW > 1500, W = rm_w[fi];
@@ -847,38 +847,23 @@ static void draw_rotors(ax_t *u, bool armed, bool crash) {
                 }
             }
         }
-        // the prop: crisp blades at rest, blurred into a disc as it works
-        const float fo = clampf((om / 6.2831853f - 0.55f) / 2.6f);
-        const float blur = om * 0.033f * (1 + 3 * fo * fo);
-        const lv_color_t blade = lv_color_mix(lv_color_hex(0xE8ECF2), lv_color_hex(0x4A505C), (uint8_t)(255 * (0.35f + 0.65f * lit)));
         const int pf = u->SW > 1500;
         if (!prop_n[pf][k])
             prop_map(pf, k, x, y, (BL_R - 2.6f) * s, 2.4f * s, RG[k].dir);
-        prop(c, prop_px[pf][k], prop_n[pf][k], rot_ang[k], blur, crash ? -RG[k].dir : RG[k].dir, blade, 0.95f);
+        prop(c, prop_px[pf][k], prop_n[pf][k], .6f + (float)k, 0, RG[k].dir, lv_color_mix(lv_color_hex(0xE8ECF2), lv_color_hex(0x4A505C), 90), 0.95f);
         aa_disc(c, x, y, 2.5f * s, lv_color_hex(0x0E0F12), 1);   // hub
-        aa_ring(c, x, y, 2.5f * s, 0.9f * s, armed ? lv_color_mix(AX_INK, AX_DIM, 90) : AX_LINE, 1);
+        aa_ring(c, x, y, 2.5f * s, 0.9f * s, AX_LINE, 1);
     }
-    // thrust centroid: where the push is, relative to the middle, with a short fading trail
-    float tot = 0, cx = 0, cy = 0;
-    for (int k = 0; k < 4; k++)
-        tot += rot_f[k], cx += (RG[k].x * s - bx) * rot_f[k], cy += (RG[k].y * s - by_) * rot_f[k];
-    const bool live = armed && tot > 0.08f;
-    if (live) {
-        cx = bx + 1.6f * cx / tot, cy = by_ + 1.6f * cy / tot;
-        bl_cx += (cx - bl_cx) * 0.45f, bl_cy += (cy - bl_cy) * 0.45f;
-    } else
-        bl_cx = bx, bl_cy = by_;
-    memmove(bl_tx, bl_tx + 1, sizeof(float) * 7), memmove(bl_ty, bl_ty + 1, sizeof(float) * 7);
-    bl_tx[7] = bl_cx, bl_ty[7] = bl_cy;
-    const lv_color_t dc = crash ? AX_ORG : AX_INK;
-    if (live) {
-        for (int i = 0; i < 7; i++)
-            aa_disc(c, bl_tx[i], bl_ty[i], (0.5f + 0.12f * i) * s, dc, 0.08f + 0.06f * i);
-        aa_ring(c, bl_cx, bl_cy, 3.2f * s, 1.0f * s, dc, 1);
-        aa_disc(c, bl_cx, bl_cy, 1.2f * s, dc, 1);
-    } else
-        aa_ring(c, bx, by_, 3.2f * s, 0.9f * s, AX_DIM, 1);
-    lv_obj_invalidate(u->crot);
+    aa_ring(c, bx, by_, 3.2f * s, 0.9f * s, AX_DIM, 1);
+    lv_area_t a;
+    lv_obj_get_coords(u->crot, &a);
+    for (int k = 0; k < 4; k++) {
+        if (!(which >> k & 1))
+            continue;
+        const bool right = RG[k].x > 68, low = RG[k].y > 39;
+        const lv_area_t r = {a.x1 + (right ? (int)bx : 0), a.y1 + (low ? (int)by_ : 0), right ? a.x2 : a.x1 + (int)bx + 1, low ? a.y2 : a.y1 + (int)by_ + 1};
+        lv_obj_invalidate_area(u->crot, &r);
+    }
 }
 
 // ---- graphs
@@ -1909,6 +1894,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 }
 
 #include "fr0g_livery.inc"   // 6.0: 4-2's race livery
+#include "fr0g_ar_show.h"
 #include "fr0g_cab.h"         // 7.0: the Arcade cabinet, the standard bars on every quad
 #include "fr0g_pilot.h"       // 6.7: the FR0GZERO pilot, on every quad
 static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the cabinet's throttle segments
@@ -1994,7 +1980,6 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     }
     // motors: the quad from above
     txt(Lc, lb, AX_DIM, 0, S(488), "MOTORS");
-    txt(Lc, lb, AX_DIM, tw(lb, "MOTORS  "), S(488), "k rpm");
     u->crot = canvas(Lc, &u->rot, b_rot[fhd], 0, S(PV_Y), iw, S(PV_H));
     rotor_bg(u, fhd);
     memcpy(u->rot.b, b_rot_bg[fhd], sizeof(lv_color_t) * u->rot.w * u->rot.h);
@@ -2023,6 +2008,8 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->tim_t = txt(Rc, i20, AX_DIM, 0, by(i20, S(57)), "");
     chip_make(&u->chip[0], Rc, 0, S(64), S(52), S(16), t11);
     chip_make(&u->chip[1], Rc, S(58), S(64), S(40), S(16), t11);
+    chip_make(&u->lamp, Rc, iw - S(74), S(4), S(74), S(16), t11);   // 7.4: the quad's front lights, while they are on
+    lv_obj_add_flag(u->lamp.bg, LV_OBJ_FLAG_HIDDEN);
     // values end a few pixels before their unit (the italic's lean needs the room)
 #define UNIT_X(str) (iw - tw(t12, str) - S(4))
     // 6.4 power cluster (Tom's pick, C "hero + pips"): the quad's cell stays the big readout with its draw and mAh on
@@ -2292,6 +2279,10 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
 
     lv_obj_add_flag(u->root, LV_OBJ_FLAG_HIDDEN);
     mk = NULL;
+    // 7.4: what goes dark while he fights: sticks, motors and the frog on the left, stick and log on the right
+    u->dark[0] = fill(R, 0, S(306), u->BAR, S(674) - S(306), AX_BG);
+    u->dark[1] = fill(R, u->SW - u->BAR, S(340), u->BAR, S(644) - S(340), AX_BG);
+    lv_obj_add_flag(u->dark[0], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->dark[1], LV_OBJ_FLAG_HIDDEN);
     a_made[fhd] = true;
 #undef S
 #undef F
@@ -2443,6 +2434,24 @@ static void fg_draw(ax_t *u, const float *p) {
     lv_obj_invalidate(u->cfg);
 }
 
+static bool arc_was = true;
+// 7.4: between two whole pictures only the sticks move. False = they are out of sight, there is nothing to draw
+bool fr0g_apex_sticks(uint32_t ms) {
+    bool any = false;
+    if (fr0g_ar_fighting())
+        return false;
+    for (int f = 0; f < 2; f++) {
+        ax_t *u = &A[f];
+        if (!a_made[f] || lv_obj_has_flag(u->root, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(lv_obj_get_parent(u->root), LV_OBJ_FLAG_HIDDEN))
+            continue;
+        if (arc_was)
+            cab_sticks(f, ms);
+        else
+            gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+        any = true;
+    }
+    return any;
+}
 void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     fr0g_modes_io(ms, (D.flags & 1) != 0);
     for (int f = 0; f < 2; f++)
@@ -2457,13 +2466,20 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
     // 7.1: Retro (the pixel cabinet) or Apex (the black bars), picked in the theme menu while the quad starts up
     const bool arc_on = fr0g_menu_theme(ms, armed) == THEME_RETRO;
-    static bool arc_was = true;
     if (arc_on != arc_was) {   // Apex's bars only draw what has moved: after a change, everything has
         arc_was = arc_on;
         for (int f = 0; f < 2; f++)
-            A[f].g_sig = A[f].rot_sig = -1e9f, A[f].gm[0].lx = A[f].gm[1].lx = 9, A[f].gm[0].lms = A[f].gm[1].lms = 0;
+            A[f].g_sig = A[f].rot_sig = -1e9f, A[f].gm[0].lx = A[f].gm[1].lx = 9;
     }
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
+    // 7.4: while he fights monsters, the sticks, the motors, the frog and the log are out of sight, and cost nothing
+    const bool fight = fr0g_ar_fighting();
+    for (int f = 0; f < 2; f++)
+        if (a_made[f])
+            for (int k = 0; k < 2; k++) {
+                if (lv_obj_has_flag(A[f].dark[k], LV_OBJ_FLAG_HIDDEN) == (fight && !own_bars))
+                    set_hidden(A[f].dark[k], !(fight && !own_bars)), A[f].gm[k].lx = 9;
+            }
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
         // 4.8: 5 px on HDZero, 10 on analog (the analog overlay sits ~4 px right of the picture and its edge
@@ -2802,12 +2818,6 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     char *spb = strstr(rct, " PB");
     if (spb)
         *spb = '\0';
-    bool rot_moving = false;
-    for (int k = 0; k < 4; k++)
-        rot_moving |= rot_om[k] > 0 || rot_blip[k] > 0;
-    float rsig = (armed ? 7 : 3) + mavg * 0.001f;
-    for (int k = 0; k < 4; k++)
-        rsig += rot_f[k] * (k + 1) * 10 + rot_lag[k] * (k + 1) * 100 + rot_ang[k] * (k + 2);
 
     slick_state(ms, armed, crash, arm_ms, rc, bat_on_ms && !rc, bat_lvl > lbat ? bat_lvl : lbat);
     for (int f = 0; f < 2; f++) {
@@ -2844,13 +2854,23 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         // motors
         for (int k = 0; k < 4; k++) {
-            set_txt(u->rotv[k], mv[k]);
-            set_tc(u->rotv[k], rot_lag[k] ? AX_YEL : D.mot[MORD[k]] > 300 ? AX_INK : AX_DIM);
+            (void)mv, set_txt(u->rotv[k], "");   // 7.4: the rings say it; no numbers
         }
-        if (rot_moving || fabsf(rsig - u->rot_sig) > 0.001f) {
-            u->rot_sig = rsig;
-            if (!own_bars)
-                draw_rotors(u, armed, crash);
+        {
+            unsigned which = u->rot_sig < 0 ? 15 : 0;
+            for (int k = 0; k < 4; k++) {
+                const float at = clampf(fmaxf(rot_f[k], rot_blip[k])) * ROT_STEPS;
+                if (fabsf(at - (float)u->rot_q[k]) < 0.7f && u->rot_sig >= 0)   // doesn't flicker between two
+                    continue;
+                which |= 1u << k, u->rot_q[k] = (int)lrintf(at);
+            }
+            const float sig = (crash ? 1 : 0) + (rot_lag[0] ? 2 : 0) + (rot_lag[1] ? 4 : 0) + (rot_lag[2] ? 8 : 0) + (rot_lag[3] ? 16 : 0);
+            if (sig != u->rot_sig)
+                which = 15;
+            if (fight)
+                u->rot_sig = -1;   // out of sight: all of it again afterwards
+            else if (which && !own_bars)
+                u->rot_sig = sig, draw_rotors(u, crash, which);
         }
         set_txt(u->gval, gv);
         set_txt(u->gpk, F3.peak_g10 > 10 ? gpk : "");
@@ -2876,6 +2896,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             lv_obj_set_x(u->tim_t, u->tim.tw + (int)(1 * s));
         chip_set(&u->chip[0], crash ? "CRASH" : armed ? mode : "SAFE", crash ? AX_YEL : armed ? AX_INK : AX_CALM, AX_BG, ms);
         chip_set(&u->chip[1], "AIR", air ? AX_GRN : AX_TRK, air ? AX_BG : AX_DIM, ms);
+        {
+            const int li = fr0g_lights();
+            set_hidden(u->lamp.bg, !li);
+            if (li == 1)
+                chip_set(&u->lamp, "HIGH BEAMS", lv_color_hex(0xFFF2C0), AX_BG, ms);
+            else if (li == 2)   // red, blue, twice a second
+                chip_set(&u->lamp, "POLICE", lv_color_hex(ms / 500 & 1 ? 0xE0182C : 0x2050FF), lv_color_hex(0xFFFFFF), ms);
+        }
         // state skins. Crash mode: amber hazard stripes crawl round both bars (bands, inner and outer edges)
         // and the section labels go amber. Disarmed: the same frame in a calm green, drifting slowly.
         {
@@ -3058,7 +3086,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
         if (!own_bars)
-            gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
+            if (!fight) gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
         if (false && an && redraw) {
             f3cv_t *c = &u->tr2;
             f3_clear(c, AX_BG);
@@ -3071,7 +3099,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             }
             lv_obj_invalidate(u->ctr2);
         }
-        {
+        if (!fight && !own_bars) {
             char t[12];
             snprintf(t, sizeof(t), "%d", (int)lrintf((fr0g_gimbal_y(0) + 1) * 50));
             set_txt(u->gr_v[0][0], t), set_txt(u->gs_v[0][0], t);
@@ -3364,7 +3392,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                                    .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C,
                                    .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .recovered = rec_ms, .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind};
             pilot_headless(f, arc_on);
-            pilot_tick(f, ms, &pi);
+            if (!fight || arc_on)
+                pilot_tick(f, ms, &pi);
         }
         {   // 7.0: the cabinet draws its own panels; Apex keeps the overlays, crosshair, boot and report
             cab_show(f, arc_on);
