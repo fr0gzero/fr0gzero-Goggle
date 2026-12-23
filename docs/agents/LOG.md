@@ -12,6 +12,17 @@ Format:
 
 ---
 
+## 2026-12-23 21:05 AEDT - Claude (Dev chat) - STATUS: working - 7.3 STEADIER MONSTERS
+Flown: 7.2, about 3.5 minutes on 5-1. Tom: flies well, monsters more jittery.
+Measured on the goggles (hud.txt): 7.2 did NOT make the HUD fast. Drawing took 35 ms on the ground with 9% of the screen changed (the old way: 40 ms), 13 to 25 pictures a second; 25 to 47 in the air. The PC estimate missed the cost of reading memory. Main cause on the ground: with live AR on, fr0g_ar_row looked at 960 pixels of every row a dirty area touched, about 1 580 rows a picture for the thin disarmed frame.
+Measured in the recording (hdz_0330 against hdz_0324, build 21): monster slips 3.3 px a picture against the wall, was 2.6. Part of that is flying closer (monsters 25% bigger). Looking 60 ms ahead multiplies the reading noise by about 2.7.
+Changed (branch fr0g-ar):
+- src/ar/ar_steady.c (new): follows the monster's spot between the markers (direction, distance, tilt, roll), one small Kalman filter each, and looks ahead from that. fr0g_ar_show.c aims at a steady moment after the picture was taken, whatever the tracker's workload.
+- fr0g_ar_row only handles the stretch that changed.
+- ar_stay_in_memory(): both programs lock themselves in memory. hud.txt had single stalls of 350 and 810 ms; loading from a busy card is the suspected cause, not proven.
+Tested on a PC: the real show loop fed with Tom's flight in real time, slip 2.5 to 1.5 px, worst 1% 16 to 7 px, and closer to the right place. HUD pixel comparison: no differences. Game rules pass.
+Next / needs Tom: fly it; pick a look for the monsters (shadow, rounded, both). The Pocket speaker test is still waiting.
+
 ## 2026-12-23 19:29 AEDT - Claude (Dev chat) - STATUS: working - 7.2 PERFORMANCE + CRACKED VISOR
 Why: Tom saw the overlay and the stick dots lag. Cause: LVGL ran with full_refresh, so one moving dot redrew and copied the whole screen, and then the HUD slowed itself to 30 a second.
 Changed (branch fr0g-ar):

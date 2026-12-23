@@ -45,6 +45,7 @@ static int picture(const ag_monster *m, uint32_t ms) {
     return (int)(ms / 130) & 3;
 }
 /* where it is at this moment: walking to and fro, or floating */
+float ag_middle(ag_kind k) { return KIND[k].tall * .5f; }
 static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
     const ag_monster *m = &g->m[i];
     const float t = (float)(m->alive ? ms : m->dead_at), s = sinf(t * .0011f + (float)i * 1.7f) * m->wander, b = sinf(t * .0023f + (float)i * 2.1f) * KIND[m->kind].bob * g->unit;

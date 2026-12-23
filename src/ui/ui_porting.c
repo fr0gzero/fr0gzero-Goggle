@@ -56,7 +56,7 @@ static void hand_over(const lv_color_t *pic, const lv_area_t *a) {
     for (int y = y0; y < y1; y++) {
         const uint32_t *from = (const uint32_t *)pic + y * w;
         uint32_t *to = (uint32_t *)fbdev.fb_mem + (y + disp_orbit_y) * shown + disp_orbit_x;
-        if (bars_only || !fr0g_ar_row(y + disp_orbit_y, from, to, shown))
+        if (bars_only || !fr0g_ar_row(y + disp_orbit_y, from, to, shown, x0, x1))
             memcpy(to + x0, from + x0, (size_t)(x1 - x0) * 4);
         if (y % 24 == 0)
             fr0g_ar_breathe();

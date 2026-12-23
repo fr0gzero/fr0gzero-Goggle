@@ -1,6 +1,7 @@
 #include "ar_share.h"
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -100,4 +101,27 @@ bool ar_room_load(ar_room *r, const char *path) {
     fclose(f);
     r->ok = lens && r->ntag > 0;
     return r->ok;
+}
+/* A frog face or a letter that hasn't been shown yet is still on the card. Fetching it while the card is busy with the DVR can hold everything up for
+ * a third of a second. So load the whole program at the start, bit by bit, on a thread of its own, and keep it. */
+static void *stay(void *arg) {
+    char me[256], l[512];
+    const ssize_t n = readlink("/proc/self/exe", me, sizeof me - 1);
+    FILE *f = n > 0 ? fopen("/proc/self/maps", "r") : NULL;
+    if (!f) return arg;
+    me[n] = 0;
+    while (fgets(l, sizeof l, f)) {
+        unsigned long a, b;
+        if (!strstr(l, me) || sscanf(l, "%lx-%lx", &a, &b) != 2) continue;
+        for (; a < b; a += 262144) {   /* small bites: other threads must wait while one is being locked */
+            mlock((const void *)a, b - a < 262144 ? b - a : 262144);
+            usleep(2000);
+        }
+    }
+    fclose(f);
+    return arg;
+}
+void ar_stay_in_memory(void) {
+    pthread_t t;
+    if (!pthread_create(&t, NULL, stay, NULL)) pthread_detach(t);
 }

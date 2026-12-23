@@ -28,6 +28,7 @@
 
 #include "ar/ar_game.h"
 #include "ar/ar_share.h"
+#include "ar/ar_steady.h"
 #include "core/fr0g_note.h"
 
 #define W  1280
@@ -111,38 +112,57 @@ void fr0g_ar_lock(void) {
     if (on)
         pthread_mutex_lock(&mx);
 }
-bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width) {
+// The HUD hands over x0..x1 of one row. Only that stretch is looked at: a thin frame down the side of the picture used to drag the whole row
+// through memory, 1 500 rows for every HUD picture. False = nothing of ours there, copy it as it is
+bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, int x1) {
     if (!on)
         return false;
     video = width == W;
     if (!video || y < 0 || y >= H)
         return false;
-    uint32_t any = 0;
-    for (int x = PX; x < PX + PW; x++)
-        any |= (hud[x] ^ KEY) & 0xffffffu;
-    int a = PX, b = PX;
-    if (any) {
-        for (b = PX + PW; EMPTY(hud[a]); a++)
-            ;
-        for (; EMPTY(hud[b - 1]); b--)
-            ;
-        memcpy(under + y * W + a, hud + a, (size_t)(b - a) * 4);
+    fb_row[y] = fb;
+    const int p0 = x0 > PX ? x0 : PX, p1 = x1 < PX + PW ? x1 : PX + PW;
+    if (p1 <= p0)
+        return false;
+    int a = p0, b = p1;   // where there is HUD in this stretch
+    while (a < b && EMPTY(hud[a]))
+        a++;
+    while (b > a && EMPTY(hud[b - 1]))
+        b--;
+    int16_t *t = text_x[y];
+    if (p0 <= PX && p1 >= PX + PW)
+        t[0] = (int16_t)a, t[1] = (int16_t)b;   // the whole row: start afresh
+    else if (b > a) {
+        if (t[1] <= t[0])
+            t[0] = (int16_t)a, t[1] = (int16_t)b;
+        else {   // what lies between two bits of HUD has not been kept until now
+            for (int x = b; x < t[0]; x++)
+                under[y * W + x] = KEY;
+            for (int x = t[1]; x < a; x++)
+                under[y * W + x] = KEY;
+            t[0] = (int16_t)(a < t[0] ? a : t[0]), t[1] = (int16_t)(b > t[1] ? b : t[1]);
+        }
     }
-    text_x[y][0] = (int16_t)a, text_x[y][1] = (int16_t)b, fb_row[y] = fb;
+    const int u0 = p0 > t[0] ? p0 : t[0], u1 = p1 < t[1] ? p1 : t[1];
+    if (u1 > u0)
+        memcpy(under + y * W + u0, hud + u0, (size_t)(u1 - u0) * 4);
     int16_t s[MAXB][2];
     int n = spans(y, now_b, n_now, NULL, 0, s);
     const bool glow = glows(y, glow_now);
     if (glow)
         s[0][0] = PX, s[0][1] = PX + PW, n = 1;
-    if (!n)
+    bool ours = false;
+    for (int i = 0; i < n; i++)
+        ours |= s[i][0] < p1 && s[i][1] > p0;
+    if (!ours)
         return false;
     static uint32_t line[W];
     const uint32_t *restrict p = plane + y * W;
-    memcpy(line, hud, sizeof(line));
+    memcpy(line + x0, hud + x0, (size_t)(x1 - x0) * 4);
     for (int i = 0; i < n; i++)
-        for (int x = s[i][0]; x < s[i][1]; x++)
+        for (int x = s[i][0] > p0 ? s[i][0] : p0; x < s[i][1] && x < p1; x++)
             line[x] = !EMPTY(line[x]) ? line[x] : p[x] ? p[x] : glow ? GLOW : line[x];
-    memcpy(fb, line, sizeof(line));
+    memcpy(fb + x0, line + x0, (size_t)(x1 - x0) * 4);
     return true;
 }
 void fr0g_ar_unlock(void) {
@@ -192,7 +212,8 @@ static void *show_proc(void *arg) {
     const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
-    uint32_t gi = 0;
+    uint32_t gi = 0, seen_q = 0;
+    int steady_wall = -1;
     uint32_t live_n = sh->frames;
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
@@ -211,12 +232,35 @@ static void *show_proc(void *arg) {
         seen = q, t_draw = now;
         ar_se3 pose;
         const bool ok = v && now - m.t < 90000;   // stale: hide everything
-        if (ok)
-            ar_motion_at(&m, now + (uint64_t)room.lead_us, &pose);
+        static ar_steady steady;   // follows the spot where this wall's monster hangs
+        // The camera takes its pictures as regular as a clock, but the tracker is sometimes quick and sometimes slow. Aim for the usual moment after
+        // the picture was taken, not for a moment after it was dealt with, or the monster jumps about with the tracker's workload
+        static float age = 9000;
+        const float since = (float)(now - m.t);
+        if (ok && q != seen_q)
+            age += (fminf(since, 30000) - age) * .02f;
+        const uint64_t show_at = fabsf(since - age) < 12000 ? m.t + (uint64_t)age + (uint64_t)room.lead_us : now + (uint64_t)room.lead_us;
+        if (ok) {
+            float X[3] = {0, 0, 0};
+            for (int i = 0; i < room.nmon; i++)
+                if (room.mon_wall[i] == wall) {
+                    const float up = ag_middle((ag_kind)room.mon_kind[i]) * room.unit;
+                    for (int k = 0; k < 3; k++)
+                        X[k] = room.mon[i][k] + room.up[k] * up;
+                    break;
+                }
+            if (steady_wall != wall)
+                steady.on = false, steady_wall = wall;
+            ar_steady_step(&steady, &m.p, m.t, X);
+            if (!ar_steady_at(&steady, show_at, &pose))
+                ar_motion_at(&m, show_at, &pose);
+        } else
+            steady.on = false;
+        seen_q = q;
         if (sh->frames != live_n)
             live_n = sh->frames, t_live = now;
         // the wall in view has gone or changed: what stood there thins out where it was, instead of blinking off
-        static ar_motion last, gone;
+        static ar_steady last, gone;
         static int last_wall;
         static bool have;
         static uint64_t gone_at;
@@ -225,13 +269,14 @@ static void *show_proc(void *arg) {
                 gone = last, game.gwall = last_wall, gone_at = now;
             else if (game.gwall == wall)
                 gone_at = 0;   // it's back
-            last = m, last_wall = wall, have = true;
+            last = steady, last_wall = wall, have = true;
         } else if (have)
             gone = last, game.gwall = last_wall, gone_at = now, have = false;
         game.ghost = gone_at && now - gone_at < 300000;
         if (game.ghost) {
             const uint64_t t = now + (uint64_t)room.lead_us, end = gone_at + (uint64_t)room.lead_us + 50000;   // carried on a little, then left standing
-            ar_motion_at(&gone, t < end ? t : end, &game.gpose);
+            if (!ar_steady_at(&gone, t < end ? t : end, &game.gpose))
+                game.ghost = false;
         }
         game.flat = room.flat;
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise

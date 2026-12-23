@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.3
+- Live AR: monsters shake about 40% less against the wall and their size pulses about 65% less (measured on a flown recording). The game now follows the spot where the monster hangs, instead of guessing the camera's own place and turn ahead of time.
+- Live AR: monsters no longer jump about when the tracker has a busy moment.
+- With live AR running, the HUD no longer drags whole screen rows through memory for a thin frame. That made it draw at 13 to 25 pictures a second on the ground in 7.2.
+- The whole program is loaded from the SD card at the start, so a busy card should not stall it later.
+
 ## 7.2
 - Much lighter HUD: only what changed is drawn and copied to the screen, instead of the whole screen for every moving stick dot. In a simulated flight that is 15% of the pixels at 720p. The HUD is drawn as soon as it is worked out, up to 60 times a second.
 - Apex: the round gauge and the propellers cost far less to draw. Same picture.

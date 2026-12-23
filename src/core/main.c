@@ -11,6 +11,7 @@
 #include <lvgl/lvgl.h>
 #include <minIni.h>
 
+#include "ar/ar_share.h"
 #include "core/fr0g_ar_show.h"
 #include "core/fr0g_hud.h"
 #include "lang/language.h"
@@ -219,6 +220,7 @@ int main(int argc, char *argv[]) {
     // Head alarm
     head_alarm_init();
 
+    ar_stay_in_memory();
     fr0g_ar_start();   // fr0gOS live AR: does nothing without /mnt/extsd/AR/room.txt
 
     // 10. Execute main loop

@@ -94,6 +94,7 @@ typedef struct {
 int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
+float ag_middle(ag_kind k);   /* metres from its feet to its middle */
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);
 /* One frame. pose = NULL when tracking isn't trusted: nothing is drawn and the trigger does nothing.
  * Draws into p (already wiped where the last frame drew); returns the pixels used. */

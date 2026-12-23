@@ -18,6 +18,7 @@ typedef struct {
     int16_t box[6][4];
 } ar_share;
 ar_share *ar_share_open(void);
+void ar_stay_in_memory(void);   /* our program runs from the SD card, and the system only loads what it touches: get it all in now */
 uint64_t ar_now_us(void);
 /* room file */
 typedef struct {

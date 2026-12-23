@@ -18,6 +18,7 @@
 #include "record.h"
 #include "version.h"
 #include "vi2venc_live.h"
+#include "../ar/ar_share.h"
 #include "fr0g_ar_tap.h"
 
 void show_version(int argc, char *argv[]) {
@@ -962,6 +963,7 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
     log_open();
+    ar_stay_in_memory();
 
     RecordContext_t recCtx;
     ZeroMemory(&recCtx, sizeof(recCtx));
