@@ -218,15 +218,36 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
     f.ok = area > 50 && f.size >= 5 && f.size < 3000;
     return f;
 }
+/* the part of a picture that has anything in it, with a pixel to spare: the art sits in a much bigger empty square. Looked up once per picture */
+static const uint8_t *filled(const ad_art *a) {
+    static struct { const uint8_t *px; uint8_t b[4]; } seen[128];   /* one caller, one thread */
+    unsigned h = (unsigned)((uintptr_t)a->px >> 6) * 2654435761u >> 25;
+    for (int tries = 0; tries < 128 && seen[h].px && seen[h].px != a->px; tries++) h = (h + 1) & 127;
+    if (seen[h].px == a->px) return seen[h].b;
+    const int n = a->n;
+    int x0 = n, y0 = n, x1 = 0, y1 = 0;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+            if (a->px[y * n + x]) x0 = x < x0 ? x : x0, x1 = x + 1 > x1 ? x + 1 : x1, y0 = y < y0 ? y : y0, y1 = y + 1;
+    if (x1 <= x0) x0 = y0 = 0, x1 = y1 = 1;
+    seen[h].px = a->px, seen[h].b[0] = (uint8_t)(x0 > 0 ? x0 - 1 : 0), seen[h].b[1] = (uint8_t)(y0 > 0 ? y0 - 1 : 0), seen[h].b[2] = (uint8_t)(x1 < n ? x1 + 1 : n), seen[h].b[3] = (uint8_t)(y1 < n ? y1 + 1 : n);
+    return seen[h].b;
+}
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough) {
     const ad_box none = {0, 0, 0, 0};
     if (!f->ok) return none;
-    float lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;
-    for (int i = 0; i < 4; i++) lx = fminf(lx, f->q[i][0]), hx = fmaxf(hx, f->q[i][0]), ly = fminf(ly, f->q[i][1]), hy = fmaxf(hy, f->q[i][1]);
+    const ad_art *art = pick(s, f->size);
+    const int n = art->n;
+    const uint8_t *in = filled(art);
+    const float U[4] = {in[0], in[2], in[2], in[0]}, V[4] = {in[1], in[1], in[3], in[3]};
+    float q[4][2], lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;   /* corners of the filled part, on screen */
+    for (int i = 0; i < 4; i++) {
+        ad_flat_map(f->from, U[i] / (float)n, V[i] / (float)n, &q[i][0], &q[i][1]);
+        lx = fminf(lx, q[i][0]), hx = fmaxf(hx, q[i][0]), ly = fminf(ly, q[i][1]), hy = fmaxf(hy, q[i][1]);
+    }
     const ad_box c = p->clip;
     if (hx <= (float)c.x0 || lx >= (float)c.x1 || hy <= (float)c.y0 || ly >= (float)c.y1) return none;
-    const ad_art *art = pick(s, f->size);
-    const int n = art->n, st = (rough ? 2 : 1) * (f->size >= 4.4f * (float)n ? 4 : f->size >= 2.2f * (float)n ? 2 : 1);   /* screen pixels per look-up, each way */
+    const int st = (rough ? 2 : 1) * (f->size >= 4.4f * (float)n ? 4 : f->size >= 2.2f * (float)n ? 2 : 1);   /* screen pixels per look-up, each way */
     ad_box b = {(int)fmaxf(floorf(lx), (float)c.x0) & -st, (int)fmaxf(floorf(ly), (float)c.y0) & -st, (int)fminf(ceilf(hx) + 1, (float)c.x1), (int)fminf(ceilf(hy) + 1, (float)c.y1)};
     if (b.x0 < c.x0) b.x0 = c.x0;
     if (b.y0 < c.y0) b.y0 = c.y0;
@@ -234,11 +255,13 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
     shade(s->pal, light < 0 ? 0 : light > 256 ? 256 : light, pal);
     const float *m = f->to, N = (float)n * 65536.0f;
     const uint32_t lim = (uint32_t)n << 16;
+    static uint32_t line[2048];
+    int16_t run[AD_MAXN][2];
     for (int y = b.y0; y < b.y1; y += st) {
         const float yc = (float)y + (float)(st - 1) * .5f;
         float lo = 1e9f, hi = -1e9f;   /* where this row crosses the four sides */
         for (int i = 0; i < 4; i++) {
-            const float *A = f->q[i], *B = f->q[(i + 1) & 3];
+            const float *A = q[i], *B = q[(i + 1) & 3];
             if ((A[1] <= yc) == (B[1] <= yc)) continue;
             const float x = A[0] + (B[0] - A[0]) * (yc - A[1]) / (B[1] - A[1]);
             lo = fminf(lo, x), hi = fmaxf(hi, x);
@@ -249,6 +272,7 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
         const float xc = (float)x + (float)(st - 1) * .5f, dw = m[6] * (float)st, ds = m[0] * (float)st, dt = m[3] * (float)st;
         float S = m[0] * xc + m[1] * yc + m[2], T = m[3] * xc + m[4] * yc + m[5], W = m[6] * xc + m[7] * yc + m[8];
         float k = N / W;
+        int nr = 0;   /* solid stretches of this row: worked out once, then copied down */
         int32_t s0 = (int32_t)(S * k), t0 = (int32_t)(T * k);
         while (x < e) {   /* exact every eighth look-up, straight in between */
             S += ds * 8, T += dt * 8, W += dw * 8, k = N / W;
@@ -258,13 +282,16 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
                 const uint8_t v = art->px[(t0 >> 16) * n + (s0 >> 16)];
                 if (!v) continue;
                 const uint32_t col = pal[v];
-                uint32_t *o = p->px + y * p->stride + x;
+                if (st == 1) { p->px[y * p->stride + x] = col; continue; }
                 const int w = x + st > b.x1 ? b.x1 - x : st;
-                for (int j = 0; j < rows; j++, o += p->stride)
-                    for (int u = 0; u < w; u++) o[u] = col;
+                if (nr && run[nr - 1][1] == x) run[nr - 1][1] = (int16_t)(x + w);
+                else run[nr][0] = (int16_t)x, run[nr++][1] = (int16_t)(x + w);
+                for (int u = 0; u < w; u++) line[x + u] = col;
             }
             s0 = s1, t0 = t1;
         }
+        for (int j = 0; j < rows && nr; j++)
+            for (int i = 0; i < nr; i++) memcpy(p->px + (y + j) * p->stride + run[i][0], line + run[i][0], (size_t)(run[i][1] - run[i][0]) * 4);
     }
     return b;
 }

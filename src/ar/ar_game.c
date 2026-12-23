@@ -530,6 +530,9 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             where(g, ord[k], ms, X);
             for (int i = 0; i < LAYERS - 1; i++) {
                 const ad_flat f = layer(g, pose, X, m, i);
+                float peek = 0;   /* how far it sticks out from behind the front one */
+                for (int c = 0; f.ok && c < 4; c++) peek = fmaxf(peek, hypotf(f.q[c][0] - fl[ord[k]].q[c][0], f.q[c][1] - fl[ord[k]].q[c][1]));
+                if (peek < (i ? 6 : 2.5f)) continue;   /* seen from the front it is all hidden, and a small step needs only one */
                 b = ad_join(b, ad_draw_flat(p, art, &f, light * (24 + 20 * i) / 100, true));
             }
             b = ad_join(b, ad_draw_flat(p, art, &fl[ord[k]], light, false));

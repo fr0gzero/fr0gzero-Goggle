@@ -168,7 +168,7 @@ static void *show_proc(void *arg) {
     ad_box guns[14] = {{0, 0, 0, 0}};
     uint32_t gi = 0;
     uint32_t live_n = sh->frames;
-    uint64_t wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
+    uint64_t part[3] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
@@ -204,6 +204,8 @@ static void *show_proc(void *arg) {
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, W / 2, H / 2, &p);
+        const uint64_t c1 = ar_now_us();
+        uint64_t c2 = c1, c3 = c1;
         glow_now = ag_flash(&game, (uint32_t)(now / 1000));
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
@@ -234,18 +236,13 @@ static void *show_proc(void *arg) {
         if (glow_now || glow_old)
             dirty = (ad_box){PX, 0, PX + PW, H};
         if (video && dirty.y1 > dirty.y0 && fb_row[dirty.y0] && fb_row[dirty.y1 - 1]) {
-            int from = -1, to = -1;   // hand over only the bands that changed: the score is at the top and the gun at the bottom, with a lot of nothing between
-            for (int y = dirty.y0; y < dirty.y1; y++) {
-                if (!put_row(y))
-                    continue;
-                if (from >= 0 && y - to > 12)
-                    sync_rows(from, to + 1), from = -1;
-                if (from < 0)
-                    from = y;
-                to = y;
-            }
+            int from = -1, to = -1;   // one hand-over from the first changed row to the last: it takes the goggles 2 ms whatever the size, so never do it in pieces
+            for (int y = dirty.y0; y < dirty.y1; y++)
+                if (put_row(y))
+                    from = from < 0 ? y : from, to = y;
+            c2 = c3 = ar_now_us();
             if (from >= 0)
-                sync_rows(from, to + 1);
+                sync_rows(from, to + 1), c3 = ar_now_us();
         }
         // The gun moves with the screen, not the room: tell the tracker where it has been lately (the camera's picture runs a few behind)
         guns[gi++ % 14] = game.gun_box;
@@ -267,15 +264,15 @@ static void *show_proc(void *arg) {
         shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
-        n++, wsum += w, wmax = w > wmax ? w : wmax, late += w > 8000;
+        n++, wsum += w, part[0] += c1 - now, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
             FILE *f = fopen(AR_DIR "/show.txt", "a");
             if (f) {
-                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u\n", (double)n * 1e6 / (double)(now - t_log),
-                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score);
+                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u us\n", (double)n * 1e6 / (double)(now - t_log),
+                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0);
                 fclose(f);
             }
-            n = 0, wsum = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
+            n = 0, wsum = part[0] = part[1] = part[2] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }
     return NULL;
