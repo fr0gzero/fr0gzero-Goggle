@@ -52,23 +52,25 @@ static bool show_all = true;    // everything has to be drawn again: first pictu
 static uint32_t hand_px;        // pixels sent to the screen since the last time somebody asked
 
 #ifndef EMULATOR_BUILD
-static void hand_over(const lv_color_t *pic, const lv_area_t *a) {   // pic: just this area
-    const int w = a->x2 - a->x1 + 1, shown = disp_drv.hor_res - DISP_OVERSCAN;
+static void hand_over(const lv_color_t *pic, const lv_area_t *a, int w) {   // pic: starts at the area's first pixel, w to a row
+    const int shown = disp_drv.hor_res - DISP_OVERSCAN;
     const int x0 = a->x1 < 0 ? 0 : a->x1, x1 = a->x2 + 1 > shown ? shown : a->x2 + 1;
     const int y0 = a->y1 < 0 ? 0 : a->y1, y1 = a->y2 + 1 > disp_drv.ver_res - disp_orbit_y ? disp_drv.ver_res - disp_orbit_y : a->y2 + 1;
     if (x1 <= x0 || y1 <= y0)
         return;
     const bool bars_only = shown == DISP_HOR_RES_HD && (x1 <= FR0G_AR_X0 || x0 >= FR0G_AR_X1);   // live AR only draws in the picture
-    fr0g_ar_lock();
+    if (!bars_only)
+        fr0g_ar_lock();
     for (int y = y0; y < y1; y++) {
         const uint32_t *from = (const uint32_t *)pic + (y - a->y1) * w - a->x1;   // so that from[x] is screen column x
         uint32_t *to = (uint32_t *)fbdev.fb_mem + (y + disp_orbit_y) * shown + disp_orbit_x;
         if (bars_only || !fr0g_ar_row(y + disp_orbit_y, from, to, shown, x0, x1))
             memcpy(to + x0, from + x0, (size_t)(x1 - x0) * 4);
-        if (y % 24 == 0)
+        if (y % 24 == 0 && !bars_only)
             fr0g_ar_breathe();
     }
-    fr0g_ar_unlock();
+    if (!bars_only)
+        fr0g_ar_unlock();
     hand_px += (uint32_t)((x1 - x0) * (y1 - y0));
 }
 #endif
@@ -95,6 +97,20 @@ void lvgl_partial_refresh(bool on) {
         show_all = false, lv_obj_invalidate(lv_scr_act());
 }
 bool lvgl_is_partial(void) { return tiles; }
+// a finished piece of picture, past LVGL: no looking through all the objects for it. a: where on the screen; w: pixels in a row of pic. The caller makes
+// sure that nothing lies on top. False = not now, invalidate it the usual way
+bool lvgl_direct(const lv_color_t *pic, const lv_area_t *a, int w) {
+#ifndef EMULATOR_BUILD
+    if (!tiles || show_all || fb_cached(&fbdev))
+        return false;
+    hand_over(pic, a, w);
+    __sync_synchronize();
+    return true;
+#else
+    return (void)pic, (void)a, (void)w, false;
+#endif
+}
+bool lvgl_nothing_to_do(void) { return !disp->inv_p; }
 uint32_t lvgl_handed_px(void) {
     const uint32_t n = hand_px;
     hand_px = 0;
@@ -106,7 +122,7 @@ static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
         step_orbit();
 
 #ifndef EMULATOR_BUILD
-    hand_over(color_p, area);
+    hand_over(color_p, area, area->x2 - area->x1 + 1);
     if (!tiles || fb_cached(&fbdev)) {
         if (lv_disp_flush_is_last(drv))
             fb_sync(&fbdev);

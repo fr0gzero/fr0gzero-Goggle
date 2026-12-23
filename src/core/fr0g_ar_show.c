@@ -96,6 +96,7 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
 static bool glows(int y, int step) {   // y: a row of the game's
     return step && y % step == 0;
 }
+#define DUSK 0xff14110fu   // the monsters' shadow: every second pixel, like a chessboard, so half the wall still shows
 static bool put_row(int y) {   // one of the game's rows + HUD -> two of the screen's, each pixel written once with its final colour
     int16_t s[2 * MAXB][2];
     static uint32_t two[W], line[W];
@@ -107,9 +108,18 @@ static bool put_row(int y) {   // one of the game's rows + HUD -> two of the scr
     bool did = false;
     for (int i = 0; i < n; i++) {
         const int x0 = s[i][0], x1 = s[i][1];
-        for (int x = x0; x < x1; x++)
-            two[2 * x] = two[2 * x + 1] = p[x] ? p[x] : back;
+        bool dusk = false;
+        for (int x = x0; x < x1; x++) {
+            const uint32_t v = p[x];
+            two[2 * x] = two[2 * x + 1] = v ? v : back;
+            if (v == AD_SHADE)
+                two[2 * x] = DUSK, two[2 * x + 1] = back, dusk = true;
+        }
         for (int k = 0; k < 2; k++) {
+            if (k && dusk)
+                for (int x = x0; x < x1; x++)
+                    if (p[x] == AD_SHADE)
+                        two[2 * x] = back, two[2 * x + 1] = DUSK;
             const int Y = 2 * y + k, a = 2 * x0, b = 2 * x1;
             if (!fb_row[Y])   // pushed off the edge by the screen shift
                 continue;
@@ -240,7 +250,7 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     memcpy(line + x0, hud + x0, (size_t)(x1 - x0) * 4);
     for (int i = 0; i < n; i++)
         for (int x = s[i][0] > p0 ? s[i][0] : p0; x < s[i][1] && x < p1; x++)
-            line[x] = !EMPTY(line[x]) ? line[x] : p[x / 2] ? p[x / 2] : glow ? GLOW : line[x];
+            line[x] = !EMPTY(line[x]) ? line[x] : p[x / 2] && (p[x / 2] != AD_SHADE || !((x ^ y) & 1)) ? (p[x / 2] == AD_SHADE ? DUSK : p[x / 2]) : glow ? GLOW : line[x];
     memcpy(fb + x0, line + x0, (size_t)(x1 - x0) * 4);
     return true;
 }
@@ -431,6 +441,8 @@ static void *show_proc(void *arg) {
             case AGE_KILL: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 90, 160); break;
             case AGE_BURST: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 60, 110), fr0g_ar_snd_play(ARS_BURST, 190, 190); break;
             case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
+            case AGE_RIP: fr0g_ar_snd_play(ARS_BURST, 20, 120); break;
+            case AGE_FALL: fr0g_ar_snd_play(ARS_BURST, 0, 90), fr0g_ar_snd_play(ARS_THUD, 120, 110); break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
             case AGE_BOX:
@@ -495,7 +507,7 @@ static void *show_proc(void *arg) {
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u\n", (double)n * 1e6 / (double)(now - t_log),
-                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : "mixed in", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes);
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes);
             cpu0 = cpu_us(), part_px = 0;
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
@@ -534,6 +546,7 @@ void fr0g_ar_start(void) {
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
     game.hostile = room.hostile;
+    game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
             game.m[game.n - 1].wall = room.mon_wall[i];

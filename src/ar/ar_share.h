@@ -35,7 +35,8 @@ typedef struct {
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];
-    int layer;                 /* the game on a layer of its own in the display chip: 1, or 0 = mixed into the HUD's picture as before */
+    int cubes;                 /* how many cubes tall a monster's picture is: 24 big ones or 48 small ones */
+    bool shade, skin;          /* the monsters throw a shadow on the wall; the sprite's own fine picture on the cubes */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     float reach;               /* metres: how close to fly to pick shells up */

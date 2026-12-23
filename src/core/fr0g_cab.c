@@ -15,6 +15,7 @@
 #include "fr0g_cab.h"
 #include "fr0g_pilot.h"
 #include "fr0g_ar_show.h"
+#include "ui/ui_porting.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -58,6 +59,7 @@ typedef struct {
     lv_color_t *b, *base;
     int w, h;
     lv_obj_t *cv;
+    bool bare;               // nothing lies on top of it at the moment
     int cx0, cy0, cx1, cy1;
 } surf_t;
 static void clip(surf_t *s, int x0, int y0, int x1, int y1) {
@@ -834,6 +836,36 @@ static void render(cab_t *u, int id) {
     }
 }
 
+// 7.6: does anything lie on top of a bar right now? If not, what changes in it goes straight to the screen; LVGL would look at every object of the HUD
+// for each little piece
+static bool covers(const lv_obj_t *o, const lv_area_t *a, int deep) {
+    lv_area_t both;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || (!_lv_area_intersect(&both, &o->coords, a) && !lv_obj_has_flag(o, LV_OBJ_FLAG_OVERFLOW_VISIBLE)))
+        return false;
+    if (!deep || lv_obj_get_style_bg_opa(o, 0) || lv_obj_get_style_border_width(o, 0) || !lv_obj_check_type(o, &lv_obj_class))
+        return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++)   // an empty frame: it depends on what is in it
+        if (covers(lv_obj_get_child(o, (int32_t)i), a, deep - 1))
+            return true;
+    return false;
+}
+static bool is_bare(lv_obj_t *cv) {
+    lv_area_t a;
+    lv_obj_get_coords(cv, &a);
+    for (lv_obj_t *o = cv, *p; (p = lv_obj_get_parent(o)); o = p) {
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN))
+            return false;
+        for (uint32_t i = lv_obj_get_index(o) + 1, n = lv_obj_get_child_cnt(p); i < n; i++)
+            if (covers(lv_obj_get_child(p, (int32_t)i), &a, 6))
+                return false;
+    }
+    return !covers(lv_layer_top(), &a, 6) && !covers(lv_layer_sys(), &a, 6);
+}
+static void look_for_covers(cab_t *u) {
+    for (int k = 0; k < 2; k++)
+        u->sf[k].bare = lvgl_is_partial() && is_bare(u->sf[k].cv);
+}
+
 // redraw what changed: put each changed rectangle back from the base, then draw everything that reaches into it
 static void part(cab_t *u, int i, int x0, int y0, int x1, int y1) {   // one stretch of an item
     const item_t *d = &u->it[i];
@@ -852,7 +884,8 @@ static void part(cab_t *u, int i, int x0, int y0, int x1, int y1) {   // one str
     lv_area_t a;
     lv_obj_get_coords(s->cv, &a);
     const lv_area_t r = {a.x1 + s->cx0, a.y1 + s->cy0, a.x1 + s->cx1 - 1, a.y1 + s->cy1 - 1};
-    lv_obj_invalidate_area(s->cv, &r);
+    if (!s->bare || !lvgl_direct(&s->b[s->cy0 * s->w + s->cx0], &r, s->w))
+        lv_obj_invalidate_area(s->cv, &r);
     clip(s, 0, 0, s->w, s->h);
 }
 static void composite(cab_t *u) {
@@ -917,6 +950,7 @@ void cab_sticks(int f, uint32_t ms) {
     now = ms;
     float *st = ((cab_in_t *)u->in)->st;
     st[0] = fr0g_gimbal_x(0), st[1] = fr0g_gimbal_y(0), st[2] = fr0g_gimbal_x(1), st[3] = fr0g_gimbal_y(1);
+    look_for_covers(u);
     sticks(u);
 }
 // while he fights, between two whole pictures: just the light on the frog's face
@@ -926,6 +960,7 @@ bool cab_light(int f) {
     if (!u->made || !u->on || !u->in || !it->valid || !pilot_relight(f))
         return false;
     bool wind;
+    look_for_covers(u);
     u->sprite = pilot_frame(f, &wind), it->key[2] = u->sprite;
     part(u, I_PORT, it->x0, it->y0, it->x1, it->y1);
     return true;
@@ -951,6 +986,7 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
     static cab_in_t kept[2];   // the sticks are drawn between two of these
     kept[f] = *in, in = &kept[f];
     now = ms, u->in = in;
+    look_for_covers(u);
     static uint32_t last[2];
     const float dt = last[f] && ms > last[f] ? fminf((ms - last[f]) / 1000.0f, 0.1f) : 0.016f;
     last[f] = ms;

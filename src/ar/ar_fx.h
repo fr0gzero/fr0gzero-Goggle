@@ -9,6 +9,7 @@ typedef struct {
     float here;     /* 0..1: how surely it is in view at all */
     uint32_t ms;
     uint32_t seed;
+    int grid;       /* cubes across: the art to work on is the first with at least so many pixels */
 } fx_state;
 /* the picture to draw instead: s with the effect in it. size: height on screen, px. Good until the next call. */
 const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f);

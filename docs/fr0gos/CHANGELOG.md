@@ -2,6 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.6
+- Live AR: the monsters come apart. Every shot takes cubes out of them where it hits: skin, then meat, then the skull. Hit one place often enough and that piece comes off, a horn, a claw or half a face; halfway to dead they have always lost at least one limb. They are thrown about by what hits them, and they drip.
+- Live AR: a dead monster loses its skin from the wound outwards, its skull hangs there a moment with the eye still in it, and falls to bits. The maw ends in a last burst of fire.
+- Live AR: the sprite's own fine picture on the faces of the cubes.
+- Live AR: two sizes of cubes, "cubes 24" (big) or "cubes 48" (small) in room.txt.
+- Live AR: the monsters throw a shadow on the wall behind them ("shade 0" switches it off).
+- Live AR: tougher monsters, 18 hits instead of 8: two good shotgun blasts, two seconds of minigun, or one rocket.
+- HUD, Retro: what changes in the bars goes straight to the screen, past LVGL. In a model of the goggles' processor and memory a HUD picture costs 1.9 ms, was 3.6. The bars no longer wait for the game.
+- HUD: the comparison with the old way of drawing, 15 s after the start, is gone. It could cost a stutter.
+
 ## 7.5
 - Fixed: in 7.4 the live picture and the HUD went black whenever a monster or the gun was on the screen. The game's own display layer sits on a channel that ignores see-through. The game is mixed into the HUD's picture again, as up to 7.3. Do not fly 7.4.
 - Fixed with it: monsters that never got past beaming in. The tracker looks at the same picture as the pilot, so the black screen hid the markers from it.

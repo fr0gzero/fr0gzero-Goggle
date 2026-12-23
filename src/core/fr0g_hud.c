@@ -1144,10 +1144,9 @@ static void set_view(bool on) {
         cpu_file("scaling_min_freq", on ? fast : slow);   // the goggles' own overheating limit still wins
 }
 
-// Real numbers from real flights: every 10 s, how often the HUD was drawn and what it cost. Once per start, sitting on the ground, a
-// few pictures are drawn the old way as well, to compare
+// Real numbers from real flights: every 10 s, how often the HUD was drawn and what it cost
 static struct {
-    uint32_t n, late, gap_max, think, draw, draw_max, old_n, old_draw, whole;
+    uint32_t n, late, gap_max, think, draw, draw_max, whole;
     uint64_t px, t0, last, cpu;
 } perf;
 static uint64_t cpu_us(void) {   // what this thread has really worked, without the time it was made to wait
@@ -1161,11 +1160,7 @@ static uint64_t now_us(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
 }
-static void perf_note(uint64_t a, uint64_t b, uint64_t c, bool old) {   // started, worked out, drawn
-    if (old) {
-        perf.old_n++, perf.old_draw += (uint32_t)(c - b), perf.last = 0;
-        return;
-    }
+static void perf_note(uint64_t a, uint64_t b, uint64_t c) {   // started, worked out, drawn
     const uint32_t gap = perf.last ? (uint32_t)(c - perf.last) : 0, d = (uint32_t)(c - b);
     perf.last = c, perf.t0 = perf.t0 ? perf.t0 : c, perf.cpu += cpu_us() - cpu_from;
     perf.n++, perf.late += gap > 25000, perf.gap_max = gap > perf.gap_max ? gap : perf.gap_max;
@@ -1173,9 +1168,9 @@ static void perf_note(uint64_t a, uint64_t b, uint64_t c, bool old) {   // start
     if (c - perf.t0 < 10000000u)
         return;
     const uint32_t n = perf.n;
-    fr0g_note("/mnt/extsd/AR/hud.txt", "HUD %.1f times/s, longest gap %u ms, late %u | work it out %u us, draw and copy %u us (worst %u) | real work %u us, whole pictures %u%% | %u%% of the screen touched | the old way %u us | cpu %d MHz | %s, %s\n",
+    fr0g_note("/mnt/extsd/AR/hud.txt", "HUD %.1f times/s, longest gap %u ms, late %u | work it out %u us, draw and copy %u us (worst %u) | real work %u us, whole pictures %u%% | %u%% of the screen touched | cpu %d MHz | %s, %s\n",
               (n - 1) * 1e6 / (double)(c - perf.t0), perf.gap_max / 1000, perf.late, perf.think / n, perf.draw / n, perf.draw_max, (unsigned)(perf.cpu / n), perf.whole * 100 / n,
-              (unsigned)(perf.px * 100 / n / (uint64_t)(lv_disp_get_hor_res(NULL) * lv_disp_get_ver_res(NULL))), perf.old_n ? perf.old_draw / perf.old_n : 0,
+              (unsigned)(perf.px * 100 / n / (uint64_t)(lv_disp_get_hor_res(NULL) * lv_disp_get_ver_res(NULL))),
               cpu_file("scaling_cur_freq", 0) / 1000, D.flags & 1 ? "armed" : "on the ground", lv_disp_get_hor_res(NULL) > 1400 ? "1080p" : "720p");
     memset(&perf, 0, sizeof(perf));
 }
@@ -1193,8 +1188,9 @@ static void tick(lv_timer_t *tm) {
             lvgl_partial_refresh(true);   // the screen shift, and live AR starting
             if (fr0g_apex_sticks(ms)) {
                 const uint64_t b = now_us();
-                lv_refr_now(lv_disp_get_default());
-                perf_note(a, b, now_us(), false);
+                if (!lvgl_nothing_to_do())
+                    lv_refr_now(lv_disp_get_default());
+                perf_note(a, b, now_us());
             }
             return;
         }
@@ -1204,16 +1200,10 @@ static void tick(lv_timer_t *tm) {
         perf.last = perf.t0 = 0, perf.n = 0;
         return;
     }
-    static int old_way;   // pictures still to be drawn the old way: 8 of them, 15 s in, unless he's flying by then
-    static uint32_t seen;
-    if (++seen == 900 && !(D.flags & 1))
-        old_way = 8;
-    if (old_way)
-        old_way--, lvgl_partial_refresh(false);
     const uint64_t b = now_us();
     lv_refr_now(lv_disp_get_default());   // now, not up to 10 ms later
     perf.whole++;
-    perf_note(a, b, now_us(), !lvgl_is_partial());
+    perf_note(a, b, now_us());
 }
 static void hud_tick(lv_timer_t *tm) {
     const uint32_t ms = now_ms();

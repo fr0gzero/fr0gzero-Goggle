@@ -35,7 +35,7 @@ ar_share *ar_share_open(void) {
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->layer = 0;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->shade = r->skin = true;
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
@@ -57,8 +57,12 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->flat = id != 0;
         else if (sscanf(l, "fireballs %d", &id) == 1)
             r->hostile = id != 0;
-        else if (sscanf(l, "layer %d", &id) == 1)
-            r->layer = id != 0;
+        else if (sscanf(l, "cubes %d", &id) == 1)
+            r->cubes = id < 36 ? 24 : 48;
+        else if (sscanf(l, "shade %d", &id) == 1)
+            r->shade = id != 0;
+        else if (sscanf(l, "skin %d", &id) == 1)
+            r->skin = id != 0;
         else if (sscanf(l, "gun %d", &id) == 1)
             r->gun = id != 0;
         else if (sscanf(l, "respawn_ms %d", &id) == 1 && id >= 400 && id <= 60000)

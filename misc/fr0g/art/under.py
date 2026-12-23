@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""fr0gOS live AR: what is under the monsters' skin (drawn here from nothing: bone, meat, eye sockets), and the pieces they come apart in.
+Both lie on the 48 x 48 grid of cubes. Written behind the art that art5.py and pack_rest.py put in art.bin:
+"FRU1", uint32 sum of the bytes that follow, then for the eye and for the maw 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
+colour shows, like its teeth) and 48 x 48 piece numbers (1..11; up to 7 are limbs, which come off altogether). Run after pack_rest.py; running it again
+replaces what it wrote.
+
+    python3 -I misc/fr0g/art/under.py <art.bin> <art5.inc> [preview.png]
+"""
+import re, struct, sys
+import numpy as np
+
+N = 48
+blob = open(sys.argv[1], "rb").read()
+inc = open(sys.argv[2]).read()
+n = struct.unpack("<I", blob[4:8])[0]
+art = np.frombuffer(blob, np.uint8, n, 12)
+i = blob.rfind(b"FRU1")
+if i > 0 and len(blob) - i == 8 + 4 * N * N:
+    blob = blob[:i]
+
+
+def sprite(name):  # its first picture, 48 cubes tall, as colours
+    body = inc[inc.index("ad_sprite %s[" % name):]
+    first = body[body.index("{", body.index("=") + 1):body.index("},\n") if "},\n" in body else 4000]
+    at = [(int(a), int(b)) for a, b in re.findall(r"\{\s*(\d+)\s*,\s*AR_ART\s*\+\s*(\d+)\s*\}", first)]
+    off = dict(at)[N]
+    pal = re.search(r"(\w*PAL\w*)", first).group(1)
+    v = re.search(re.escape(pal) + r"\[\d*\]\s*=\s*\{([^}]*)\}", inc).group(1)
+    pal = np.array([int(x, 0) for x in v.split(",") if x.strip()], np.uint32)
+    px = art[off:off + N * N].reshape(N, N)
+    return px, np.dstack([pal[px] >> 16 & 255, pal[px] >> 8 & 255, pal[px] & 255]).astype(int)
+
+
+DEEP, DARK, RED, WET, SHADE, DULL, BONE, PALE, HOLE = range(247, 256)
+rng = np.random.default_rng(5)
+Y, X = np.mgrid[0:N, 0:N].astype(float)
+
+
+def soft(k):  # clumpy noise 0..1
+    a = rng.random((N // k + 3, N // k + 3))
+    x, y = X / k, Y / k
+    ix, iy = x.astype(int), y.astype(int)
+    fx, fy = x - ix, y - iy
+    v = (a[iy, ix] * (1 - fx) + a[iy, ix + 1] * fx) * (1 - fy) + (a[iy + 1, ix] * (1 - fx) + a[iy + 1, ix + 1] * fx) * fy
+    return v
+
+
+def meat(cx, cy):  # strands that run round the middle, wet here and there
+    r, t = np.hypot(X - cx, Y - cy), np.arctan2(Y - cy, X - cx)
+    s = np.sin(r * 2.1 + 2.2 * soft(6) + t * 2) * .5 + .5
+    v = .55 * s + .45 * soft(3)
+    o = np.full((N, N), RED)
+    o[v < .42] = DARK
+    o[v < .26] = DEEP
+    o[v > .74] = WET
+    return o
+
+
+def bone(o, mask, light):  # light: -1..1, how far up and left on its own bulge
+    v = light + (soft(3) - .5) * .5
+    o[mask] = np.where(v > .35, PALE, np.where(v > -.15, BONE, np.where(v > -.55, DULL, SHADE)))[mask]
+
+
+def ell(cx, cy, rx, ry):
+    return ((X + .5 - cx) / rx) ** 2 + ((Y + .5 - cy) / ry) ** 2
+
+
+def crack(o, x, y, steps, dx, dy):
+    for _ in range(steps):
+        if 0 <= int(y) < N and 0 <= int(x) < N and o[int(y), int(x)] >= SHADE and o[int(y), int(x)] != HOLE:
+            o[int(y), int(x)] = SHADE
+        x += dx + rng.normal(0, .55)
+        y += dy + rng.normal(0, .3)
+
+
+def nearest(z):  # every cell gets the number of the piece it is closest to: the other pictures of the monster lean over a little
+    q = np.argwhere(z > 0)
+    d = (Y[..., None] - q[:, 0]) ** 2 + (X[..., None] - q[:, 1]) ** 2
+    k = q[d.argmin(2)]
+    return z[k[..., 0], k[..., 1]]
+
+
+def eye():
+    px, c = sprite("AR_EYE")
+    R, G, B = c[..., 0], c[..., 1], c[..., 2]
+    on = px > 0
+    blue, pink = on & (B > R + 25), on & (R > G * 1.75 + 8) & (R > 60) & (Y > 32)
+    z = np.zeros((N, N), int)
+    z[on & (Y < 24)] = 10
+    z[on & (Y >= 24)] = 11
+    z[on & (X < 17) & (Y >= 18) & (Y < 33)] = 8
+    z[on & (X >= 31) & (Y >= 18) & (Y < 33)] = 9
+    z[on & (Y >= 34) & (abs(X - 23.5) < 6)] = 7
+    z[blue & (Y < 24) & (X < 24)] = 1
+    z[blue & (Y < 24) & (X >= 24)] = 2
+    z[blue & (Y >= 31) & (X < 24)] = 3
+    z[blue & (Y >= 31) & (X >= 24)] = 4
+    z[pink & (X < 23)] = 5
+    z[pink & (X >= 25)] = 6
+    o = meat(24, 28)
+    e = ell(24, 23.5, 11.5, 9.5)
+    bone(o, e < 1, .9 - 1.5 * e ** .5 + .35 * (24 - Y) / 9)                 # the dome
+    for s in (-1, 1):                                                        # cheekbones, and a ring round each blue spot
+        bone(o, (abs(ell(24 + s * 10.5, 27, 5.2, 5) - .8) < .42), .5 - .12 * (Y - 24))
+        o[ell(24 + s * 10.5, 27, 3.3, 3.2) < 1] = HOLE
+    o[ell(24, 28, 6.2, 5) < 1] = HOLE                                        # the socket, with the eye still in it
+    o[(ell(24, 28, 6.2, 5) >= 1) & (ell(24, 28, 7.6, 6.2) < 1)] = PALE
+    o[ell(24, 28, 3.6, 3.1) < 1] = 0
+    j = (Y >= 32) & (Y < 36) & (abs(X - 23.5) < 8.5)                         # upper jaw and its teeth
+    bone(o, j, .6 - .3 * (Y - 32))
+    o[j & (Y >= 33) & (X.astype(int) % 3 == 1)] = HOLE
+    for k in range(9):                                                       # a spine down the tail
+        r = (Y >= 36 + k) & (Y < 37 + k) & (abs(X - 23.5) < (2.6 if k % 2 == 0 else 1.2))
+        o[r] = BONE if k % 2 == 0 else DULL
+    crack(o, 21, 15, 9, -.2, 1), crack(o, 28, 16, 8, .5, 1), crack(o, 33, 21, 6, -.7, .6)
+    return px, c, o, nearest(z)
+
+
+def maw():
+    px, c = sprite("AR_MAW")
+    R, G, B = c[..., 0], c[..., 1], c[..., 2]
+    on = px > 0
+    red, grey = on & (R > G * 2.2 + 10) & (R > 70), on & (abs(R - B) < 14) & (Y > 31)
+    z = np.zeros((N, N), int)
+    z[on & (Y < 24)] = 10
+    z[on & (Y >= 24)] = 11
+    z[on & (X < 16) & (Y >= 18) & (Y < 33)] = 8
+    z[on & (X >= 32) & (Y >= 18) & (Y < 33)] = 9
+    z[red & (Y < 24) & (X < 24)] = 1
+    z[red & (Y < 24) & (X >= 24)] = 2
+    z[red & (Y >= 31) & (X < 16)] = 3
+    z[red & (Y >= 31) & (X >= 32)] = 4
+    z[grey & (X < 23)] = 5
+    z[grey & (X >= 24)] = 6
+    z[red & (Y >= 33) & (abs(X - 23.5) < 6)] = 7
+    o = meat(24, 27)
+    e = ell(24, 20, 9.5, 6.5)
+    bone(o, (e < 1) & (Y < 25), .9 - 1.5 * e ** .5 + .3 * (20 - Y) / 6)       # forehead
+    for s in (-1, 1):                                                         # sockets where the red patches are, cheekbones round them
+        r = ell(24 + s * 11.5, 26.5, 5, 5)
+        bone(o, r < 1, .75 - r + .1 * (26 - Y))
+        o[ell(24 + s * 11.3, 26.5, 2.9, 3) < 1] = HOLE
+        o[ell(24 + s * 11.3, 26.8, 1.2, 1.2) < 1] = WET
+    o[(ell(24, 20.5, 1.9, 2.2) < 1) & (abs(X - 23.5) > .6)] = HOLE            # nose
+    m = (Y >= 23) & (Y < 32) & (abs(X - 23.5) < 9.5 - .25 * abs(Y - 27))       # the mouth keeps its own teeth
+    gum = m & ((Y < 24.5) | (Y >= 30.5))
+    o[m] = 0
+    bone(o, gum, .5 - .1 * abs(X - 24) / 3)
+    o[gum & (X.astype(int) % 3 == 0)] = DARK
+    a = ell(24, 25.5, 12.5, 8.2)
+    bone(o, (abs(a - 1) < .2) & (Y > 28), .7 - .1 * (Y - 28))                  # the jawbone, an arc below it
+    crack(o, 20, 14, 8, .3, 1), crack(o, 29, 15, 7, -.6, .8), crack(o, 24, 31, 5, 1, .5)
+    return px, c, o, nearest(z)
+
+
+data, shots = b"", []
+for px, c, o, z in (eye(), maw()):
+    assert z.min() > 0 and set(np.unique(o)) <= {0, *range(247, 256)}
+    data += o.astype(np.uint8).tobytes() + z.astype(np.uint8).tobytes()
+    shots.append((px, c, o, z))
+open(sys.argv[1], "wb").write(blob + b"FRU1" + struct.pack("<I", sum(data) & 0xffffffff) + data)
+print("under the skin:", len(data), "bytes")
+if len(sys.argv) > 3:
+    import cv2
+    G = {247: (0x3a, 4, 4), 248: (0x6e, 10, 10), 249: (0xa3, 0x14, 0x14), 250: (0xd8, 0x36, 0x2a), 251: (0x5a, 0x40, 0x30), 252: (0x9a, 0x7a, 0x56), 253: (0xd2, 0xb8, 0x8c), 254: (0xf2, 0xe4, 0xc0), 255: (0x12, 8, 8)}
+    out = []
+    for px, c, o, z in shots:
+        a, u, w = c.copy(), c.copy(), np.zeros_like(c)
+        for k, v in G.items():
+            u[(o == k) & (px > 0)] = v
+        for k in range(1, 12):
+            w[z == k] = (k * 97 % 200 + 40, k * 57 % 200 + 40, k * 151 % 200 + 40)
+        w[px == 0] //= 3
+        for t in (a, u):
+            t[px == 0] = (90, 90, 90)
+        out.append(np.hstack([a, u, w]))
+    cv2.imwrite(sys.argv[3], cv2.resize(np.vstack(out)[..., ::-1].astype(np.uint8), None, fx=12, fy=12, interpolation=cv2.INTER_NEAREST))

@@ -31,17 +31,27 @@ ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int
 /* The same monster as a body: it bulges out from the wall between two flat pictures of it, `far` on the wall and `near` as far out as it comes.
  * deep: how far out each art pixel is, 0 (nothing there) .. 255 (at near). lit: how the light falls on it, 0 .. 15. */
 typedef struct { ad_flat near, far; } ad_solid;
-typedef struct { const ad_art *art; const uint32_t *pal; const uint8_t *deep, *lit; } ad_body;
+typedef struct {
+    const ad_art *art;              /* one pixel a cube */
+    const uint32_t *pal;
+    const uint8_t *deep, *lit;
+    const uint8_t *skin, *under;    /* finer pictures for the cubes' faces, or NULL: the sprite itself, and what is under it where it is torn open */
+    int skin_z, under_z;            /* so many of their pixels to a cube, each way */
+} ad_body;
 void ad_make_body(const ad_art *a, const uint32_t *pal, float round, uint8_t *deep, uint8_t *lit);   /* from the picture alone. round: art pixels from the rim to the top */
 void ad_half_body(const ad_art *big, const ad_art *small, const uint8_t *D, const uint8_t *L, uint8_t *deep, uint8_t *lit);
 void ad_cubes(int n, int levels, uint8_t *deep, uint8_t *lit);
 #define AD_GLOWS 224                /* colours from here on are light, not surface */
+#define AD_GORE 247                 /* and from here on they are meat and bone (ar_gore.c), surface again */
+#define AD_SHADE 0x01000000u        /* a pixel that only darkens what is behind it. The game mixes it in (fr0g_ar_show.c) */
+/* the shadow the body throws on the wall: only where nothing has been drawn yet. f: the wall, moved a little to where the shadow falls */
+ad_box ad_draw_shade(const ad_plane *p, const ad_body *s, const ad_flat *f);
 ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c);
 ad_box ad_draw_solid(const ad_plane *p, const ad_body *s, const ad_solid *f, int light);
 bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v);   /* where on the body, 0..1 */
 void ad_solid_at(const ad_body *s, const ad_solid *f, float u, float v, float *x, float *y);     /* and back to the screen */
 const ad_art *ad_pick(const ad_sprite *s, float size);
-extern const uint8_t *ad_changing;     /* art made fresh for every frame (ar_fx.c): nothing about it is remembered */
+extern struct ad_fresh { const uint8_t *px; uint8_t box[4]; } ad_fresh[2];     /* art made fresh for every frame (0: ar_fx.c, 1: ar_gore.c), and the part of it with something in it */
 const uint8_t *ad_filled(const ad_art *a);   /* x0, y0, x1, y1 of the part with anything in it, a pixel to spare */
 void ad_flat_map(const float m[9], float x, float y, float *u, float *v);
 bool ad_hit_flat(const ad_sprite *s, const ad_flat *f, float x, float y);

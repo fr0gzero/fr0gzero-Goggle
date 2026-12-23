@@ -119,7 +119,7 @@ endif()
 
 # fr0gOS live AR: tracking runs in `record`, drawing here. Tight maths loops need the vector unit allowed on floats
 if(NOT EMULATOR_BUILD)
-	list(APPEND SRC_FILES src/ar/ar_share.c src/ar/ar_game.c src/ar/ar_fx.c src/ar/ar_steady.c src/ar/fr0g_ar_draw.c src/ar/fr0g_ar_pose.c)
+	list(APPEND SRC_FILES src/ar/ar_share.c src/ar/ar_game.c src/ar/ar_fx.c src/ar/ar_gore.c src/ar/ar_steady.c src/ar/fr0g_ar_draw.c src/ar/fr0g_ar_pose.c)
 	file(GLOB SRC_FILES_AR "src/ar/*.c")
 	set_source_files_properties(${SRC_FILES_AR} PROPERTIES COMPILE_FLAGS "-ffast-math -mcpu=cortex-a7 -mfpu=neon-vfpv4 -Wno-psabi")
 endif()

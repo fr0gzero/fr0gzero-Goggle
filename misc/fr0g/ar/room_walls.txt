@@ -8,6 +8,10 @@ lead_ms 45
 trigger 9
 # the guns, by the right trim (channel 10): left = minigun, right = rocket launcher, anything else = shotgun
 weapons 10
+# what the monsters are made of: 24 = big cubes, 48 = small ones. shade: they throw a shadow on the wall. skin: the sprite's own fine picture on the cubes
+cubes 48
+shade 1
+skin 1
 gun 1
 flat 1
 reach 0.5

@@ -12,6 +12,18 @@ Format:
 
 ---
 
+## 2026-12-24 00:50 AEDT - Claude (Dev chat) - STATUS: working - 7.6 MONSTERS THAT COME APART, TWO SIZES OF CUBES
+Asked by Tom: Doom Eternal style damage with the voxels, sprite and voxels together, a build with big and one with small cubes, the shadow.
+Changed (branch fr0g-ar):
+- src/ar/ar_gore.c (new): a wound map per monster on a 48 x 48 grid, what is under the skin, eleven pieces per monster. misc/fr0g/art/under.py (new) draws the skulls and the meat and maps the pieces; it appends 9 kB to art.bin ("FRU1"), so nothing is added to the app image.
+- src/ar/fr0g_ar_draw.c: finer picture on the front of each cube, light and dark edges on cubes of 4.5 pixels and up, the shadow (AD_SHADE), colours in every light kept between pictures.
+- src/ar/ar_game.c: hits, springs, tearing, dying. src/ar/ar_share.c: cubes, shade, skin in room.txt.
+- src/core/fr0g_ar_show.c: the shadow is every second screen pixel, so half the wall shows through.
+- src/core/fr0g_cab.c, src/ui/ui_porting.c: lvgl_direct(). A bar goes straight to the screen when no visible object lies on top of it (looked up once per HUD picture).
+Measured in a model of the goggles' processor (cache simulator, a made-up fight): the game 2.4 ms a picture in 7.4, 2.9 with big and 3.1 with small cubes. HUD 3.6 to 1.9 ms. The flown 7.4 took 2 to 3 times what this model says, so take these as ratios.
+Tested on a PC only: 168 fights with sanitizers, every monster whole again to the pixel after it came back, no pixels left behind; the real show loop with a recorded flight; HUD pixels against full redraws, 12 set-ups, no differences; the tracker on a recorded flight with the new monsters painted in: position known 41.1% with and without the shadow.
+Next / needs Tom: try 30 (small cubes) and 31 (big cubes), say which.
+
 ## 2026-12-23 23:05 AEDT - Claude (Dev chat) - STATUS: working - 7.5 BLACK SCREEN FIXED, MUZZLE LIGHT ON THE FROG
 Flown: 7.4, 13 s on 5-1. DO NOT USE 7.4: the picture went black whenever the game drew something, in all for about 6 of those 13 seconds.
 Cause: display channel 0 takes an ARGB1555 or ARGB8888 layer but ignores its alpha, so empty pixels came out black over the HUD and over the grey that the goggles swap for the live picture. Screen tests 26 and 27 ran without a live picture, so they could not show it; the pretend chip in the PC tests honoured alpha. The recorder's picture went black too, and the tracker reads that one: markers lost, monster gone, layer off, markers found, monster beams in, and round again.

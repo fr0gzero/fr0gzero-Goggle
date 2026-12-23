@@ -21,6 +21,8 @@ int lvgl_switch_to_720p();
 int lvgl_switch_to_1080p();
 void lvgl_screen_orbit(bool enable);
 void lvgl_partial_refresh(bool on);   // draw and copy only what changed
+bool lvgl_direct(const lv_color_t *pic, const lv_area_t *a, int w);   // straight to the screen; false = not now
+bool lvgl_nothing_to_do(void);        // nothing has been marked for redrawing
 bool lvgl_is_partial(void);
 uint32_t lvgl_handed_px(void);        // pixels copied to the screen for the last picture
 

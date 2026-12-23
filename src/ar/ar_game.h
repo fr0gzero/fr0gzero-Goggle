@@ -10,7 +10,7 @@
 #define AG_BULLETS 100
 #define AG_ROCKETS 5
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_KINDS } ag_kind;
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST } ag_event;
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_FALL } ag_event;   /* RIP: a piece comes off. FALL: the skull of a dead one falls to bits */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these */
 typedef struct {                             /* a fireball on its way */
     bool on, blue, missed;
@@ -36,6 +36,10 @@ typedef struct {
     uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
     float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
     uint32_t shown_at;                       /* when it was last in view; 0 = never */
+    float lean, lean_v, squash, squash_v;    /* it is thrown about by what hits it, and springs back: radians, and how much shorter and wider */
+    float last_hit[2];                       /* across and down the body, 0..1: where the skin starts to go when it dies */
+    float peeled;                            /* and how far it has gone */
+    uint32_t drip_at;
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
@@ -69,6 +73,8 @@ typedef struct {
     uint32_t rng;
     struct { bool on; int wall; float a[3], b[3]; uint32_t at; } rocket;       /* on its way from a to b, always for AG_FLY_MS */
     struct { bool on; int wall; float p[3]; uint32_t at; } boom[2];
+    int grid;                                /* cubes across: 24 big ones, or 48 small ones */
+    bool shade, skin;                        /* a shadow on the wall; the fine sprite on the faces of the cubes */
     bool hostile;                            /* they throw fireballs */
     ag_ball ball[AG_BALLS];
     int ball_wall;
@@ -93,6 +99,8 @@ typedef struct {
 #define AG_FLASH_MS 260                      /* the screen glows this long after a pick-up */
 #define AG_BEAM_MS 760                       /* a monster takes this long to beam in */
 #define AG_FADE_MS 200                       /* and to thin out when the camera loses its place */
+#define AG_PEEL_MS 430                       /* killed: the skin goes, from the wound outwards */
+#define AG_FALL_MS 900                       /* and then the skull falls to bits */
 #define AG_AWAY_MS 1200                      /* out of view for longer than this: it beams in again */
 #define AG_GUN_MS 980                        /* bang to ready */
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */

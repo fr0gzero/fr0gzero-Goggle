@@ -64,12 +64,12 @@ const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f) {
     static const uint32_t EMBER[STEPS + 1] = {0xff3a0702, 0xff6a1004, 0xff9a1d05, 0xffc93409, 0xffee5a10, 0xffff8a1e, 0xffffb63a, 0xffffdb6a, 0xfffff3b0, 0xffffffff, 0xff160a08};
     if (!ready) start();
     int t = 0;
-    while (t < s->tiers - 1 && s->tier[t].n < 24) t++;   /* always the cubes */
+    while (t < s->tiers - 1 && s->tier[t].n < f->grid) t++;   /* always the cubes */
     (void)size;
     const ad_art *a = &s->tier[t];
     const int n = a->n, st = N / n;
     if (n > N || st < 1) return s;
-    out.tier[0].n = (uint8_t)n, ad_changing = px;
+    out.tier[0].n = (uint8_t)n, ad_fresh[0].px = px, ad_fresh[0].box[0] = ad_fresh[0].box[1] = 0, ad_fresh[0].box[2] = ad_fresh[0].box[3] = (uint8_t)n;
     memcpy(pal, s->pal, sizeof pal), memcpy(pal + G0, LIGHT, sizeof LIGHT), memcpy(pal + E0, EMBER, sizeof EMBER);
     /* beaming in: a thread of light opens into a glow, the body forms in it from the feet up with a bright edge, the glow dies down */
     const float open = ease(0, .16f, f->in), glow = f->in >= 1 ? 0 : ease(0, .10f, f->in) * (1 - ease(.34f, .92f, f->in));
@@ -160,7 +160,7 @@ const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
     (void)size;
     if (!ready) start();
     memcpy(pal[0], FIRE, sizeof FIRE), memcpy(pal[1], PLASMA, sizeof PLASMA);
-    out.pal = pal[blue], ad_changing = px;
+    out.pal = pal[blue], ad_fresh[0].px = px, ad_fresh[0].box[0] = ad_fresh[0].box[1] = 0, ad_fresh[0].box[2] = ad_fresh[0].box[3] = B;
     const int up = (int)(ms / 7), side = (int)(ms / 23);
     for (int y = 0; y < B; y++) {
         const uint8_t *w = lump + ((y * 4 + up) % N) * N, *g = grain + ((y + up) % N) * N;
