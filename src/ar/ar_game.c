@@ -9,6 +9,7 @@
 #include "art3.inc"
 #include "art4.inc"
 #include "art5.inc"
+#include "art_rest.inc"
 
 /* art: 0-3 walk, 4 hurt, then die_n pictures of dying, mess_n of dying messily, bite_n of lunging */
 static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; int die_n, die_ms, mess_n, bite_n; uint32_t lie_ms; float reel, bob; } KIND[AG_KINDS] = {
@@ -91,9 +92,16 @@ bool ag_art_load(const char *path) {
     char id[4];
     uint32_t h[2], sum = 0;
     const bool ok = fread(id, 1, 4, f) == 4 && !memcmp(id, "FRA1", 4) && fread(h, 4, 2, f) == 2 && h[0] == sizeof AR_ART && fread(AR_ART, 1, sizeof AR_ART, f) == sizeof AR_ART;
-    fclose(f);
     for (size_t i = 0; ok && i < sizeof AR_ART; i++) sum += AR_ART[i];
-    if (ok && sum == h[1]) return make_bodies(), make_pics(), true;
+    bool rest = ok && sum == h[1] && fread(h, 4, 2, f) == 2 && h[0] == AR_REST_BYTES;   /* the guns, and the centipede */
+    sum = 0;
+    for (size_t k = 0; rest && k < sizeof AR_REST / sizeof *AR_REST; k++) {
+        const uint8_t *b = AR_REST[k].to;
+        rest = fread(AR_REST[k].to, 1, AR_REST[k].n, f) == AR_REST[k].n;
+        for (uint32_t i = 0; rest && i < AR_REST[k].n; i++) sum += b[i];
+    }
+    fclose(f);
+    if (rest && sum == h[1]) return make_bodies(), make_pics(), true;
     memset(AR_ART, 0, sizeof AR_ART);
     return false;
 }
