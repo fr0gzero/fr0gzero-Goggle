@@ -2,6 +2,9 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.1
+- Theme menu: while a quad starts up, throttle down and hold the right stick right for a second. Right stick left = Apex, right = Retro. It keeps your pick, and arming shuts it. Retro is the look that was called Arcade.
+
 ## 7.0
 - The Arcade cabinet is the standard HUD on every quad (HDZero and analog), with the FlatStrap pilot's full act, LAND NOW, radio link rows, the VTX line and the quad's name.
 - Crosshair: the smoothed voltage no longer sticks about 95 mV high, so red comes on time. It also recovers faster after a punch.

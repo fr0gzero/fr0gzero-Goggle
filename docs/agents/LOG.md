@@ -12,6 +12,17 @@ Format:
 
 ---
 
+## 2026-12-23 18:20 AEDT - Claude (Dev chat) - STATUS: working - 7.1 THEME MENU
+Changed (branch fr0g-ar): a theme menu for the start-up screen (new src/core/fr0g_menu.c).
+- The start-up screen says how to open it: throttle down, hold the right stick right for a second.
+- Two choices and nothing else: right stick left = Apex (the black bars), right = Retro (the pixel cabinet, still the default; it used to be called Arcade).
+- The bars change as you pick. Let go for three seconds and it closes. The pick is kept on the card in fr0g/theme.ini.
+- It only opens between a quad starting up and its first arming, and arming shuts it. It reads the sticks and sends nothing.
+- That stick position has no Betaflight command, and HDZero's transmitter ignores it unless its own menu is open.
+Tested on a PC only: 42 rule checks (every stick position on a 7-step grid, 23 Betaflight and HDZero commands, two million random steps, sanitizers), and the HUD simulator: switching gives the same bars as starting in that theme, apart from traces of stick movement.
+Dropped at Tom's request: the desktop racing demo. It was never in this repo.
+Next / needs Tom: put it on the goggles. It has not run on them yet.
+
 ## 2026-12-23 13:20 AEDT - Claude (Dev chat) - STATUS: working - LIVE AR 2.0
 Changed (branch fr0g-ar): the release build.
 - Monsters beam in (green light, white-hot outline, then the body from the feet up), burn away to nothing when dead, and thin out when the camera loses its place (new src/ar/ar_fx.c).

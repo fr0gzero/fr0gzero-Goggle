@@ -377,7 +377,14 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
         snprintf(v, sizeof(v), "DVR %s  %s", FG.nosd ? "NO SD" : FG.rec ? "REC" : "OFF", FG.gbat);
         check_line(r[13], sizeof(r[13]), t, 4200, 4460, "GOGGLE", "HDZERO GOGGLE 2", v, FG.nosd ? "NO SD " : "  OK  ", FG.nosd ? C_Y : C_OK);
     }
-    // 15 records
+    // 15 how to get to the menu: early and bright, there are only seven seconds to read it
+    if (t >= 700) {
+        l = (dl_t){"", 0};
+        dl_put(&l, C_Y, "MENU    ");
+        dl_put(&l, C_W, "THROTTLE DOWN, HOLD RIGHT STICK RIGHT");
+        dl_cut(l.s, clampi((t - 700) / 8, 0, DOS_COLS), r[15], sizeof(r[15]));
+    }
+    // 16 records
     if (t >= 4550) {
         int g10, spin, ten;
         f3_records(&g10, &spin, &ten);
@@ -392,13 +399,13 @@ bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c) {
             dl_put(&l, C_M, b);
         } else
             dl_put(&l, C_D, "NONE YET. GO SET SOME.");
-        dl_cut(l.s, clampi((t - 4550) / 12, 0, DOS_COLS), r[15], sizeof(r[15]));
+        dl_cut(l.s, clampi((t - 4550) / 12, 0, DOS_COLS), r[16], sizeof(r[16]));
     }
     // 17 command
     if (t >= 4900) {
         l = (dl_t){"", 0};
         dl_put(&l, C_G, "C:\\FR0G> ");
-        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:%s", cn[0] ? cn : "?", "ARCADE");
+        snprintf(b, sizeof(b), "HUD /QUAD:%s /THEME:%s", cn[0] ? cn : "?", d->theme);
         dl_put(&l, C_W, b);
         const int k = clampi(9 + (t - 5050) / 30, 9, l.n);
         dl_cut(l.s, k, r[17], sizeof(r[17]));

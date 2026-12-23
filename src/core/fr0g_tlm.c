@@ -317,6 +317,7 @@ const char *fr0g_rate_name(int r) {
 }
 bool fr0g_rs_fresh(void) { return rs_ms && wall_ms() - rs_ms < 300; }
 uint32_t fr0g_rs_stamp(void) { return rs_ms; }
+uint32_t fr0g_rs_age(void) { return rs_ms ? wall_ms() - rs_ms : 0xffffffffu; }
 // k: 0 yaw, 1 throttle, 2 roll, 3 pitch
 float fr0g_rs(int k) {
     static const int AETR[4] = {3, 2, 0, 1}, TAER[4] = {3, 0, 1, 2};

@@ -39,7 +39,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "7.0"
+#define FR0G_VERSION "7.1"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -192,11 +192,23 @@ void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);
 #define DOS_T_LOAD 5600     // loading the HUD: the gauges sweep
 #define DOS_T_OFF 7600      // the CRT switches off
 typedef struct {
+    const char *theme;   // its name, for the command line
     lv_obj_t *p, *row[DOS_ROWS];
     int W, H, cx, cy, cw, lh, pad;
     uint32_t ms0, off_ms;
     bool was;
 } dos_t;
+// ---- fr0gOS 7.1 theme menu (fr0g_menu.c)
+#include "fr0g_menu.h"
+typedef struct {
+    lv_obj_t *p, *box[2], *name[2], *bar;
+    int bw, shown;
+} menu_ui_t;
+void menu_make(menu_ui_t *u, lv_obj_t *parent, uint8_t fhd, int sw, int sh);
+void menu_draw(menu_ui_t *u, uint32_t ms);
+bool fr0g_menu_open(void);
+fr0g_theme_t fr0g_menu_theme(uint32_t ms, bool armed);   // once a tick: works the menu, returns the look to draw
+uint32_t fr0g_rs_age(void);                              // ms since the radio's sticks last arrived (fr0g_tlm.c)
 void dos_make(dos_t *d, lv_obj_t *parent, uint8_t fhd, int sw, int sh);
 bool dos_tick(dos_t *d, uint32_t ms, bool show, uint32_t ms0, int core_c);   // true while on screen
 void f3_records(int *g10, int *spin, int *tenths);

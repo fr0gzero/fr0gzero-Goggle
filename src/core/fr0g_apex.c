@@ -129,6 +129,7 @@ typedef struct {
     int rise_n, rise_y;
     // 4.1: boot console, like & subscribe card, quiet low battery
     dos_t dos;
+    menu_ui_t menu;   // 7.1
     subcard_t card;
     otxt_t bat_big;
     odo_t bat_t;
@@ -2217,6 +2218,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     cab_create(fhd, R), cab_show(fhd, false);   // 7.0
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
+    menu_make(&u->menu, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
     ot_mode(&u->rc_h, OT_TYPE, AX_INK), ot_mode(&u->rc_t, OT_DECODE, AX_RED), ot_mode(&u->rc_c, OT_TYPE, AX_RED);
@@ -2394,7 +2396,14 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     last_ms = ms;
     const bool armed = D.flags & 1, air = D.flags & 32;
     const bool liv_on = false;   // 6.5: 4-2 runs the black Apex look now (the livery is out of rotation)
-    const bool arc_on = true;    // 7.0: the Arcade cabinet on every quad (false brings the black Apex bars back)
+    // 7.1: Retro (the pixel cabinet) or Apex (the black bars), picked in the theme menu while the quad starts up
+    const bool arc_on = fr0g_menu_theme(ms, armed) == THEME_RETRO;
+    static bool arc_was = true;
+    if (arc_on != arc_was) {   // Apex's bars only draw what has moved: after a change, everything has
+        arc_was = arc_on;
+        for (int f = 0; f < 2; f++)
+            A[f].g_sig = A[f].rot_sig = -1e9f, A[f].gm[0].lx = A[f].gm[1].lx = 9, A[f].gm[0].lms = A[f].gm[1].lms = 0;
+    }
     const bool own_bars = liv_on || arc_on;               // Apex's own bar content is skipped under either
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
@@ -2749,7 +2758,12 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         if (lv_obj_has_flag(lv_obj_get_parent(u->root), LV_OBJ_FLAG_HIDDEN) && a_made[!f])
             continue;   // only the resolution on screen does the work (halves the drawing)
         const float s = u->s;
-        const bool bt_on = dos_tick(&u->dos, ms, BOOT.show, BOOT.ms0, core_c) && !rc;
+        static uint32_t menu_boot;   // the menu takes the start-up screen's place, and it doesn't come back after
+        if (fr0g_menu_open())
+            menu_boot = BOOT.ms0;
+        u->dos.theme = arc_on ? "RETRO" : "APEX";
+        const bool bt_on = dos_tick(&u->dos, ms, BOOT.show && menu_boot != BOOT.ms0, BOOT.ms0, core_c) && !rc;
+        menu_draw(&u->menu, ms);
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));
         // the tally: dim when safe, red when live, a double flash as it goes live
