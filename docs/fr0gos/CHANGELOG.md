@@ -4,6 +4,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## 7.2
 - Much lighter HUD: only what changed is drawn and copied to the screen, instead of the whole screen for every moving stick dot. In a simulated flight that is 15% of the pixels at 720p. The HUD is drawn as soon as it is worked out, up to 60 times a second.
+- Apex: the round gauge and the propellers cost far less to draw. Same picture.
 - While the HUD is up, the goggles' own hidden icons and status bar stop being reloaded on every pass, and the processor stays at full speed.
 - The whole app is built for the goggles' own processor (Cortex-A7 with NEON).
 - Logs are written by a background thread, so a busy SD card can't hold up the drawing. Timings go to AR/hud.txt.

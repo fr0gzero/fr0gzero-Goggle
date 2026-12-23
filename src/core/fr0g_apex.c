@@ -532,6 +532,34 @@ static lv_color_t g_col(float t) {   // G arc: violet, hotter toward red at the 
 static float led_t[NT], led_g[NG];
 static float led_hot[NT], thr_punch;   // 6.5: a segment flares white as it lights; a fast punch brightens the arc
 static int pk_seg_t = -1, pk_seg_g = -1;
+// 7.2: a pixel belongs to one segment, so when a segment changes only its own pixels are coloured again and sent to the screen.
+// The gauge is 45 000 pixels at 720p, 95 000 at 1080p; a segment is a few hundred
+typedef struct {
+    int from, to;                    // its pixels, in g_order
+    lv_area_t box;
+    float lit;                       // how it looked when it was last drawn
+    uint8_t hot;
+    bool pk;
+} gseg_t;
+static gseg_t g_seg[2][2][NT];       // NT > NG
+static uint32_t g_order[2][168 * 570];
+static bool g_drawn[2];              // the background and the scale are on the canvas
+static void gauge_lists(int fi, int w, int h) {
+    int n = 0;
+    for (int arc = 0; arc < 2; arc++)
+        for (int j = 0; j < (arc ? NG : NT); j++) {
+            gseg_t *g = &g_seg[fi][arc][j];
+            *g = (gseg_t){.from = n, .box = {w, h, -1, -1}};
+            for (int i = 0; i < w * h; i++)
+                if (g_map[fi][i].k == arc + 1 && g_map[fi][i].j == j) {
+                    const lv_coord_t x = (lv_coord_t)(i % w), y = (lv_coord_t)(i / w);
+                    g_order[fi][n++] = (uint32_t)i;
+                    g->box.x1 = x < g->box.x1 ? x : g->box.x1, g->box.x2 = x > g->box.x2 ? x : g->box.x2;
+                    g->box.y1 = y < g->box.y1 ? y : g->box.y1, g->box.y2 = y > g->box.y2 ? y : g->box.y2;
+                }
+            g->to = n;
+        }
+}
 static void draw_gauge(ax_t *u, int fi) {
     f3cv_t *c = &u->g;
     static float glow_lut[129];   // glow by distance outside a lit segment (1/16 px steps, 0..8 px)
@@ -546,50 +574,58 @@ static void draw_gauge(ax_t *u, int fi) {
     }
     const float px = u->s >= 1.4f ? 1.0f : 0.75f;   // glow reach scales with the resolution
     const lv_color_t unlit = lv_color_hex(0x1C1F26), unlit_hi = lv_color_hex(0x262A33);
-    for (int i = 0; i < c->w * c->h; i++) {
-        const gpx_t *m = &g_map[fi][i];
-        if (!m->k) {
-            c->b[i] = AX_BG;
-            continue;
+    const bool first = !g_drawn[fi];
+    if (first) {
+        g_drawn[fi] = true;
+        gauge_lists(fi, c->w, c->h);
+        for (int i = 0; i < c->w * c->h; i++) {
+            const gpx_t *m = &g_map[fi][i];
+            c->b[i] = m->k != 3 ? AX_BG : lv_color_mix(lv_color_mix(AX_INK, AX_DIM, m->t), AX_BG, (uint8_t)(255 * clampf(0.5f - m->d / 16.0f)));   // ticks
         }
-        const float d = m->d / 16.0f;
-        if (m->k == 3) {   // tick
-            const float cov = clampf(0.5f - d);
-            c->b[i] = lv_color_mix(lv_color_mix(AX_INK, AX_DIM, m->t), AX_BG, (uint8_t)(255 * cov));
-            continue;
-        }
-        const int arc = m->k - 1, j = m->j;
-        const float lit = arc == 0 ? led_t[j] : led_g[j];
-        const bool pk = j == (arc == 0 ? pk_seg_t : pk_seg_g);
-        lv_color_t on = pk ? AX_INK : tcol[arc][m->t];
-        if (arc == 0 && !pk) {   // 6.5: the leading segment flares as it lights; a punch lifts the whole arc
-            const float hot = fminf(1, led_hot[j] * 0.85f + thr_punch * 0.35f);
-            if (hot > 0.01f)
-                on = lv_color_mix(AX_INK, on, (uint8_t)(255 * hot));
-        }
-        lv_color_t out = AX_BG;
-        // glow on the track around a lit segment
-        if (d > 0 && (lit > 0.02f || pk)) {
-            const int di = (int)(d / px * 16);
-            if (di <= 128)
-                out = lv_color_mix(on, AX_BG, (uint8_t)(255 * glow_lut[di] * (pk ? 1 : lit)));
-        }
-        const float cov = clampf(0.5f - d);
-        if (cov > 0) {
-            const float vv = m->v / 127.0f, core = 1 - vv * vv;   // 1 on the centre line, 0 at the edges
-            lv_color_t body;
-            if (pk || lit > 0.01f) {
-                const float L = pk ? 1 : lit;
-                lv_color_t hot = lv_color_mix(AX_INK, on, (uint8_t)(255 * 0.30f * core * core));   // brighter core
-                hot = lv_color_mix(hot, lv_color_mix(on, AX_BG, 170), (uint8_t)(255 * (0.78f + 0.22f * core)));   // darker rims
-                body = lv_color_mix(hot, unlit, (uint8_t)(255 * L));
-            } else   // unlit: a dark LED with a faint lit upper rim, like moulded plastic
-                body = lv_color_mix(unlit_hi, unlit, (uint8_t)(255 * clampf(vv * 1.4f - 0.3f)));
-            out = lv_color_mix(body, out, (uint8_t)(255 * cov));
-        }
-        c->b[i] = out;
+        lv_obj_invalidate(u->cg);
     }
-    lv_obj_invalidate(u->cg);
+    for (int arc = 0; arc < 2; arc++)
+        for (int j = 0; j < (arc ? NG : NT); j++) {
+            gseg_t *g = &g_seg[fi][arc][j];
+            const float lit = arc == 0 ? led_t[j] : led_g[j];
+            const bool pk = j == (arc == 0 ? pk_seg_t : pk_seg_g);
+            // 6.5: the leading segment flares as it lights; a punch lifts the whole arc
+            const float flare = arc == 0 && !pk ? fminf(1, led_hot[j] * 0.85f + thr_punch * 0.35f) : 0;
+            const uint8_t hot = flare > 0.01f ? (uint8_t)(255 * flare) : 0;
+            if (g->from == g->to || (!first && lit == g->lit && pk == g->pk && (hot == g->hot || lit == 0)))
+                continue;
+            g->lit = lit, g->pk = pk, g->hot = hot;
+            const lv_color_t on = pk ? AX_INK : lv_color_mix(AX_INK, tcol[arc][g_map[fi][g_order[fi][g->from]].t], hot);
+            const bool shines = lit > 0.02f || pk, alight = pk || lit > 0.01f;
+            const float L = pk ? 1 : lit;
+            const lv_color_t rim = lv_color_mix(on, AX_BG, 170);
+            for (int n = g->from; n < g->to; n++) {
+                const gpx_t *m = &g_map[fi][g_order[fi][n]];
+                const float d = m->d / 16.0f;
+                lv_color_t out = AX_BG;
+                if (d > 0 && shines) {   // glow on the track around a lit segment
+                    const int di = (int)(d / px * 16);
+                    if (di <= 128)
+                        out = lv_color_mix(on, AX_BG, (uint8_t)(255 * glow_lut[di] * L));
+                }
+                const float cov = clampf(0.5f - d);
+                if (cov > 0) {
+                    const float vv = m->v / 127.0f, core = 1 - vv * vv;   // 1 on the centre line, 0 at the edges
+                    lv_color_t body;
+                    if (alight) {
+                        body = lv_color_mix(AX_INK, on, (uint8_t)(255 * 0.30f * core * core));   // brighter core
+                        body = lv_color_mix(body, rim, (uint8_t)(255 * (0.78f + 0.22f * core)));   // darker rims
+                        body = lv_color_mix(body, unlit, (uint8_t)(255 * L));
+                    } else   // unlit: a dark LED with a faint lit upper rim, like moulded plastic
+                        body = lv_color_mix(unlit_hi, unlit, (uint8_t)(255 * clampf(vv * 1.4f - 0.3f)));
+                    out = lv_color_mix(body, out, (uint8_t)(255 * cov));
+                }
+                c->b[g_order[fi][n]] = out;
+            }
+            lv_area_t at = g->box;
+            lv_area_move(&at, u->cg->coords.x1, u->cg->coords.y1);
+            lv_obj_invalidate_area(u->cg, &at);
+        }
 }
 
 // ---- motors
@@ -616,30 +652,50 @@ __attribute__((unused)) static void arc(f3cv_t *c, float cx, float cy, float r, 
 // a three-blade prop, motion-blurred over the angle it swept during the frame (blur, radians): crisp blades
 // at rest, spinning blades at idle, a translucent disc when the motor works hard
 // dir: which way the blades are shaped (how the prop is mounted); spin: which way it is turning now
-static void prop(f3cv_t *c, float cx, float cy, float R, float hub, float ang, float blur, int dir, int spin, lv_color_t col, float a) {
+// 7.2: where each pixel sits on the disc never changes, so that part is worked out once
+#define PROP_N 44
+typedef struct {
+    int16_t x, y;
+    float w, th, ir;   // half the blade's angle here, the angle from its swept-back middle line, 1 / distance
+} propx_t;
+static propx_t prop_px[2][4][PROP_N * PROP_N];
+static int prop_n[2][4];
+static void prop_map(int fi, int k, float cx, float cy, float R, float hub, int dir) {
     const int x0 = (int)floorf(cx - R - 1), x1 = (int)ceilf(cx + R + 1), y0 = (int)floorf(cy - R - 1), y1 = (int)ceilf(cy + R + 1);
+    int n = 0;
     for (int yy = y0; yy <= y1; yy++)
         for (int xx = x0; xx <= x1; xx++) {
             const float dx = xx + 0.5f - cx, dy = yy + 0.5f - cy, r = hypotf(dx, dy);
-            if (r > R || r < hub * 0.8f)
+            if (r > R || r < hub * 0.8f || n == PROP_N * PROP_N)
                 continue;
             const float rho = r / R;
             const float hc = R * (0.23f - 0.08f * rho) * sqrtf(fmaxf(0, 1 - rho * rho * rho * rho * rho * rho));   // half chord: fat, round tip
-            const float w = fminf(hc / r, 1.0f), sw = 0.38f * rho * rho;   // tips swept back against the rotation
-            const float th = atan2f(dy, dx), D = fmaxf(blur, 1.0f / r);
-            float cov = 0;
-            for (int b = 0; b < 3; b++) {
-                float d = th - (ang + b * 2.0943951f - dir * sw);
-                d -= 6.2831853f * floorf((d + 3.1415927f) / 6.2831853f);
-                d *= (float)spin;
-                // share of the shutter, u in [0, D], during which the blade (half width w) covered this pixel
-                const float lo = fmaxf(0, -w - d), hi = fminf(D, w - d);
-                if (hi > lo)
-                    cov += (hi - lo) / D;
-            }
-            if (cov > 0.004f)
-                aa_px(c, xx, yy, col, a * (cov > 1 ? 1 : cov));
+            prop_px[fi][k][n++] = (propx_t){(int16_t)xx, (int16_t)yy, fminf(hc / r, 1.0f), atan2f(dy, dx) + dir * 0.38f * rho * rho, 1.0f / r};   // tips swept back against the rotation
         }
+    prop_n[fi][k] = n;
+}
+static void prop(f3cv_t *c, const propx_t *p, int n, float ang, float blur, int spin, lv_color_t col, float a) {
+    const float turn = 6.2831853f, half = 3.1415927f;
+    ang -= turn * floorf(ang / turn);
+    for (; n--; p++) {
+        const float D = blur > p->ir ? blur : p->ir, w = p->w;
+        float cov = 0, d = p->th - ang;   // -10 .. 4
+        for (int b = 0; b < 3; b++, d -= 2.0943951f) {
+            float e = d;
+            while (e < -half)
+                e += turn;
+            if (e >= half)
+                e -= turn;
+            e = spin < 0 ? -e : e;
+            // share of the shutter, u in [0, D], during which the blade (half width w) covered this pixel
+            const float lo = -w - e > 0 ? -w - e : 0, hi = w - e < D ? w - e : D;
+            if (hi > lo)
+                cov += hi - lo;
+        }
+        cov /= D;
+        if (cov > 0.004f)
+            aa_px(c, p->x, p->y, col, a * (cov > 1 ? 1 : cov));
+    }
 }
 // 5.2 TACH RINGS: each motor's well is ringed by its own little rev counter in the same LED language as the
 // throttle arc: a 300 degree track with its gap facing the stack, filling in the direction the prop turns, green
@@ -795,7 +851,10 @@ static void draw_rotors(ax_t *u, bool armed, bool crash) {
         const float fo = clampf((om / 6.2831853f - 0.55f) / 2.6f);
         const float blur = om * 0.033f * (1 + 3 * fo * fo);
         const lv_color_t blade = lv_color_mix(lv_color_hex(0xE8ECF2), lv_color_hex(0x4A505C), (uint8_t)(255 * (0.35f + 0.65f * lit)));
-        prop(c, x, y, (BL_R - 2.6f) * s, 2.4f * s, rot_ang[k], blur, RG[k].dir, crash ? -RG[k].dir : RG[k].dir, blade, 0.95f);
+        const int pf = u->SW > 1500;
+        if (!prop_n[pf][k])
+            prop_map(pf, k, x, y, (BL_R - 2.6f) * s, 2.4f * s, RG[k].dir);
+        prop(c, prop_px[pf][k], prop_n[pf][k], rot_ang[k], blur, crash ? -RG[k].dir : RG[k].dir, blade, 0.95f);
         aa_disc(c, x, y, 2.5f * s, lv_color_hex(0x0E0F12), 1);   // hub
         aa_ring(c, x, y, 2.5f * s, 0.9f * s, armed ? lv_color_mix(AX_INK, AX_DIM, 90) : AX_LINE, 1);
     }

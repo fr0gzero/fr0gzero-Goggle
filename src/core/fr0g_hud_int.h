@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <lvgl/lvgl.h>
+#include <math.h>
+// the library's hypotf guards against overflow and costs several times this; every use here is a distance in pixels
+static inline float fr0g_hypot(float x, float y) { return sqrtf(x * x + y * y); }
+#define hypotf fr0g_hypot
 
 typedef struct {
     int stk[4];

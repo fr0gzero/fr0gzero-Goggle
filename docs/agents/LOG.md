@@ -19,6 +19,7 @@ Changed (branch fr0g-ar):
 - src/core/fr0g_hud.c: draws right after the tick, sets the processor's lowest clock to its highest while the HUD is up, clears SCROLLABLE on the HUD, logs timings to AR/hud.txt.
 - src/core/osd.c, src/ui/ui_statusbar.c: no icon reloads or label rewrites on every pass while the HUD is up.
 - lib/lvgl: labels keep their italic overhang on partial redraws (lv_label.c, lv_draw_label.c); 96 dirty areas instead of 32.
+- src/core/fr0g_apex.c: the Apex gauge recolours only the segments that changed; the propellers' geometry is worked out once. Apex went from 9.5 to 5.8 million instructions a picture, Retro from 4.7 to 2.7 (counted on a PC, 720p, flying).
 - CMakeLists.txt: everything built with -mcpu=cortex-a7 -mfpu=neon-vfpv4 for the Goggle 2.
 - src/core/fr0g_note.c: SD card log lines are written on their own thread.
 - Cracked visor after a hit (src/ar/ar_fx.c, ar_game.c).
