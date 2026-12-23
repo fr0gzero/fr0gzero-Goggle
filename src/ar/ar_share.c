@@ -34,7 +34,7 @@ ar_share *ar_share_open(void) {
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 40000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10;
     FILE *f = fopen(path, "r");
     if (!f)
         return false;

@@ -90,6 +90,18 @@ bool ar_pose_guess(const ar_pose *a, uint64_t t_us, ar_se3 *out);
 /* the same split in two, so another process can do the second half */
 bool ar_pose_motion(const ar_pose *a, ar_motion *m);
 void ar_motion_at(const ar_motion *m, uint64_t t_us, ar_se3 *out);
+/* a flat wall with several markers */
+#define AR_WM 4
+typedef struct {
+    int m, seen;                  /* markers on it; pictures that have taught us where they hang */
+    float half;                   /* half a marker's side */
+    float l[AR_WM][3], l0[AR_WM][3];   /* x, y, turn of each: as known now, and as the room file says */
+    float info[3 * AR_WM][3 * AR_WM];
+} ar_wall;
+void ar_wall_start(ar_wall *w);
+float ar_wall_fit(const ar_lens *l, ar_wall *w, const int *who, const ar_ref *r, int n, const ar_se3 *guess, bool keep, ar_se3 *out);
+void ar_wall_corners(const ar_wall *w, int i, float X[4][3]);
+void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err);
 void ar_half(const uint8_t *s, int stride, int w, int h, uint8_t *d);
 void ar_ray(const ar_lens *l, float u, float v, float r[3]);   /* the direction a pixel looks in */
 bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, float *v);

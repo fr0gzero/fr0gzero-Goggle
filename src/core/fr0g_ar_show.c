@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -36,7 +38,7 @@ extern FBDEV fbdev;
 extern volatile float fr0g_radio_ch[16];
 
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
-static volatile bool on;
+static volatile bool on, want;       // want: the monsters are waiting for the screen
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
 #define MAXB (2 * AG_MAX + 11)        // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
@@ -139,6 +141,16 @@ void fr0g_ar_unlock(void) {
         pthread_mutex_unlock(&mx);
 }
 
+// The HUD copies the whole screen in one go, which can take longer than a picture lasts. Called between its rows: if the monsters are waiting, they go first
+void fr0g_ar_breathe(void) {
+    if (!on || !want)
+        return;
+    pthread_mutex_unlock(&mx);
+    for (int i = 0; i < 30 && want; i++)
+        usleep(40);
+    pthread_mutex_lock(&mx);
+}
+
 // 5 x 7 digits for the score
 static const uint8_t DIG[10][7] = {{14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 6, 8, 16, 31}, {31, 2, 4, 2, 1, 17, 14}, {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8}, {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12}};
 static ad_box digits(uint32_t v, int x, int y, int k, uint32_t c) {
@@ -152,7 +164,31 @@ static ad_box digits(uint32_t v, int x, int y, int k, uint32_t c) {
                     plane[(y + j) * W + x + i] = c, plane[(y + j + 2) * W + x + i + 2] = plane[(y + j + 2) * W + x + i + 2] ? plane[(y + j + 2) * W + x + i + 2] : 0xff101810;
     return (ad_box){x0, y, x + 2, y + 7 * k + 2};
 }
+// Handing rows over costs the goggles 2 to 5 ms, and is only needed if writes to the screen's memory wait in the processor's cache. Reading it
+// back tells: from a cache it comes at hundreds of MB/s, straight from the memory chip at a few dozen. No cache: nothing to hand over.
+static int fb_cached = -1;
+static uint32_t fb_speed;
+static void test_fb(void) {
+    static uint32_t row[W];
+    uint64_t t = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        t = ar_now_us();
+        for (int y = 300; y < 316; y++)
+            if (fb_row[y]) {
+                memcpy(row, fb_row[y], sizeof(row));
+                __asm__ volatile("" : : "r"(row) : "memory");   // really do it
+            }
+        t = ar_now_us() - t;
+    }
+    fb_speed = (uint32_t)(16u * sizeof(row) / (t ? t : 1)), fb_cached = fb_speed > 100;
+}
 static void sync_rows(int y0, int y1) {
+    if (fb_cached < 0 && fb_row[300] && fb_row[315])
+        test_fb();
+    if (!fb_cached) {
+        __sync_synchronize();
+        return;
+    }
     if (y1 <= y0 || !fb_row[y0] || !fb_row[y1 - 1])
         return;
     void *a[2] = {fb_row[y0], (uint8_t *)(fb_row[y1 - 1] + W)};
@@ -163,12 +199,13 @@ static void *show_proc(void *arg) {
     ar_share *sh = ar_share_open();
     if (!sh)
         return NULL;
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -6);   // ahead of the menus and the HUD, behind the camera
     const ad_plane p = {plane, W, {PX, 0, PX + PW, H}};
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
     uint32_t gi = 0;
     uint32_t live_n = sh->frames;
-    uint64_t part[3] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
+    uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
@@ -199,7 +236,11 @@ static void *show_proc(void *arg) {
         else if (w3 > .6f)
             game.next = AG_MINIGUN;
         const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
+        const uint64_t c0 = ar_now_us();
+        want = true;
         pthread_mutex_lock(&mx);
+        want = false;
+        const uint64_t cl = ar_now_us();
         for (int i = 0; i < n_now; i++)
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
@@ -264,15 +305,15 @@ static void *show_proc(void *arg) {
         shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
-        n++, wsum += w, part[0] += c1 - now, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
+        n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
             FILE *f = fopen(AR_DIR "/show.txt", "a");
             if (f) {
-                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u us\n", (double)n * 1e6 / (double)(now - t_log),
-                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0);
+                fprintf(f, "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s\n", (double)n * 1e6 / (double)(now - t_log),
+                        n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_speed);
                 fclose(f);
             }
-            n = 0, wsum = part[0] = part[1] = part[2] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
+            n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }
     return NULL;

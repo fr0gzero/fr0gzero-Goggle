@@ -14,10 +14,14 @@ typedef struct {
     bool walls;                      /* every marker is a wall of its own, with its own coordinates: only one counts at a time */
     int group[AR_WALL];              /* which wall a marker is on: a wall can have several, round one monster */
     int at, look;                    /* the wall we are at, -1 = none yet; frames since the others were looked for */
+    ar_wall wall[AR_WALL];           /* the walls with several markers: where the sheets hang */
+    int slot[AR_WALL], fits, jumps;  /* a marker's place in its wall; counters */
     int suspect, missed;                      /* frames in a row where markers should have been readable and none was */
     uint8_t half[AR_W * AR_H];
 } ar_live;
 void ar_live_init(ar_live *a, const ar_lens *lens480, int n, const int *id, const float X[][4][3]);
+/* after filling in group[]: which markers share a wall */
+void ar_live_walls(ar_live *a, const int *group);
 /* The marker (index) the pose belongs to when every marker is its own wall. */
 /* pic: 960 x 600 grey. half: the same at 480 x 300, or NULL to have it made here. */
 ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us);

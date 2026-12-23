@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-23 12:50 AEDT - Claude (Dev chat) - STATUS: working
+Changed (branch fr0g-ar): all sheets of a wall are solved together from one picture (ar_wall_fit), which also works out where each one hangs and puts a wrong lock right at once. Before, the tracker could lock on one sheet with the wrong tilt and then ignore the others in plain view. Screen hand-over is skipped when the screen memory is not cached (measured at start, written to show.txt). The HUD's screen copy lets waiting monsters go first. Tracker and drawing threads run ahead of the menus. lead_ms 45. Room file: pairs 4+5 and 6+7 are now two monsters.
+Measured on the goggles with the build before: 8 to 12 ms a picture with a monster close by (was 15 to 22), of which 4 to 5 ms was the hand-over. Monsters trail the wall by 7 to 13 ms (was 25 to 35).
+Tested on a PC, replaying that flight: monster shown in 99% of the pictures with a readable marker (was 70%), worst marker typically 1.1 px off (was 84). Same processor time. The scripted fight, the screen test and the sanitizers pass.
+Next / needs Tom: fly it.
+
 ## 2026-12-23 11:45 AEDT - Claude (Dev chat) - STATUS: working
 Changed (branch fr0g-ar): drawing only the filled part of each monster, no hidden back layers, solid stretches copied instead of painted pixel by pixel, and one screen hand-over a picture instead of three or four (each costs the goggles 2 ms whatever its size). lead_ms 40 (was 25). show.txt now splits the time into draw, copy and hand over.
 Measured on the goggles with the build before: tracker 7.4 ms a picture (13.6 before that), drawing still 15 to 22 ms with a monster close by. In that recording monsters trail the wall by about 25 to 35 ms.

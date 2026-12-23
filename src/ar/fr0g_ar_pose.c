@@ -357,7 +357,7 @@ static float solve(const obs *o, int n, float f, ar_se3 *p, int iters) {
     return rms;
 }
 /* first pose from one square marker, no prior: homography from its four corners */
-static bool from_marker(const obs *o, ar_se3 *p) {
+static bool from_marker(const obs *o, int cnt, ar_se3 *p) {   /* cnt: 4, or every corner of several markers on one wall */
     float e1[3], e2[3], e3[3];
     for (int k = 0; k < 3; k++) e1[k] = o[1].X[k] - o[0].X[k], e2[k] = o[3].X[k] - o[0].X[k];
     const float s1 = sqrtf(dot3(e1, e1)), s2 = sqrtf(dot3(e2, e2));
@@ -365,7 +365,7 @@ static bool from_marker(const obs *o, ar_se3 *p) {
     for (int k = 0; k < 3; k++) e1[k] /= s1, e2[k] /= s2;
     e3[0] = e1[1] * e2[2] - e1[2] * e2[1], e3[1] = e1[2] * e2[0] - e1[0] * e2[2], e3[2] = e1[0] * e2[1] - e1[1] * e2[0];
     double A[64] = {0}, b[8] = {0};
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < cnt; i++) {
         if (o[i].b[2] < .1f) return false;
         float d[3];
         for (int k = 0; k < 3; k++) d[k] = o[i].X[k] - o[0].X[k];
@@ -397,7 +397,7 @@ static float lock_on(const obs *o, int n, float f, ar_se3 *out, float *ratio) {
     float best = 1e9f, second = 1e9f;
     for (int m = 0; m + 4 <= n; m += 4) {
         ar_se3 c[2];
-        if (!from_marker(o + m, &c[0])) continue;
+        if (!from_marker(o + m, 4, &c[0])) continue;
         float C[3], x[3], e1[3], e2[3], nw[3], nc[3], v[3];
         for (int k = 0; k < 3; k++) {
             C[k] = (o[m].X[k] + o[m + 1].X[k] + o[m + 2].X[k] + o[m + 3].X[k]) * .25f;
@@ -887,6 +887,137 @@ static void add_key(ar_pose *a, const ar_ref *refs, int nref) {
 }
 
 void ar_ray(const ar_lens *l, float u, float v, float r[3]) { lens_ray(l, u, v, r); }
+/* Several markers on one flat wall, solved together from one picture: where the camera is AND where each sheet really hangs. Together they span a
+ * metre or so, so there is none of the "tilted which way?" doubt a single small square has. What is known about the sheets builds up in `info`
+ * (inverse variances), starting loose, so they can be hung by eye. lay: x, y, turn of each of the wall's m markers. Returns the fit in px, < 0 = no. */
+#define WPX .6f                   /* corner noise, px */
+#define WGAIN .12f                /* neighbouring pictures share their errors: count each for less than one */
+static void put(const float *l, float h, float X[4][3], float D[4][3]) {   /* corners, and how they move with the turn */
+    static const float S[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+    const float c = cosf(l[2]) * h, s = sinf(l[2]) * h;
+    for (int k = 0; k < 4; k++) {
+        X[k][0] = l[0] + c * S[k][0] - s * S[k][1], X[k][1] = l[1] + s * S[k][0] + c * S[k][1], X[k][2] = 0;
+        D[k][0] = -s * S[k][0] - c * S[k][1], D[k][1] = c * S[k][0] - s * S[k][1], D[k][2] = 0;
+    }
+}
+void ar_wall_start(ar_wall *w) {
+    memset(w->info, 0, sizeof w->info), memcpy(w->l0, w->l, sizeof w->l0), w->seen = 0;
+    for (int i = 0; i < 3 * w->m; i++) w->info[i][i] = i % 3 == 2 ? 1 / (.12f * .12f) : 1 / (.15f * .15f);
+}
+float ar_wall_fit(const ar_lens *lens, ar_wall *w, const int *who, const ar_ref *r, int n, const ar_se3 *guess, bool keep, ar_se3 *out) {
+    const int M = 3 * w->m, D = 6 + M;
+    const float f = (lens->fx + lens->fy) * .5f, G = keep ? WGAIN / (WPX * WPX) : 1 / (WPX * WPX);
+    obs o[4 * AR_WM];
+    float best = -1, bl[AR_WM][3];
+    static double A[(6 + 3 * AR_WM) * (6 + 3 * AR_WM)], Q[(6 + 3 * AR_WM) * (6 + 3 * AR_WM)];   /* one caller, one thread */
+    if (n < 2 || w->m > AR_WM) return -1;
+    for (int q = 0; q < n; q++) {
+        float X[4][3], d[4][3];
+        put(w->l[who[q]], w->half, X, d);
+        for (int k = 0; k < 4; k++) lens_ray(lens, r[4 * q + k].u, r[4 * q + k].v, o[4 * q + k].b), memcpy(o[4 * q + k].X, X[k], 12), o[4 * q + k].w = 1, o[4 * q + k].src = -1;
+    }
+    for (int c = guess ? 0 : 1; c < 2; c++) {
+        ar_se3 p;
+        float l[AR_WM][3];
+        if (c == 0) p = *guess;
+        else if (best >= 0 && best < 1.2f) break;   /* the guess was right: done */
+        else if (!from_marker(o, 4 * n, &p)) continue;
+        memcpy(l, w->l, sizeof l);
+        float rms = -1;
+        bool good = true;
+        for (int it = 0; it < (c ? 12 : 5) && good; it++) {
+            double g[6 + 3 * AR_WM] = {0};
+            float se = 0, big = 0;
+            memset(A, 0, sizeof(double) * (size_t)(D * D));
+            for (int q = 0; q < n; q++) {
+                const int b = 6 + 3 * who[q];
+                float X[4][3], T[4][3];
+                put(l[who[q]], w->half, X, T);
+                for (int k = 0; k < 4; k++) {
+                    float e[3], J[3][6], P[3][3];
+                    if (!lin(&p, X[k], o[4 * q + k].b, e, J, P)) { good = false; break; }
+                    const float r2 = dot3(e, e) * f * f, c2 = it < 3 ? 900 : 9, wt = G * f * f / (1 + r2 / c2);
+                    se += r2;
+                    float F[3][9];
+                    for (int m = 0; m < 3; m++) {
+                        for (int i = 0; i < 6; i++) F[m][i] = J[m][i];
+                        F[m][6] = P[m][0], F[m][7] = P[m][1], F[m][8] = P[m][0] * T[k][0] + P[m][1] * T[k][1];
+                    }
+                    for (int i = 0; i < 9; i++) {
+                        const int I = i < 6 ? i : b + i - 6;
+                        g[I] -= wt * (F[0][i] * e[0] + F[1][i] * e[1] + F[2][i] * e[2]);
+                        for (int j = 0; j <= i; j++) A[I * D + (j < 6 ? j : b + j - 6)] += wt * (F[0][i] * F[0][j] + F[1][i] * F[1][j] + F[2][i] * F[2][j]);
+                    }
+                }
+            }
+            if (!good) break;
+            rms = sqrtf(se / (float)(4 * n));
+            memcpy(Q, A, sizeof(double) * (size_t)(D * D));   /* what this picture alone says */
+            for (int i = 0; i < M; i++)
+                for (int j = 0; j < M; j++) {
+                    const float v = w->info[i][j];
+                    g[6 + i] -= v * (l[j / 3][j % 3] - w->l[j / 3][j % 3]);
+                    if (j <= i) A[(6 + i) * D + 6 + j] += v;
+                }
+            for (int i = 0; i < D; i++) A[i * D + i] = A[i * D + i] * 1.00001 + 1e-6;
+            if (!chol_solve(A, g, D)) { good = false; break; }
+            const float w3[3] = {(float)g[3], (float)g[4], (float)g[5]};
+            float dR[9], t[3];
+            rexp(w3, dR), mv(dR, p.t, t), mm(dR, p.R, p.R), ortho(p.R);
+            for (int k = 0; k < 3; k++) p.t[k] = t[k] + (float)g[k];
+            for (int i = 0; i < M; i++) l[i / 3][i % 3] += (float)g[6 + i];
+            for (int i = 0; i < D; i++) big = fmaxf(big, fabsf((float)g[i]));
+            if (it > 2 && big < 2e-4f) break;
+        }
+        if (!good || rms < 0 || rms > 40) continue;
+        if (best < 0 || rms < best) best = rms, *out = p, memcpy(bl, l, sizeof bl);
+        if (c == 1 && best != rms) keep = false;   /* Q belongs to the other try */
+    }
+    if (best < 0 || best > 1.8f) return -1;
+    for (int i = 0; i < w->m; i++)   /* sheets don't walk: half a metre out is a misreading */
+        if (fabsf(bl[i][0] - w->l0[i][0]) > .6f || fabsf(bl[i][1] - w->l0[i][1]) > .6f || fabsf(bl[i][2]) > .6f) return -1;
+    float back[3];
+    centre(out, back);
+    if (back[2] < .1f) return -1;   /* behind the wall */
+    if (keep) {
+        /* fold the camera out of what this picture said, and add the rest to what is known. Old news fades slowly, down to the loose start */
+        double P[36], K[6];
+        for (int i = 0; i < 6; i++)
+            for (int j = 0; j < 6; j++) P[i * 6 + j] = j <= i ? Q[i * D + j] : Q[j * D + i];
+        for (int i = 0; i < 6; i++) P[i * 7] = P[i * 7] * 1.00001 + 1e-6;
+        static float add[3 * AR_WM][3 * AR_WM];
+        for (int c = 0; c < M; c++) {
+            double Z[36];
+            memcpy(Z, P, sizeof Z);
+            for (int k = 0; k < 6; k++) K[k] = Q[(6 + c) * D + k];
+            if (!chol_solve(Z, K, 6)) return best;
+            for (int i = 0; i < M; i++) {
+                double v = i >= c ? Q[(6 + i) * D + 6 + c] : Q[(6 + c) * D + 6 + i];
+                for (int k = 0; k < 6; k++) v -= Q[(6 + i) * D + k] * K[k];
+                add[i][c] = (float)v;
+            }
+        }
+        for (int i = 0; i < M; i++)
+            for (int j = 0; j < M; j++) {
+                const float s = i != j ? 0 : i % 3 == 2 ? 1 / (.12f * .12f) : 1 / (.15f * .15f);
+                w->info[i][j] = .997f * w->info[i][j] + .003f * s + .5f * (add[i][j] + add[j][i]);
+            }
+        memcpy(w->l, bl, sizeof w->l), w->seen++;
+    }
+    return best;
+}
+void ar_wall_corners(const ar_wall *w, int i, float X[4][3]) {
+    float d[4][3];
+    put(w->l[i], w->half, X, d);
+}
+/* the place is certain (several markers agree): start from here */
+void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err) {
+    float c[3];
+    ar_pose_reset(a);
+    centre(p, c);
+    a->state = AR_TRACKING, a->pose = *p, a->hist[0].p = *p, a->hist[0].t = t_us, a->nhist = 1, a->t_us = t_us, a->tag_us = t_us, a->tag_err = err, a->proven = 5, a->pend_n = 0, a->doubt = 0;
+    a->depth = sqrtf(dot3(c, c)) + .1f;
+}
 static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
     float off = 0;
     for (int i = 0; i < nref; i++) {

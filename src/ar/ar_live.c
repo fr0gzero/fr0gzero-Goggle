@@ -55,52 +55,54 @@ static int choose_wall(ar_live *a, ar_tag *t, int f) {
         if (g[q] == a->at) t[n++] = t[q];
     return n;
 }
-/* Several markers round one monster are hung by hand, a few centimetres out. Left alone, the monster would hop each time one of them comes into
- * view or leaves it. So watch where each really is on the wall and shift it there bit by bit; the wall's middle stays put. */
-#ifndef LEARN
-#define LEARN .06f
-#endif
-static void learn(ar_live *a, const int *who, const float *U, const float *V, int n) {
-    ar_se3 g;
-    float C[3], mv[32][3], mean[3] = {0};
-    const float *R = a->pose.pose.R, *T = a->pose.pose.t;
-    if (n < 2 || a->pose.state != AR_TRACKING || a->pose.proven < 5) return;
-    g = a->pose.pose;
-    for (int i = 0; i < 3; i++) C[i] = -(R[i] * T[0] + R[3 + i] * T[1] + R[6 + i] * T[2]);
-    for (int q = 0; q < n; q++) {
-        const float(*X)[3] = (const float(*)[3])a->X[who[q]];
-        float P[4][2], mx = 0, my = 0, nx = 0, ny = 0, s = 0, c = 0;
-        for (int k = 0; k < 4; k++) {   /* the ray through the corner, down to the wall */
-            float r[3], w[3];
-            ar_ray(&a->full, U[4 * q + k], V[4 * q + k], r);
-            for (int i = 0; i < 3; i++) w[i] = g.R[i] * r[0] + g.R[3 + i] * r[1] + g.R[6 + i] * r[2];
-            if (w[2] > -.15f) return;
-            const float m = (X[k][2] - C[2]) / w[2];
-            P[k][0] = C[0] + m * w[0], P[k][1] = C[1] + m * w[1];
-            mx += P[k][0] * .25f, my += P[k][1] * .25f, nx += X[k][0] * .25f, ny += X[k][1] * .25f;
+void ar_live_walls(ar_live *a, const int *group) {
+    memset(a->wall, 0, sizeof a->wall);
+    a->walls = true;
+    for (int i = 0; i < a->n; i++) {
+        ar_wall *w = &a->wall[a->group[i] = group[i]];
+        const float(*X)[3] = (const float(*)[3])a->X[i];
+        a->slot[i] = w->m;
+        if (w->m < AR_WM) {
+            for (int k = 0; k < 4; k++) w->l[w->m][0] += X[k][0] * .25f, w->l[w->m][1] += X[k][1] * .25f;
+            w->half = (X[1][0] - X[0][0]) * .5f;
         }
-        for (int k = 0; k < 4; k++) {
-            const float ax = X[k][0] - nx, ay = X[k][1] - ny, bx = P[k][0] - mx, by = P[k][1] - my;
-            c += ax * bx + ay * by, s += ax * by - ay * bx;
-        }
-        mv[q][0] = mx - nx, mv[q][1] = my - ny, mv[q][2] = atan2f(s, c);
-        if (fabsf(mv[q][0]) > .25f || fabsf(mv[q][1]) > .25f || fabsf(mv[q][2]) > .5f) return;   /* a bad picture, not a badly hung sheet */
-        for (int i = 0; i < 3; i++) mean[i] += mv[q][i] / (float)n;
+        w->m++;
     }
-    for (int q = 0; q < n; q++) {
-        float(*X)[3] = a->X[who[q]], nx = 0, ny = 0;
-        const float dx = LEARN * (mv[q][0] - mean[0]), dy = LEARN * (mv[q][1] - mean[1]), th = LEARN * mv[q][2], c = cosf(th), s = sinf(th);
-        for (int k = 0; k < 4; k++) nx += X[k][0] * .25f, ny += X[k][1] * .25f;
-        for (int k = 0; k < 4; k++) {
-            const float x = X[k][0] - nx, y = X[k][1] - ny;
-            X[k][0] = nx + dx + c * x - s * y, X[k][1] = ny + dy + s * x + c * y;
+    for (int g = 0; g < AR_WALL; g++)
+        if (a->wall[g].m > 1 && a->wall[g].m <= AR_WM) ar_wall_start(&a->wall[g]);
+}
+/* Two or more markers of a wall in this picture: solve them together. Learns where the sheets hang, and if the tracker is lost or somewhere
+ * else, puts it right at once instead of waiting for it to notice. */
+static bool together(ar_live *a, const int *idx, ar_ref *ref, int nr, uint64_t t_us) {
+    ar_wall *w = &a->wall[a->at < 0 ? 0 : a->at];
+    int who[AR_WALL], n = nr / 4;
+    float off = 0;
+    ar_se3 g, p;
+    if (!a->walls || a->at < 0 || w->m < 2 || w->m > AR_WM || n < 2) return false;
+    if (n > w->m) n = w->m;
+    for (int q = 0; q < n; q++) who[q] = a->slot[idx[q]];
+    const bool know = ar_pose_guess(&a->pose, t_us, &g);
+    if (know)
+        for (int i = 0; i < 4 * n; i++) {
+            float u, v;
+            off += ar_project(&a->pose.lens, &g, ref[i].X, &u, &v) ? fminf(40, hypotf(u - ref[i].u, v - ref[i].v)) : 40;
         }
-    }
+    off /= (float)(4 * n);
+    const bool lost = !know || off > 4;
+    if (!lost && w->seen > 60 && a->fits++ % 4) return false;   /* all well and the sheets are known: now and then is enough */
+    const float r = ar_wall_fit(&a->pose.lens, w, who, ref, n, know ? &g : NULL, true, &p);
+    if (r < 0) return false;
+    for (int i = 0; i < a->n; i++)
+        if (a->group[i] == a->at) ar_wall_corners(w, a->slot[i], a->X[i]);
+    for (int q = 0; q < n; q++)
+        for (int k = 0; k < 4; k++) memcpy(ref[4 * q + k].X, a->X[idx[q]][k], 12);
+    if (!lost) return false;
+    ar_pose_set(&a->pose, &p, t_us, r), a->jumps++, a->missed = a->suspect = 0;
+    return true;
 }
 ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us) {
     ar_ref ref[32];
-    int nr = 0, near_ = 0, nread = 0, have[32], who[8], nw = 0;
-    float wu[32], wv[32];
+    int nr = 0, near_ = 0, nread = 0, expect = 0, have[32], idx[32];
     ar_se3 g;
     if (!half) ar_half(pic->px, pic->stride, AR_W * 2, AR_H * 2, a->half), half = a->half;
     a->last = 0;
@@ -128,13 +130,13 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             ord[j] = i, sz[i] = s;
         }
         for (int q = 0; q < m; q++) near_ += sz[ord[q]] >= 26;
+        expect = m;
         for (int q = 0; q < m && nr < 32; q++) {
             const int i = ord[q];
             float r;
             a->tried++;
             if (!ar_tag_guided(pic, a->id[i], U[i], V[i], slack < 14 ? slack : 14, &r)) continue;
-            if (nw < 8) memcpy(wu + 4 * nw, U[i], 16), memcpy(wv + 4 * nw, V[i], 16), who[nw++] = i;
-            nread += sz[i] >= 26, have[a->last] = a->id[i];
+            nread += sz[i] >= 26, have[a->last] = a->id[i], idx[nr / 4] = i;
             a->guided++, a->last++;
             for (int k = 0; k < 4; k++, nr++) ref[nr].u = (U[i][k] - .5f) * .5f, ref[nr].v = (V[i][k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
         }
@@ -147,7 +149,11 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
      * look now and then settles it. */
     a->suspect = nr && nread * 2 <= near_ && near_ - nread >= 1 && near_ >= 2 ? a->suspect + 1 : 0;
     a->look = a->walls && nr ? a->look + 1 : 0;
-    const bool others = a->look >= 24;   /* two or three times a second: is another wall in front of us by now? */
+/* A wall with several sheets, and fewer read than should be in view: they may be right there, only not quite where they are expected. Once it
+     * is well known where they hang, something is in the way instead: look less often. */
+    const ar_wall *wl = a->walls && a->at >= 0 && a->wall[a->at].m > 1 ? &a->wall[a->at] : NULL;
+    const int gap = !wl || nr == 0 ? 24 : nr == 4 ? 6 : nr / 4 < expect ? (wl->seen < 150 ? 5 : 16) : 24;
+    const bool others = a->look >= gap;
     const bool check = others || (a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0);
     /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
     /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
@@ -160,7 +166,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         if (a->walls && f) {
             const int was = a->at;
             f = choose_wall(a, t, f);
-            if (a->at != was) nr = a->last = nw = 0;
+            if (a->at != was) nr = a->last = 0;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
         a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
@@ -170,13 +176,14 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             for (int i = 0; i < had; i++) dup |= have[i] == t[q].id;
             for (int i = 0; i < a->n && !dup; i++)
                 if (a->id[i] == t[q].id && nr <= 28) {
-                    a->last++;
+                    a->last++, idx[nr / 4] = i;
                     for (int k = 0; k < 4; k++, nr++) ref[nr].u = (t[q].u[k] - .5f) * .5f, ref[nr].v = (t[q].v[k] - .5f) * .5f, memcpy(ref[nr].X, a->X[i][k], 12);
                 }
         }
     }
+    const bool put = together(a, idx, ref, nr, t_us);
     const ar_state st = ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
-    if (a->walls) learn(a, who, wu, wv, nw);
+    if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */
     return st;
 }
 /* markers that should be readable and aren't: blurred by moving, if plenty of corners still agree; a wrong pose, if few do */

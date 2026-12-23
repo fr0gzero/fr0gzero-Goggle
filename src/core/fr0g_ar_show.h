@@ -7,3 +7,4 @@ void fr0g_ar_start(void);
 void fr0g_ar_lock(void);
 bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width);
 void fr0g_ar_unlock(void);
+void fr0g_ar_breathe(void);   // between rows, while holding the lock

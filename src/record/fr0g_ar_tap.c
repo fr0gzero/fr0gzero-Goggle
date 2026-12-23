@@ -66,7 +66,7 @@ static void spread(FILE *f, const char *name, uint32_t *v, int n) {
 static void *grab_proc(void *arg) {
     (void)arg;
     uint64_t last = 0;
-    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -5);
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -8);
     while (T.run) {
         VIDEO_FRAME_INFO_S fr;
         memset(&fr, 0, sizeof(fr));
@@ -119,6 +119,7 @@ static void *grab_proc(void *arg) {
 }
 static void *track_proc(void *arg) {
     (void)arg;
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -4);
     while (T.run) {
         pthread_mutex_lock(&T.mx);
         while (T.run && T.fresh < 0)
@@ -184,7 +185,17 @@ static void report(void) {
     spread(f, "waiting for a frame", T.wait, T.ng);
     spread(f, "copy the picture and give the frame back", T.copy, T.ng);
     spread(f, "marker reader + tracker", T.work, T.nw);
-    fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches);
+    fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d, put right by several markers %d times\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches, T.live->jumps);
+    for (int g = 0; g < AR_WALL; g++) {   // where the sheets of a wall turned out to hang
+        const ar_wall *w = &T.live->wall[g];
+        if (w->m < 2 || !w->seen)
+            continue;
+        fprintf(f, "wall %d, learned from %d pictures:", g, w->seen);
+        for (int i = 0; i < T.live->n; i++)
+            if (T.live->group[i] == g)
+                fprintf(f, "  marker %d at %.2f %.2f m turned %.0f", T.live->id[i], w->l[T.live->slot[i]][0], w->l[T.live->slot[i]][1], w->l[T.live->slot[i]][2] * 57.3f);
+        fprintf(f, "\n");
+    }
     fclose(f);
     sync();
 }
@@ -215,8 +226,8 @@ void ar_tap_start(int viDev, int viChn) {
     if (!T.room.ok)   // no room file yet: 5-1's lens, no markers. Still measures the video tap
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
-    T.live->walls = T.room.walls;
-    memcpy(T.live->group, T.room.tag_wall, sizeof(T.room.tag_wall));
+    if (T.room.walls)
+        ar_live_walls(T.live, T.room.tag_wall);
     T.sh = ar_share_open();
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);
