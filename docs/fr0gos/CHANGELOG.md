@@ -2,8 +2,13 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 8.0
+- Live AR: steadier monsters. They are drawn exactly once for every picture of the camera, always in time for the same refresh of the screen. Before, about one picture in ten came too late: the monster stood still, then jumped.
+- Live AR: a better guess of where the monster will be when its picture is seen. It was looking 3.2 pictures ahead for something that takes 2, which made a small quad's shaking bigger. The new one is fitted to two recorded flights. Replayed on them, monsters shake about 25% less against the wall and sit 30% closer to their place. Not flown yet.
+- Live AR: a size and a distance for each monster, "wall 4 eye 0.17 0.34" in room.txt: 17 cm tall, 34 cm under the marker. Its blood, embers and chunks shrink with it, and its fireballs start small.
+
 ## 7.9
-- 7.8 flown once: nothing happened at the markers. The goggles never recorded and logged neither radio nor quad. Cause not found yet. Do not fly 7.8.
+- 7.8 and 7.9 flown: nothing happened at the markers. The cause was a damaged SD card in the goggles, which switched itself to read-only, so the recorder could not start. The builds were fine: with the card repaired, 7.9 works.
 - The trigger for stock ELRS is off unless room.txt says "osd_trigger 1". Without it the OSD text and the radio take the same way through the program as in 7.7.
 - A black box in the AR folder: alive.txt (what the goggles see, every few seconds) and crash.txt (where the program died).
 

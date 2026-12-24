@@ -16,6 +16,8 @@ typedef struct {                             /* a fireball on its way */
     bool on, blue, missed;
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
     uint32_t burst_at;                       /* it has hit something; 0 = still flying */
+    uint32_t at;                             /* ms: thrown */
+    float from;                              /* and how big it was then: small monsters throw small ones that grow */
 } ag_ball;
 #define AG_BALLS 3
 typedef struct {
@@ -40,6 +42,7 @@ typedef struct {
     float last_hit[2];                       /* across and down the body, 0..1: where it starts to burn when it dies */
     float burnt;                             /* and how far that is, 0..1 */
     uint32_t drip_at;
+    float mu;                                /* a metre in its own little world: less for a monster made small, with all that comes off it */
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
@@ -108,7 +111,8 @@ int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the 
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
-float ag_middle(ag_kind k);   /* metres from its feet to its middle */
+float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */
+void ag_size(ar_game *g, int i, float scale);   /* after ag_add: 1 = full size */
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);
 /* One frame. pose = NULL when tracking isn't trusted: nothing is drawn and the trigger does nothing.
  * Draws into p (already wiped where the last frame drew); returns the pixels used. */

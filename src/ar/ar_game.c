@@ -52,6 +52,7 @@ static int picture(const ag_monster *m, uint32_t ms) {
 }
 /* where it is at this moment: walking to and fro, or floating */
 float ag_middle(ag_kind k) { return KIND[k].tall * .5f; }
+void ag_size(ar_game *g, int i, float scale) { g->m[i].mu = g->unit * scale, g->m[i].tall = KIND[g->m[i].kind].tall * g->m[i].mu; }
 static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
     const ag_monster *m = &g->m[i];
     const float t = (float)(m->alive ? ms : m->dead_at), s = sinf(t * .0011f + (float)i * 1.7f) * m->wander, b = sinf(t * .0023f + (float)i * 2.1f) * KIND[m->kind].bob * g->unit;
@@ -206,7 +207,7 @@ bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], flo
     if (g->n >= AG_MAX || k >= AG_KINDS) return false;
     ag_monster *m = &g->m[g->n++];
     memset(m, 0, sizeof *m);
-    m->kind = k, m->hp = KIND[k].hp, m->alive = true, m->wall = -1, m->tall = KIND[k].tall * g->unit, m->wander = wander_m * g->unit;
+    m->kind = k, m->hp = KIND[k].hp, m->alive = true, m->wall = -1, m->mu = g->unit, m->tall = KIND[k].tall * g->unit, m->wander = wander_m * g->unit;
     memcpy(m->home, feet, sizeof m->home), memcpy(m->side, side, sizeof m->side);
     g->alive++;
     return true;
@@ -572,7 +573,7 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
             for (int k = 0; k < rb->w * rb->h && k < 64 * 32; k++) rbox[k] = AR_RL_PAL[AR_ART[rb->at + k]];
         const ar_pic *c = m->drops == AG_ROCKET ? &crate : m->drops == AG_MINIGUN ? &AR_BOX : &AR_SBOX;
         static const float WIDE[AG_WEAPONS] = {.26f, .15f, .36f};   /* metres */
-        const float tall = WIDE[m->drops] * (float)c->h / (float)c->w;
+        const float tall = WIDE[m->drops] * (float)c->h / (float)c->w * (m->mu < .5f * g->unit ? .5f : m->mu / g->unit);
         const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall * g->unit);
         if (!a.ok) continue;
         float z = a.size / (float)c->h;
@@ -625,7 +626,7 @@ static void lean(const ar_game *g, const ag_monster *m, uint32_t ms, const float
     float a = m->lean, q = m->squash, sink = 0;
     if (!m->alive) {
         const float t = fminf(1, (float)(ms - m->dead_at) / AG_BURN_MS);
-        sink = .07f * t * (2 - t) * g->unit, a += (m->last_hit[0] < .5f ? -.12f : .12f) * t * (2 - t);
+        sink = .07f * t * (2 - t) * m->mu, a += (m->last_hit[0] < .5f ? -.12f : .12f) * t * (2 - t);
     }
     const float c = cosf(a), s = sinf(a), w = 1 + q * .8f, h = 1 - q;
     for (int k = 0; k < 3; k++) {
@@ -669,7 +670,7 @@ static void gibs(ar_game *g, int i, uint32_t ms, const float from[3], float forc
     const frame_t f = frame_of(g, i, ms);
     if (z == 1) share *= .34f;   /* the small cubes are four times as many: fewer of them, and in lumps */
     float common[3];
-    for (int k = 0; k < 3; k++) common[k] = g->unit * (f.o[k] * (.15f + .3f * chance(g)) + f.u[k] * (.4f + .7f * chance(g)) + f.r[k] * (chance(g) - .5f) * .8f);   /* a piece flies as one, more or less */
+    for (int k = 0; k < 3; k++) common[k] = m->mu * (f.o[k] * (.15f + .3f * chance(g)) + f.u[k] * (.4f + .7f * chance(g)) + f.r[k] * (chance(g) - .5f) * .8f);   /* a piece flies as one, more or less */
     for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++) {
             const uint8_t c = a->px[y * n + x];
@@ -679,10 +680,10 @@ static void gibs(ar_game *g, int i, uint32_t ms, const float from[3], float forc
             float v[3], d = 0;
             bit_t *b = loose(g, i, ms, &f, X, Y, (z == 1 ? 1.5f : z == 2 ? 2 : (float)GO_N / (float)n) * (1 + (z == 1 ? .7f : .9f) * chance(g)), (deep ? (float)deep[y * n + x] / 255 : .1f) * (.3f + .7f * chance(g)), (float[3]){0, 0, 0}, z ? inside(g, kind, X, Y, c, pal) : pal[c]);
             for (int k = 0; k < 3; k++) v[k] = b->p[k] - from[k], d += v[k] * v[k];
-            d = sqrtf(d) + .05f * g->unit;
-            const float q = force * (.35f + chance(g)) * g->unit;
+            d = sqrtf(d) + .05f * m->mu;
+            const float q = force * (.35f + chance(g)) * m->mu;
             for (int k = 0; k < 3; k++)
-                b->v[k] = piece ? common[k] + v[k] / d * q * .4f + (chance(g) - .5f) * .4f * g->unit : v[k] / d * q + g->unit * (g->up[k] * (.3f + 1.3f * chance(g)) + f.o[k] * (.2f + 1.5f * chance(g)) + (chance(g) - .5f) * .9f);
+                b->v[k] = piece ? common[k] + v[k] / d * q * .4f + (chance(g) - .5f) * .4f * m->mu : v[k] / d * q + m->mu * (g->up[k] * (.3f + 1.3f * chance(g)) + f.o[k] * (.2f + 1.5f * chance(g)) + (chance(g) - .5f) * .9f);
         }
 }
 /* a piece comes off */
@@ -708,9 +709,9 @@ static void blood(ar_game *g, int i, uint32_t ms, float across, float down, int 
         bit_t *b = bit_new();
         for (int k = 0; k < 3; k++) {
             b->p[k] = f.P[k] + m->tall * (f.r[k] * (across - .5f) + f.u[k] * (1 - down) + o[k] * .26f);
-            b->v[k] = g->unit * (o[k] * (.2f + .6f * chance(g)) + m->side[k] * (chance(g) - .5f) * 2 + g->up[k] * (chance(g) * 1.6f - .2f));
+            b->v[k] = m->mu * (o[k] * (.2f + .6f * chance(g)) + m->side[k] * (chance(g) - .5f) * 2 + g->up[k] * (chance(g) * 1.6f - .2f));
         }
-        b->size = g->unit * (.018f + .018f * chance(g)), b->c = RED[dice(g) & 3], b->at = ms, b->life = (uint16_t)(350 + dice(g) % 350), b->kind = BIT_BLOOD, b->mon = (int16_t)i, b->on = true;
+        b->size = m->mu * (.018f + .018f * chance(g)), b->c = RED[dice(g) & 3], b->at = ms, b->life = (uint16_t)(350 + dice(g) % 350), b->kind = BIT_BLOOD, b->mon = (int16_t)i, b->on = true;
     }
 }
 static void fire(ar_game *g, uint32_t ms, const float at[3], int mon) {
@@ -744,8 +745,8 @@ static uint32_t overdue(const ar_game *g, int i) {
 /* an ember: tiny, drifts up, cools down, and some flash once more before they go */
 static void ember(ar_game *g, int mon, uint32_t ms, const float at[3], const float out[3]) {
     bit_t *b = bit_new();
-    for (int k = 0; k < 3; k++) b->p[k] = at[k], b->v[k] = g->unit * (out[k] * .22f * chance(g) + g->up[k] * (.02f + .30f * chance(g)) + (chance(g) - .5f) * .34f);
-    b->size = g->unit * (.008f + .010f * chance(g)), b->c = dice(g), b->at = ms, b->life = (uint16_t)(320 + dice(g) % 780), b->kind = BIT_EMBER, b->mon = (int16_t)mon, b->on = true;
+    for (int k = 0; k < 3; k++) b->p[k] = at[k], b->v[k] = g->m[mon].mu * (out[k] * .22f * chance(g) + g->up[k] * (.02f + .30f * chance(g)) + (chance(g) - .5f) * .34f);
+    b->size = g->m[mon].mu * (.008f + .010f * chance(g)), b->c = dice(g), b->at = ms, b->life = (uint16_t)(320 + dice(g) % 780), b->kind = BIT_EMBER, b->mon = (int16_t)mon, b->on = true;
 }
 typedef struct { ar_game *g; int i; uint32_t ms; const frame_t *f; } burn_t;
 static void burn_off(void *me, int x, int y) {
@@ -759,12 +760,12 @@ static void burn_off(void *me, int x, int y) {
 /* ---- the big lumps ---- */
 static float bumps(int x, int y, int z, int s) { return (float)fx_lump(x * 5 + z * 3 + s * 23 + 40, y * 5 + z * 4 + s * 41 + 40) / 255; }
 /* which: 0 a haunch with the bone sticking out, 1 a piece of the face and what is behind it, 2 a long bit of limb. u, v: the part of the monster it is */
-static void make_lump(ar_game *g, lump_t *l, int which, int kind, float u, float v, const ad_sprite *s) {
+static void make_lump(ar_game *g, lump_t *l, int which, int kind, float u, float v, const ad_sprite *s, float mu) {
     enum { S = 21, H = S / 2 };
     static uint8_t in[S][S][S];   /* 0 nothing, 1 meat, 2 bone */
     static const float HALF[3][3] = {{.165f, .135f, .120f}, {.190f, .150f, .120f}, {.100f, .190f, .095f}};
     const uint32_t *pal = go_pal(kind, s->pal);
-    l->n = 0, l->cell = (g->grid >= 48 ? .034f : .046f) * g->unit;
+    l->n = 0, l->cell = (g->grid >= 48 ? .034f : .046f) * mu;
     const float c = g->grid >= 48 ? .034f : .046f, hx = HALF[which][0] / c, hy = HALF[which][1] / c, hz = HALF[which][2] / c;
     const int seed = (int)(dice(g) & 15);
     memset(in, 0, sizeof in);
@@ -828,10 +829,10 @@ static void blow_up(ar_game *g, int i, uint32_t ms) {   /* a rocket: three chunk
         chunk_t *c = &CHUNK[next + k];
         const float u = FROM[k][0], v = FROM[k][1];
         c->on = true, c->mon = (int16_t)i, c->at = c->drip = ms;
-        make_lump(g, &c->l, k, m->kind == AG_MAW, u, v, &KIND[m->kind].art[4]);
+        make_lump(g, &c->l, k, m->kind == AG_MAW, u, v, &KIND[m->kind].art[4], m->mu);
         for (int q = 0; q < 3; q++) {
             c->p[q] = f.P[q] + m->tall * (f.r[q] * (u - .5f) + f.u[q] * (1 - v) + f.o[q] * .16f);
-            c->v[q] = g->unit * (f.r[q] * (GO[k][0] + (chance(g) - .5f) * .4f) + g->up[q] * (GO[k][1] + (chance(g) - .5f) * .5f) + f.o[q] * GO[k][2]);
+            c->v[q] = m->mu * (f.r[q] * (GO[k][0] + (chance(g) - .5f) * .4f) + g->up[q] * (GO[k][1] + (chance(g) - .5f) * .5f) + f.o[q] * GO[k][2]);
             c->R[3 * q] = f.r[q], c->R[3 * q + 1] = g->up[q], c->R[3 * q + 2] = f.o[q];
             c->spin[q] = (chance(g) < .5f ? -1.0f : 1.0f) * (2.5f + 4.5f * chance(g));
         }
@@ -848,20 +849,20 @@ static void chunks_step(ar_game *g, uint32_t ms, uint32_t dt) {
         const ag_monster *m = &g->m[c->mon];
         float o[3], d = 0, v = 0;
         side_of(g, m, o);
-        for (int k = 0; k < 3; k++) c->v[k] -= g->up[k] * 3.7f * g->unit * t, c->p[k] += c->v[k] * t, d += (c->p[k] - m->home[k]) * o[k], v += c->v[k] * o[k];
-        if (d < .09f * g->unit && v < 0)
-            for (int k = 0; k < 3; k++) c->p[k] += o[k] * (.09f * g->unit - d), c->v[k] -= 1.4f * v * o[k];
+        for (int k = 0; k < 3; k++) c->v[k] -= g->up[k] * 3.7f * m->mu * t, c->p[k] += c->v[k] * t, d += (c->p[k] - m->home[k]) * o[k], v += c->v[k] * o[k];
+        if (d < .09f * m->mu && v < 0)
+            for (int k = 0; k < 3; k++) c->p[k] += o[k] * (.09f * m->mu - d), c->v[k] -= 1.4f * v * o[k];
         turn(c->R, c->spin, t);
         if (m->wall != g->wall) continue;
         if (age < 900 && ms - c->drip >= 42) {   /* it bleeds as it goes */
             c->drip = ms;
             bit_t *b = bit_new();
-            for (int k = 0; k < 3; k++) b->p[k] = c->p[k] + (chance(g) - .5f) * .1f * g->unit, b->v[k] = c->v[k] * .25f + (chance(g) - .5f) * .3f * g->unit;
-            b->size = g->unit * (.014f + .016f * chance(g)), b->c = dice(g) & 1 ? 0xff8a0808 : 0xffb00c0c, b->at = ms, b->life = (uint16_t)(260 + dice(g) % 260), b->kind = BIT_BLOOD, b->mon = c->mon, b->on = true;
+            for (int k = 0; k < 3; k++) b->p[k] = c->p[k] + (chance(g) - .5f) * .1f * m->mu, b->v[k] = c->v[k] * .25f + (chance(g) - .5f) * .3f * m->mu;
+            b->size = m->mu * (.014f + .016f * chance(g)), b->c = dice(g) & 1 ? 0xff8a0808 : 0xffb00c0c, b->at = ms, b->life = (uint16_t)(260 + dice(g) % 260), b->kind = BIT_BLOOD, b->mon = c->mon, b->on = true;
         } else if (age > 950)
             for (int n = 0; n < 2 && dt; n++) {
                 float P[3];
-                for (int k = 0; k < 3; k++) P[k] = c->p[k] + (chance(g) - .5f) * .2f * g->unit;
+                for (int k = 0; k < 3; k++) P[k] = c->p[k] + (chance(g) - .5f) * .2f * m->mu;
                 ember(g, c->mon, ms, P, o);
             }
     }
@@ -911,10 +912,11 @@ static void bits_step(ar_game *g, uint32_t ms, uint32_t dt) {
         if (!b->on) continue;
         if (ms - b->at >= b->life) { b->on = false; continue; }
         const bool light = b->kind == BIT_FIRE || b->kind == BIT_EMBER;
-        const float pull = (b->kind == BIT_EMBER ? -.55f : light ? -.5f : b->kind == BIT_GIB ? 5.2f : 7) * g->unit * t, drag = light ? fmaxf(0, 1 - (b->kind == BIT_EMBER ? 1.6f : 4.5f) * t) : 1;
+        const float mu = b->mon >= 0 && !(light && b->kind == BIT_FIRE) ? g->m[b->mon].mu : g->unit;   /* a small monster is a small world of its own; an explosion is not */
+        const float pull = (b->kind == BIT_EMBER ? -.55f : light ? -.5f : b->kind == BIT_GIB ? 5.2f : 7) * mu * t, drag = light ? fmaxf(0, 1 - (b->kind == BIT_EMBER ? 1.6f : 4.5f) * t) : 1;
         for (int k = 0; k < 3; k++) b->v[k] = b->v[k] * drag - g->up[k] * pull, b->p[k] += b->v[k] * t;
         if (b->kind == BIT_EMBER) {   /* on the warm air: to and fro, each its own way */
-            const float a = (float)(ms - b->at) * .009f + (float)(b->c & 63), s = sinf(a) * 1.1f * g->unit * t;
+            const float a = (float)(ms - b->at) * .009f + (float)(b->c & 63), s = sinf(a) * 1.1f * mu * t;
             const ag_monster *m = &g->m[b->mon];
             for (int k = 0; k < 3; k++) b->v[k] += m->side[k] * s;
         } else if (b->mon >= 0) {   /* off the wall */
@@ -1293,7 +1295,7 @@ static void throw_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const int *o
             if (q->on) continue;
             float v = d / 1.25f;
             v = v < 1.1f ? 1.1f : v > 2.4f ? 2.4f : v;
-            memset(q, 0, sizeof *q), q->on = true, q->blue = m->kind == AG_EYE;
+            memset(q, 0, sizeof *q), q->on = true, q->blue = m->kind == AG_EYE, q->from = m->mu / g->unit, q->at = ms;
             for (int z = 0; z < 3; z++) q->p[z] = s[z], q->v[z] = (c[z] - s[z]) / d * v;
             say(g, AGE_FIRE);
             break;
@@ -1328,7 +1330,8 @@ static ad_box draw_balls(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_p
         if (!q->on || q->missed) continue;
         ad_box all = {0, 0, 0, 0};
         for (int k = q->burst_at ? 0 : 3; k >= 0; k--) {   /* a tail of smaller ones behind it, oldest first */
-            const float tall = (q->burst_at ? 3.4f : k ? .62f - .13f * (float)k : 1) * BALL_M * g->unit * (q->burst_at ? 1 : 1.25f);
+            const float grown = fminf(1, q->from + (float)(ms - q->at) * .0012f);   /* from a small monster it starts small */
+            const float tall = (q->burst_at ? 3.4f : k ? .62f - .13f * (float)k : 1) * BALL_M * g->unit * (q->burst_at ? 1 : 1.25f) * (q->from < 1 ? grown : 1);
             float X[3];
             for (int z = 0; z < 3; z++) X[z] = q->p[z] - q->v[z] * .055f * (float)k - g->up[z] * tall * .5f;
             const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall);

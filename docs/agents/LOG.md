@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-24 - Claude - 8.0: steadier monsters, monsters of any size
+Tom's 7.8 and 7.9 trouble was the goggles' SD card (FAT damaged, read-only), not the builds. Repaired with chkdsk; 7.9 then flew: works, "a bit jittery".
+Measured on that recording (hdz_0342, 3900 pictures) and on 7.6's: the monster slips 2.4 px a picture against the wall (median), 21 px in the worst 1%; it stands still in 10% of the pictures, the wall in 1%. The tracker takes 7 ms, but 14 ms for one picture in ten, and the game was drawn whenever it was done. What is drawn answers to the wall's motion of two pictures before, not 3.2.
+Changed (branch fr0g-ar): ar_share.h (tick, pic: the camera's clock; magic changed, so both programs must be 8.0), fr0g_ar_tap.c, the loop in fr0g_ar_show.c (one drawing a picture, 10 ms after it at the latest, "wait_ms" in room.txt), ar_steady_next() in ar_steady.c (eight taps, fitted on either flight it does as well on the other), per-monster size (ag_size, mon_scale). show.txt counts the pictures drawn ahead of the tracker.
+Checked on a PC: the real show loop fed with that flight, old against new: slip 2.1 to 1.7 px, worst 5% 6.6 to 5.2, off its place 2.8 to 2.0. Full-size monsters pixel for pixel as in 7.9. Not flown yet.
+
 ## 2026-12-24 - Claude - 7.9: OSD trigger off by default, black box
 Tom's 7.8 flight: no gun, no monsters. Logs: our recorder ran but was never asked to record; no radio or arming seen; one boot wrote no log lines at all. Read 7.8's changes and its machine code without finding a fault, so 7.9 takes them out of the way (osd_trigger 0) and adds src/core/fr0g_alive.c.
 

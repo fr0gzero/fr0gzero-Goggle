@@ -77,6 +77,8 @@ static void *grab_proc(void *arg) {
             continue;
         }
         const uint64_t t1 = ar_now_us();
+        if (T.sh)
+            T.sh->tick = (uint32_t)t1;
         int slot = -1;
         pthread_mutex_lock(&T.mx);
         for (int i = 0; i < 3 && slot < 0; i++)
@@ -158,7 +160,7 @@ static void *track_proc(void *arg) {
             if (v)
                 T.sh->motion = m;
             T.sh->wall = T.room.walls ? T.live->at : -1;
-            T.sh->valid = v, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
+            T.sh->valid = v, T.sh->pic = (uint32_t)t, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
             __sync_synchronize();
             T.sh->seq++;
         }

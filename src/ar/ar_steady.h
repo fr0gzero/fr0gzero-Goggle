@@ -12,7 +12,10 @@ typedef struct {
     float x[3], v[3];            /* across, down, log distance; their speeds per 60th of a second */
     float R[9], w[3];            /* how the camera is turned to the wall, and turning */
     float C[6][3];               /* how unsure: of the value, of both, of the speed */
+    float h[8][2];               /* across and down as they were read, the newest first, a 60th of a second apart */
+    int nh;
 } ar_steady;
 void ar_steady_step(ar_steady *s, const ar_se3 *p, uint64_t t_us, const float X[3]);   /* every newly tracked picture */
 bool ar_steady_at(const ar_steady *s, uint64_t t_us, ar_se3 *out);
+bool ar_steady_next(const ar_steady *s, int old, ar_se3 *out);   /* for the picture being drawn now. old: how many pictures the newest reading is behind the camera, 0 to 2 */
 #endif

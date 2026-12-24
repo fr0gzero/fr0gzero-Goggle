@@ -35,7 +35,8 @@ ar_share *ar_share_open(void) {
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->shade = r->skin = true;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->shade = r->skin = true, r->wait_us = 10000;
+    for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
@@ -74,8 +75,10 @@ bool ar_room_load(ar_room *r, const char *path) {
         else if (sscanf(l, "wall %d %15s", &id, k) == 2 && r->ntag < AR_TAGS && r->nmon < AR_MONS && id >= 0 && id < 100) {
             // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
             static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
-            const float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
+            float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
             r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
+            if (sscanf(l, "wall %*d %*s %f %f", v, v + 1) == 2 && v[0] >= .08f && v[0] <= 1.2f && v[1] >= 0 && v[1] <= 2)   // its height and the gap between the black square and its top, metres. The picture has air round it: the body is 34 of its 48 rows, one row up
+                r->mon_scale[r->nmon] = v[0] / (.85f * 34 / 48), m[1] = -(.085f + v[1] + v[0] * 35 / 34) * r->unit;
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
         } else if (strncmp(l, "ring ", 5) == 0) {
@@ -97,6 +100,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
             r->reach = v[0];
+        else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 2 && v[0] <= 16)
+            r->wait_us = (int)(v[0] * 1000);
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
             r->trigger_ch = id;
         else if (sscanf(l, "tag %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13 && r->ntag < AR_TAGS && id >= 0 && id < 100)

@@ -314,7 +314,7 @@ static void *show_proc(void *arg) {
     uint64_t quiet = 0;   // since when there has been nothing on the layer
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
-    uint32_t gi = 0, seen_q = 0;
+    uint32_t gi = 0, ticked = 0, behind = 0;
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
     uint64_t cpu0 = cpu_us();
@@ -322,8 +322,14 @@ static void *show_proc(void *arg) {
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
-        if ((q & 1) || (q == seen && now - t_draw < 20000)) {   // wait for a new position; carry on alone if none comes
-            usleep(700);
+        // One drawing for every picture of the camera, always in time for the same refresh of the screen: as soon as the tracker has read the picture,
+        // and if it takes too long, without it, from the readings before. Drawing whenever the tracker was done missed the refresh for one picture in
+        // ten: the monster stood still for a picture and then jumped
+        const uint32_t tick = sh->tick, since = (uint32_t)now - tick;
+        const bool clock = since < 100000, read = sh->pic == tick;
+        const bool due = clock ? tick != ticked && (read || since >= (uint32_t)room.wait_us) : now - t_draw >= 20000;   // no camera: carry on alone
+        if ((q & 1) || (q == seen && !due)) {
+            usleep(500);
             continue;
         }
         ar_motion m = sh->motion;
@@ -332,35 +338,36 @@ static void *show_proc(void *arg) {
         __sync_synchronize();
         if (sh->seq != q)
             continue;
-        seen = q, t_draw = now;
+        const bool news = q != seen;
+        seen = q;
         ar_se3 pose;
         const bool ok = v && now - m.t < 90000;   // stale: hide everything
         static ar_steady steady;   // follows the spot where this wall's monster hangs
-        // The camera takes its pictures as regular as a clock, but the tracker is sometimes quick and sometimes slow. Aim for the usual moment after
-        // the picture was taken, not for a moment after it was dealt with, or the monster jumps about with the tracker's workload
-        static float age = 9000;
         const uint64_t lead = (uint64_t)room.lead_us + (layer ? 8000 : 0);   // a finished picture waits for the next refresh, half of one on average
-        const float since = (float)(now - m.t);
-        if (ok && q != seen_q)
-            age += (fminf(since, 30000) - age) * .02f;
-        const uint64_t show_at = fabsf(since - age) < 12000 ? m.t + (uint64_t)age + lead : now + lead;
         if (ok) {
             float X[3] = {0, 0, 0};
             for (int i = 0; i < room.nmon; i++)
                 if (room.mon_wall[i] == wall) {
-                    const float up = ag_middle((ag_kind)room.mon_kind[i]) * room.unit;
+                    const float up = ag_middle((ag_kind)room.mon_kind[i]) * room.unit * room.mon_scale[i];
                     for (int k = 0; k < 3; k++)
                         X[k] = room.mon[i][k] + room.up[k] * up;
                     break;
                 }
             if (steady_wall != wall)
                 steady.on = false, steady_wall = wall;
-            ar_steady_step(&steady, &m.p, m.t, X);
-            if (!ar_steady_at(&steady, show_at, &pose))
-                ar_motion_at(&m, show_at, &pose);
+            if (news)
+                ar_steady_step(&steady, &m.p, m.t, X);
         } else
             steady.on = false;
-        seen_q = q;
+        if (!due)
+            continue;   // the tracker was late, that picture has been drawn already: it only counts for the next one
+        ticked = tick, t_draw = now;
+        if (ok) {
+            const int old = clock ? (int)((tick - (uint32_t)m.t + 8333) / 16667) : 0;   // pictures since the one this was read from
+            behind += old > 0;
+            if (!(old <= 2 ? ar_steady_next(&steady, old, &pose) : ar_steady_at(&steady, steady.t + (uint64_t)(old + 2) * 16667, &pose)))
+                ar_motion_at(&m, now + lead, &pose);
+        }
         if (sh->frames != live_n)
             live_n = sh->frames, t_live = now;
         // the wall in view has gone or changed: what stood there thins out where it was, instead of blinking off
@@ -378,7 +385,7 @@ static void *show_proc(void *arg) {
             gone = last, game.gwall = last_wall, gone_at = now, have = false;
         game.ghost = gone_at && now - gone_at < 300000;
         if (game.ghost) {
-            const uint64_t t = now + lead, end = gone_at + lead + 50000;   // carried on a little, then left standing
+            const uint64_t t = now + 23000, end = gone_at + 23000 + 50000;   // carried on a little, then left standing
             if (!ar_steady_at(&gone, t < end ? t : end, &game.gpose))
                 game.ghost = false;
         }
@@ -517,14 +524,14 @@ static void *show_proc(void *arg) {
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
-            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u\n", (double)n * 1e6 / (double)(now - t_log),
-                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes);
+            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u\n", (double)n * 1e6 / (double)(now - t_log),
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind);
             int lm, lw, ln;
             if (fr0g_trig_lag(&lm, &lw, &ln))
                 fr0g_note(AR_DIR "/show.txt", "trigger: from the radio; the OSD is %d ms behind it, worst %d, %d pulls and releases\n", lm, lw, ln);
             else if (pull_from)
                 fr0g_note(AR_DIR "/show.txt", "trigger: from the %s\n", pull_from == 1 ? "radio" : "OSD");
-            cpu0 = cpu_us(), part_px = 0;
+            cpu0 = cpu_us(), part_px = 0, behind = 0;
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }
@@ -565,7 +572,7 @@ void fr0g_ar_start(void) {
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
-            game.m[game.n - 1].wall = room.mon_wall[i];
+            game.m[game.n - 1].wall = room.mon_wall[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)
