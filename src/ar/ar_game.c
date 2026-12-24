@@ -203,7 +203,7 @@ static const int LOAD[AG_WEAPONS] = {AG_SHELLS, AG_BULLETS, AG_ROCKETS};
 /* all three guns, loaded */
 static void new_run(ar_game *g) {
     memcpy(g->ammo, LOAD, sizeof LOAD), g->down = false;
-    g->weapon = g->next, g->hp = 100, g->over_at = 0, g->score = g->kills = g->keys = 0;
+    g->weapon = g->next, g->hp = 100, g->over_at = 0, g->score = g->kills = 0;
     for (int i = 0; i < AG_BALLS; i++) g->ball[i].on = false;
     for (int i = 0; i < g->n; i++) g->m[i].fire_at = g->m[i].wind_at = g->m[i].drop_at = 0, g->m[i].treat = false;
 }
@@ -520,7 +520,7 @@ static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) 
     const int mid = (p->clip.x0 + p->clip.x1) / 2;
     ad_box b = {0, 0, 0, 0};
     if (g->got_at && ms - g->got_at < 1800)
-        b = text(p, g->got == AG_ALL_KEYS ? "ALL THREE KEYS   FULLY LOADED" : g->got == AG_HEALTH ? "YOU GOT A HEALTH PACK" : g->got == AG_MINIGUN ? "YOU GOT 100 BULLETS" : g->got == AG_ROCKET ? "YOU GOT 5 ROCKETS" : "YOU GOT 8 SHOTGUN SHELLS", p->clip.x0 + 12, 69, 2, 0xffffd23fu);
+        b = text(p, g->got == AG_HEALTH ? "YOU GOT A HEALTH PACK" : g->got == AG_MINIGUN ? "YOU GOT 100 BULLETS" : g->got == AG_ROCKET ? "YOU GOT 5 ROCKETS" : "YOU GOT 8 SHOTGUN SHELLS", p->clip.x0 + 12, 69, 2, 0xffffd23fu);
     else if (g->over_at && (g->lift > 0 || g->down)) {
         const char *w = g->down ? "YOU DIED" : "OUT OF AMMO";
         b = text(p, w, mid - text_w(w, 3) / 2, 75, 3, 0xffff3b30u);
@@ -586,7 +586,6 @@ static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
             say(g, m->drops == AG_SHOTGUN ? AGE_GOT : AGE_BOX);
         }
     }
-    if (g->keys == 7 && ms - g->keys_at > 1800) g->keys = 0;   /* and from the start again */
     if (g->down) return;
     if (g->ammo[AG_SHOTGUN] || g->ammo[AG_MINIGUN] || g->ammo[AG_ROCKET] || g->rocket.on || lying(g))
         g->over_at = 0;
@@ -1130,18 +1129,12 @@ static bool leave(ar_game *g, int i, uint32_t ms) {
     m->drop_at = ms ? ms : 1, m->drop_seen = 0, m->treat = false;
     return true;
 }
-static void key(ar_game *g, uint32_t ms) {   /* as in Doom, but these open nothing: with all three you are as good as new */
-    if (g->kills % AG_KEY_KILLS || !g->gun || g->keys == 7) return;
-    g->keys = g->keys << 1 | 1, g->keys_at = ms ? ms : 1;
-    if (g->keys != 7) return;
-    memcpy(g->ammo, LOAD, sizeof LOAD), g->hp = 100, g->got = AG_ALL_KEYS, g->got_at = g->keys_at;
-}
 static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *from) {   /* from: what blew it to bits, or NULL */
     ag_monster *m = &g->m[i];
     float X[3], o[3];
     where(g, i, ms, X), side_of(g, m, o);
     m->messy = KIND[m->kind].mess_n && dist < MESSY_M * g->unit;
-    m->alive = false, m->dead_at = ms, g->alive--, g->kills++, key(g, ms), g->score += KIND[m->kind].pts, m->gibbed = from != NULL;
+    m->alive = false, m->dead_at = ms, g->alive--, g->kills++, g->score += KIND[m->kind].pts, m->gibbed = from != NULL;
     float mid[3];
     for (int k = 0; k < 3; k++) mid[k] = X[k] + g->up[k] * m->tall * .5f;
     if (!solid_kind(m->kind)) gibs(g, i, ms, from ? from : mid, from ? 2.6f : 1.1f, from ? 1 : .16f, 0);

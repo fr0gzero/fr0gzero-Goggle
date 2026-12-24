@@ -4,8 +4,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## 8.3
 Not flown yet: tested on a PC with the real drawing code over a recorded flight.
-- Live AR: health, kills, keys, score, ammo and guns on two round panels in the bottom corners, over the prop guards and the front lights. They stay up when the gun changes. "panels" in room.txt: 1 while you fight, 2 always, 0 the old small ones.
-- Live AR: every fourth kill is a key, blue, yellow, red. All three fill health and every gun.
+- Live AR: health, kills, score, ammo and guns on two round panels in the bottom corners, over the prop guards and the front lights. They stay up when the gun changes. "panels" in room.txt: 1 while you fight, 2 always, 0 the old small ones.
 - The stick displays are always drawn, in a fight too. The motors and the log go dark there instead.
 - Live AR: the muzzle flash is red.
 - Live AR: the marker search tries two contrast levels in turn. More markers found in one dark recording, no change in two others.

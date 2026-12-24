@@ -11,7 +11,7 @@
 #define AG_ROCKETS 5
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
 typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
-typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS, AG_ALL_KEYS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
+typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
 typedef struct {                             /* a fireball on its way */
     bool on, missed;
     uint8_t colour;                          /* fire, plasma, acid */
@@ -94,14 +94,12 @@ typedef struct {
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
     ad_box box[AG_BOXES];             /* what each monster, and the gun, covered in the last frame */
     int nbox, shown;                         /* the first `shown` boxes are monsters */
-    uint32_t keys, keys_at;                  /* bits: blue, yellow, red. Every fourth kill finds the next one; all three fill everything up */
     /* 8.3: ammo and health are on panels of their own (fr0g_ar_cowl.c), in front of the monsters and behind the gun. Where those are on the screen: the first
      * row, how many, and for each from where to where, left and right. NULL = the two little panels are drawn here, as before */
     const int16_t (*cowl)[2][2];
     int cowl_y, cowl_h;
 } ar_game;
 #define AG_BALL_HURTS 20
-#define AG_KEY_KILLS 4                       /* a key for so many kills */
 #define AG_HURT_HP 50                        /* below this they drop health packs */
 #define AG_LOW_HP 30                         /* below this the warning stays on the screen */
 #define AG_MED_HP 50                         /* what a health pack gives */

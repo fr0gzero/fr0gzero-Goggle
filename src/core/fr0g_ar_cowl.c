@@ -78,9 +78,9 @@ static float dome(float x, float y) {   // below 1 = inside
 }
 
 // where everything sits. L = the left panel, R = the right one
-enum { P_HP, P_HPBAR, P_KEYS, P_SCORE, P_KILLS, P_AMMO, P_ARMS, P_TABLE };
+enum { P_HP, P_HPBAR, P_SCORE, P_KILLS, P_AMMO, P_ARMS, P_TABLE, P_ALL };
 static const cowl_box AT[] = {
-    [P_HP] = {188, 612, 330, 662}, [P_HPBAR] = {188, 670, 400, 684}, [P_KEYS] = {424, 634, 500, 700}, [P_SCORE] = {188, 690, 330, 712}, [P_KILLS] = {338, 612, 414, 662},
+    [P_HP] = {188, 612, 330, 662}, [P_HPBAR] = {188, 670, 468, 684}, [P_SCORE] = {188, 690, 330, 712}, [P_KILLS] = {384, 612, 500, 662},
     [P_AMMO] = {950, 598, 1092, 648}, [P_ARMS] = {780, 634, 936, 700}, [P_TABLE] = {950, 656, 1092, 712},
 };
 static uint32_t was[8];
@@ -124,8 +124,7 @@ void cowl_init(void) {
     memcpy(cowl_px, looks[0], sizeof cowl_px), base = looks[0];
     // what never changes: the windows' names
     words(190, 594, 2, "HEALTH", C_LABEL, C_LABEL);
-    words(344, 594, 2, "KILLS", C_LABEL, C_LABEL);
-    words(430, 616, 2, "KEYS", C_LABEL, C_LABEL);
+    words(390, 594, 2, "KILLS", C_LABEL, C_LABEL);
     words(828, 616, 2, "ARMS", C_LABEL, C_LABEL);
     memcpy(looks[0], cowl_px, sizeof cowl_px);
     memset(was, 0xff, sizeof was);
@@ -150,15 +149,15 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
     int n = 0;
     const int hp = g->hp < 0 ? 0 : g->hp, w = g->weapon, am = g->ammo[w];
     const bool hit = g->hurt_at && ms - g->hurt_at < 500 && ms % 160 < 80, dry = !am && ms % 400 < 200;
-    const bool low = w == AG_MINIGUN ? am <= 20 : am <= 1, keyed = g->keys_at && ms - g->keys_at < 900 && ms % 180 < 90;
+    const bool low = w == AG_MINIGUN ? am <= 20 : am <= 1;
     const uint32_t c = hp > 60 ? C_GREEN : hp > 30 ? C_AMBER : C_RED;
-    const uint32_t now[8] = {
-        [P_HP] = (uint32_t)hp | (uint32_t)hit << 8, [P_HPBAR] = (uint32_t)(hp + 9) / 10 | (uint32_t)(hp > 60 ? 0 : hp > 30 ? 1 : 2) << 8, [P_KEYS] = (uint32_t)g->keys | (uint32_t)keyed << 8,
+    const uint32_t now[P_ALL] = {
+        [P_HP] = (uint32_t)hp | (uint32_t)hit << 8, [P_HPBAR] = (uint32_t)(hp + 9) / 10 | (uint32_t)(hp > 60 ? 0 : hp > 30 ? 1 : 2) << 8,
         [P_SCORE] = g->score, [P_KILLS] = g->kills, [P_AMMO] = (uint32_t)am | (uint32_t)w << 8 | (uint32_t)dry << 12, [P_ARMS] = (uint32_t)w | (uint32_t)!g->ammo[0] << 4 | (uint32_t)!g->ammo[1] << 5 | (uint32_t)!g->ammo[2] << 6,
         [P_TABLE] = (uint32_t)g->ammo[0] | (uint32_t)g->ammo[1] << 8 | (uint32_t)g->ammo[2] << 16 | (uint32_t)w << 24,
     };
     char t[12];
-    for (int p = 0; p < 8; p++) {
+    for (int p = 0; p < P_ALL; p++) {
         if (now[p] == was[p])
             continue;
         was[p] = now[p];
@@ -177,20 +176,8 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
         }
         case P_HPBAR:
             for (int i = 0; i < 10; i++)
-                fill(b.x0 + i * 21, b.y0 + 1, 18, 11, i < (hp + 9) / 10 ? c : C_OFF), fill(b.x0 + i * 21, b.y0 + 1, 18, 3, i < (hp + 9) / 10 ? C_WHITE : C_OFF);
+                fill(b.x0 + i * 28, b.y0 + 1, 25, 11, i < (hp + 9) / 10 ? c : C_OFF), fill(b.x0 + i * 28, b.y0 + 1, 25, 3, i < (hp + 9) / 10 ? C_WHITE : C_OFF);
             break;
-        case P_KEYS: {   // three key cards, as in Doom: blue, yellow, red
-            static const uint32_t K[3][2] = {{0xff3f7bffu, 0xffa8c6ffu}, {0xffffc92au, 0xfffff0a8u}, {0xffff3b30u, 0xffffb0a8u}};
-            for (int i = 0; i < 3; i++) {
-                const int x = b.x0 + 4 + i * 23, y = b.y0 + 6;
-                const bool has = g->keys >> i & 1;
-                well(x - 3, y - 4, 22, 46);
-                fill(x + 1, y + 2, 14, 32, has ? (keyed ? C_WHITE : K[i][0]) : C_OFF);
-                if (has)
-                    fill(x + 1, y + 2, 14, 3, K[i][1]), fill(x + 3, y + 9, 10, 5, 0xff16182au), fill(x + 3, y + 26, 3, 5, 0xff16182au), fill(x + 9, y + 26, 3, 5, 0xff16182au);
-            }
-            break;
-        }
         case P_SCORE:
             snprintf(t, sizeof t, "%05u", g->score > 99999u ? 99999u : g->score);
             words(b.x0 + 2, b.y0 + 3, 2, "SCORE", C_LABEL, C_LABEL), words(b.x0 + 70, b.y0 + 3, 2, t, C_GREEN, C_GREEN);
