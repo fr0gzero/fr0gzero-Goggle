@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "fr0g_ar_show.h"
 #include "fr0g_trigger.h"
 #include "osd.h"
 #include "util/time.h"
