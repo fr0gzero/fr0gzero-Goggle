@@ -12,6 +12,10 @@ Format:
 
 ---
 
+## 2026-12-24 18:45 AEDT - Claude - STATUS: done
+Tested: Tom installed and flew 8.2 (c4e8aa4) with his own radio: "runs good, love it". Released as live-ar/release-8.2 in fr0gOS.
+Next / needs Tom: someone on stock ELRS to try the OSD trigger.
+
 ## 2026-12-24 17:35 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.2. src/core/fr0g_trigger.c now reads the switches' values from Betaflight's "RC channels" OSD item (osd_rcchannels = 8,8,9,9) instead of the OSD profile's name; "Aux value" won't do, Betaflight renews it once a second only. The beeper is out of fr0g_ar_snd.c, the headphone jack stays.
 Tested: the trigger on a PC through the real OSD parser, with lost rows, moved and missing numbers, values past 1000 as ELRS sends them, other text and rubbish. 8.1 has been flown: 0 to 3 of 600 pictures missed.

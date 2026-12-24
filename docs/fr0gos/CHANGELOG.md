@@ -3,7 +3,7 @@
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
 ## 8.2
-- Live AR: the trigger for stock ELRS and stock Betaflight, made over and on by default. Betaflight's own OSD item "RC channels" prints the switches' values, HDZero sends them as text beside the video, and the goggles read the trigger and the gun switch from there and hide the numbers. Three lines in the Betaflight CLI, no modified firmware anywhere. It takes the place of 7.8's way by the OSD profile, which made other OSD items blink out while you fire. Tested in simulation only, not on a quad yet.
+- Live AR: the trigger for stock ELRS and stock Betaflight, made over and on by default. Betaflight's own OSD item "RC channels" prints the switches' values, HDZero sends them as text beside the video, and the goggles read the trigger and the gun switch from there and hide the numbers. Three lines in the Betaflight CLI, no modified firmware anywhere. It takes the place of 7.8's way by the OSD profile, which made other OSD items blink out while you fire. The rest of 8.2 is flown (24 December); this trigger has only been tested in simulation.
 - Live AR: "osd_trigger 2" in room.txt uses the OSD even when the radio itself is heard, to try it out.
 - Live AR: no more game sounds from the goggles' own speaker. The headphone jack still has them.
 - 8.1 flown on 24 December: the delay to the screen stays at 2 pictures, and 0 to 3 of 600 are missed.
