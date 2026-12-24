@@ -480,8 +480,8 @@ void clear_screen() {
 
 void update_osd(uint16_t *line_buf, uint8_t row) {
     fr0g_beat[ALIVE_OSD]++;
-    if (fr0g_ar_osd_trigger)   // live AR: the OSD profile's name can be the trigger ("osd_trigger 1" in room.txt)
-        fr0g_trig_row(line_buf, HD_HMAX, true, time_ms());
+    if (fr0g_ar_osd_trigger)   // live AR: the switches' numbers in the OSD can be the trigger ("osd_trigger 1" in room.txt)
+        fr0g_trig_row(line_buf, HD_HMAX, row, time_ms());
     memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
     osd_signal_update();
 }

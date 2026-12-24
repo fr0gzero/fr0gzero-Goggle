@@ -424,7 +424,7 @@ static void *show_proc(void *arg) {
         game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
         bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
         if (room.osd_trigger) {
-            const fr0g_trig_t pull = fr0g_trig(time_ms(), fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo);
+            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger == 1 && fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo);
             game.next = (ag_weapon)pull.weapon, trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }
@@ -623,7 +623,7 @@ void fr0g_ar_start(void) {
         return;
     }
     fr0g_ar_snd_start();
-    fr0g_ar_osd_trigger = room.osd_trigger;
+    fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;
     fr0g_alive_start();
     pthread_t t;

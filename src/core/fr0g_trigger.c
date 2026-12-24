@@ -1,26 +1,81 @@
 #include "fr0g_trigger.h"
 
 #define OSD_GONE_MS 1000    // no OSD text at all for this long: let go
+#define BLANK_MS 300        // the numbers may be missing this long, while the OSD is being redrawn
 #define TAP_MS 350          // two pulls that start this close together change gun
-#define MIDDLE_MS 250       // a three-position switch only runs through its middle; held there it means it
+#define APART_MS 200
+#define ROWS 18
+#define COLS 50
 
-static volatile int seen;               // the profile, 1 to 3; 0 = never seen
-static volatile uint32_t row_ms, seen_ms;
+static uint16_t text[ROWS][COLS];                       // only the OSD's thread touches this
+static int at_row = -1, at_end;                         // where the four numbers stand: the first one's row, and the column of their last digit
+static volatile int osd_trig, osd_gun;                  // -1000 to 1000
+static volatile bool found, two;                        // two: the gun has a switch of its own
+static volatile uint32_t row_ms, bad_ms;
+static uint32_t apart;                                  // since when the two differ. For a moment they always do, while one half has come in and the other hasn't
 
-void fr0g_trig_row(uint16_t *l, int n, bool hide, uint32_t ms) {
-    row_ms = ms ? ms : 1;
-    for (int i = 0; i + 4 < n; i++) {
-        if (l[i] != 'O' || l[i + 1] != 'S' || l[i + 2] != 'D' || l[i + 3] != '_' || l[i + 4] < '1' || l[i + 4] > '3')
-            continue;
-        if (i + 5 < n && l[i + 5] != ' ')
-            continue;
-        const int s = l[i + 4] - '0';
-        if (s != seen)
-            seen_ms = ms, seen = s;
-        for (int k = 0; k < 5 && hide; k++)
-            l[i + k] = ' ';
+// "%5d" ending at column e, -1000 to 1000
+static bool number(const uint16_t *l, int e, int *v) {
+    if (e < 4 || e >= COLS || l[e] < '0' || l[e] > '9' || (e + 1 < COLS && l[e + 1] != ' '))
+        return false;
+    int x = 0, m = 1, i = e;
+    for (; i > e - 5 && l[i] >= '0' && l[i] <= '9'; i--, m *= 10)
+        x += (l[i] - '0') * m;
+    if (i > e - 5 && l[i] == '-')
+        x = -x, i--;
+    for (; i > e - 5; i--)
+        if (l[i] != ' ')
+            return false;
+    *v = x;
+    return x >= -1000 && x <= 1000;
+}
+static bool four(int r, int e, uint32_t ms) {   // the trigger twice, the gun switch twice
+    int v[4];
+    for (int i = 0; i < 4; i++)
+        if (!number(text[r + i], e, &v[i]))
+            return false;
+    if (v[0] != v[1] || v[2] != v[3])
+        return false;
+    if (at_row < 0 && v[0] > -900 && v[0] < 900)
+        return false;   // to be found, the trigger must be at one end: four noughts in someone's OSD are no switches
+    if (v[0] == v[2])
+        apart = 0;
+    else if (!apart)
+        apart = ms;
+    else if (ms - apart > APART_MS)
+        two = true;
+    osd_trig = v[0], osd_gun = v[2];
+    return true;
+}
+void fr0g_trig_row(uint16_t *l, int n, int row, uint32_t ms) {
+    ms = ms ? ms : 1, row_ms = ms;
+    if (row < 0 || row >= ROWS)
         return;
+    for (int i = 0; i < COLS; i++)
+        text[row][i] = i < n ? l[i] : ' ';
+    if (at_row >= 0 && row >= at_row && row < at_row + 4) {
+        int v;
+        if (four(at_row, at_end, ms))
+            bad_ms = 0;
+        else if (!bad_ms)
+            bad_ms = ms;   // for a moment that is nothing: one half has come in, the other hasn't
+        if (!bad_ms || ms - bad_ms < BLANK_MS) {
+            for (int i = at_end - 4; i <= at_end && i < n && number(text[row], at_end, &v); i++)
+                l[i] = ' ';
+            return;
+        }
+        at_row = -1, found = two = false, apart = 0;   // they have moved or gone
     }
+    if (at_row >= 0)
+        return;
+    for (int r = row > 3 ? row - 3 : 0; r <= row && r + 3 < ROWS; r++)
+        for (int e = 4; e < COLS; e++)
+            if (four(r, e, ms)) {
+                at_row = r, at_end = e, bad_ms = 0, found = true;
+                for (int i = e - 4; i <= e && i < n; i++)
+                    l[i] = ' ';
+                return;
+            }
 }
 
 static int lag_n, lag_sum, lag_max;
@@ -45,17 +100,18 @@ bool fr0g_trig_lag(int *mean, int *worst, int *n) {
     return true;
 }
 
+static int by_switch(float w) { return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0; }   // left 2000 = minigun, 1500 = rocket launcher, anything else = shotgun. MK5-1's LEDs go by the very same rule
 fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int ammo[3]) {
     static int gun;
     static bool was, wait;             // wait: that pull changed the gun, so it doesn't fire
-    static uint32_t pull_at, changed;
-    const bool osd = seen && row_ms && ms - row_ms < OSD_GONE_MS, down = osd && seen == 3;
+    static uint32_t pull_at;
+    const uint32_t heard = row_ms, bad = bad_ms;   // the OSD's thread can be a moment ahead of `ms`
+    const bool osd = found && (int32_t)(ms - heard) < OSD_GONE_MS && !(bad && (int32_t)(ms - bad) > BLANK_MS), down = osd && osd_trig > 300;
     if (radio) {
         const bool fire = trigger > .3f;
         if (osd)
             measure(ms, fire, down);
-        // the right trim: left 2000 = minigun, right 1508 = rocket launcher, anything else = shotgun. MK5-1's LEDs go by the very same rule
-        gun = w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0;
+        gun = by_switch(w);
         was = down, wait = false, pull_at = 0;
         return (fr0g_trig_t){fire, gun, 1};
     }
@@ -63,20 +119,19 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int
         was = wait = false, pull_at = 0;
         return (fr0g_trig_t){false, gun, 0};
     }
-    bool next = false;
+    if (two) {
+        gun = by_switch((float)osd_gun / 1000), was = down, wait = false, pull_at = 0;
+        return (fr0g_trig_t){down, gun, 2};
+    }
     if (down && !was) {
-        next = pull_at && ms - pull_at < TAP_MS;
-        wait = next, pull_at = next ? 0 : ms ? ms : 1;
+        wait = pull_at && ms - pull_at < TAP_MS, pull_at = wait ? 0 : ms ? ms : 1;
+        for (int i = 1; wait && i <= 3; i++) {    // the next one with something in it; if all are empty, simply the next
+            const int g = (gun + i) % 3;
+            if (ammo[g] || !(ammo[0] | ammo[1] | ammo[2])) { gun = g; break; }
+        }
     }
     was = down;
     if (!down)
         wait = false;
-    if (seen == 2 && ms - seen_ms >= MIDDLE_MS && changed != seen_ms)
-        next = true, changed = seen_ms;   // once each time it is put there
-    if (next)
-        for (int i = 1; i <= 3; i++) {    // the next one with something in it; if all are empty, simply the next
-            const int g = (gun + i) % 3;
-            if (ammo[g] || !(ammo[0] | ammo[1] | ammo[2])) { gun = g; break; }
-        }
     return (fr0g_trig_t){down && !wait, gun, 2};
 }

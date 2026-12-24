@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-24 17:35 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.2. src/core/fr0g_trigger.c now reads the switches' values from Betaflight's "RC channels" OSD item (osd_rcchannels = 8,8,9,9) instead of the OSD profile's name; "Aux value" won't do, Betaflight renews it once a second only. The beeper is out of fr0g_ar_snd.c, the headphone jack stays.
+Tested: the trigger on a PC through the real OSD parser, with lost rows, moved and missing numbers, other text and rubbish. 8.1 has been flown: 0 to 3 of 600 pictures missed.
+Next / needs Tom: a quad on stock ELRS to try the trigger with.
+
 ## 2026-12-24 - Claude - 8.1: skull, guard, health packs, measured delay
 Tom flew 8.0: "fly's good". Measured on hdz_0343 (3000 pictures): slip 1.9 px (8.0) against 2.4 (7.9), but still 11.6% frozen pictures, and the monsters 1.5 to 1.9 pictures behind the wall. The delay from drawing to screen is 2 or 3 pictures, depending on how the refresh happens to lie.
 Changed (branch fr0g-ar): art6.py and art6.inc (SKUL, BOSS), under.py ("FRU2", four kinds), med.py; ar_game.c (leave(), drop_seen, auto swap, LOW HEALTH); ar_share.h (code; magic changed), fr0g_ar_tap.c reads the drawing's number back, the loop in fr0g_ar_show.c copies at a fixed moment, measures the delay and picks the better of two moments. show.txt says "seen after N pictures, n of m missed".

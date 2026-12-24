@@ -51,7 +51,7 @@ typedef struct {
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     float reach;               /* metres: how close to fly to pick shells up */
-    bool osd_trigger;          /* shoot by the OSD profile's name, for stock ELRS; off unless asked for */
+    int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;
     bool ok;
 } ar_room;
