@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -32,10 +33,13 @@ ar_share *ar_share_open(void) {
     }
     return s;
 }
+// the monsters' pictures, 48 rows each: how tall the whole picture is in metres, and the first and the last row with something in it. As in ar_game.c
+static const struct { float tall; int top, low; } BODY[5] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}};
+static int kind_of(const char *k) { return k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : 1; }   // centipede, eye, maw, skull, guard
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->shade = r->skin = true, r->wait_us = 10000;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->wait_us = 13500;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -76,9 +80,18 @@ bool ar_room_load(ar_room *r, const char *path) {
             // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
             static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
             float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
-            r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
-            if (sscanf(l, "wall %*d %*s %f %f", v, v + 1) == 2 && v[0] >= .08f && v[0] <= 1.2f && v[1] >= 0 && v[1] <= 2)   // its height and the gap between the black square and its top, metres. The picture has air round it: the body is 34 of its 48 rows, one row up
-                r->mon_scale[r->nmon] = v[0] / (.85f * 34 / 48), m[1] = -(.085f + v[1] + v[0] * 35 / 34) * r->unit;
+            r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
+            const int kd = kind_of(k), more = sscanf(l, "wall %*d %*s %f %f %f %f", v, v + 1, v + 2, v + 3);
+            if (kd > 2)
+                m[1] = -(.28f + BODY[kd].tall * (float)(48 - BODY[kd].top) / 48);
+            if (more >= 2 && v[0] >= .08f && v[0] <= 3 && v[1] >= -.5f && v[1] <= 3) {   // its height, and the gap between the black square and its top; then how far to the right, and how far out from the wall (less than 0: behind it, as in a doorway). Metres
+                const float row = v[0] / (float)(BODY[kd].low - BODY[kd].top + 1);
+                r->mon_scale[r->nmon] = row * 48 / BODY[kd].tall, m[1] = -(.085f + v[1] + v[0] + row * (float)(47 - BODY[kd].low)) * r->unit;
+                if (more >= 3 && fabsf(v[2]) <= 3)
+                    m[0] = v[2] * r->unit;
+                if (more >= 4 && fabsf(v[3]) <= 3)
+                    m[2] += v[3] * r->unit;
+            }
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
         } else if (strncmp(l, "ring ", 5) == 0) {
@@ -95,19 +108,19 @@ bool ar_room_load(ar_room *r, const char *path) {
                 const float sq[4][3] = {{x - h, y + h, 0}, {x + h, y + h, 0}, {x + h, y - h, 0}, {x - h, y - h, 0}};
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
-            const float at[7] = {0, -.425f, .005f, 1, 0, 0, 0};   // right in the middle
-            r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = k[0] == 'm' ? 2 : 1;
+            const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
+            r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
             r->reach = v[0];
-        else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 2 && v[0] <= 16)
+        else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 5 && v[0] <= 16)
             r->wait_us = (int)(v[0] * 1000);
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
             r->trigger_ch = id;
         else if (sscanf(l, "tag %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13 && r->ntag < AR_TAGS && id >= 0 && id < 100)
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], v, 48);
         else if (sscanf(l, "monster %15s %f %f %f %f %f %f %f", k, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) == 8 && r->nmon < AR_MONS)
-            r->mon_kind[r->nmon] = k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : 1, r->mon_wall[r->nmon] = -1, memcpy(r->mon[r->nmon++], v, 28);
+            r->mon_kind[r->nmon] = kind_of(k), r->mon_wall[r->nmon] = -1, memcpy(r->mon[r->nmon++], v, 28);
         else if (sscanf(l, "see %f %f %f %x", v, v + 1, v + 2, &mask) == 4 && r->nsee < 256)
             memcpy(r->see[r->nsee], v, 12), r->see_mask[r->nsee++] = mask;
     }

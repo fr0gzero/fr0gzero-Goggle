@@ -94,6 +94,12 @@ static void *grab_proc(void *arg) {
         if (!T.n_got)
             T.w = w, T.h = h, T.stride = (int)fr.VFrame.mStride[0], T.fmt = (int)fr.VFrame.mPixelFormat, T.comp = (int)fr.VFrame.mCompressMode, T.first_cnt = fr.VFrame.mFramecnt;
         T.last_cnt = fr.VFrame.mFramecnt;
+        if (T.sh && y && w >= PX + PW && h >= PH) {
+            uint32_t v = 0;
+            for (int i = 0; i < 8; i++)
+                v |= (uint32_t)(y[(AR_CODE_Y + 1) * stride + AR_CODE_X + i * AR_CODE_N + 1] > 44) << i;
+            T.sh->code = (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
+        }
         if (good)
             for (int r = 0; r < PH; r++)
                 memcpy(T.buf[slot] + r * PW, y + r * stride + PX, PW);
@@ -139,7 +145,7 @@ static void *track_proc(void *arg) {
             int n = 0;
             // Only the gun and the words are masked, because they sit still on the screen. Monsters stand still in the room, so corners on them do no
             // harm; one box around all of them covered most of the picture and kept the tracker starting again.
-            for (int i = 0; i < 4; i++) {   // the gun, the ammo counter, the message and the health
+            for (int i = 0; i < 5; i++) {   // the gun, the ammo counter, the message, the health and the warning
                 const int16_t *q = (const int16_t *)T.sh->box[i];
                 if (q[2] <= q[0])
                     continue;

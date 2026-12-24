@@ -5,7 +5,7 @@
 #define AR_SHARE_PATH "/tmp/fr0g_ar.shm"
 #define AR_DIR        "/mnt/extsd/AR"
 #define AR_ROOM_PATH  AR_DIR "/room.txt"
-#define AR_MAGIC      0x46524735u
+#define AR_MAGIC      0x46524736u
 typedef struct {
     uint32_t magic;
     /* tracker -> HUD. seq is odd while being written */
@@ -19,8 +19,14 @@ typedef struct {
     /* tracker -> HUD: the camera's clock, so that every picture is drawn once and in time (microseconds, the lower half) */
     volatile uint32_t tick;    /* when the newest picture came in, set at once */
     volatile uint32_t pic;     /* and the one the last reading is from */
+    volatile uint32_t code;    /* the drawing that was on that newest picture, by the code in its corner: 0..15, or more if there was none */
 } ar_share;
 ar_share *ar_share_open(void);
+/* The camera's picture as the recorder gets it has our drawing on it. So every drawing carries a number, eight tiny squares in the left bar, dark or
+ * not: four bits, and the same four turned round to check. That tells how many pictures it takes until a drawing is seen, and whether one was missed */
+#define AR_CODE_X 3
+#define AR_CODE_Y 420
+#define AR_CODE_N 3            /* pixels a square */
 void ar_stay_in_memory(void);   /* our program runs from the SD card, and the system only loads what it touches: get it all in now */
 uint64_t ar_now_us(void);
 /* room file */
@@ -36,7 +42,7 @@ typedef struct {
     int nmon, mon_kind[AR_MONS], mon_wall[AR_MONS];
     float mon[AR_MONS][7];          /* feet xyz, walking direction xyz, metres to wander */
     float mon_scale[AR_MONS];       /* 1 = full size */
-    int wait_us;                    /* draw this long after the camera's picture came in, whether the tracker is done with it or not */
+    int wait_us;                    /* the drawing goes to the screen this long after the camera's picture came in, always */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];

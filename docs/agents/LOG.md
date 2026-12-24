@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-24 - Claude - 8.1: skull, guard, health packs, measured delay
+Tom flew 8.0: "fly's good". Measured on hdz_0343 (3000 pictures): slip 1.9 px (8.0) against 2.4 (7.9), but still 11.6% frozen pictures, and the monsters 1.5 to 1.9 pictures behind the wall. The delay from drawing to screen is 2 or 3 pictures, depending on how the refresh happens to lie.
+Changed (branch fr0g-ar): art6.py and art6.inc (SKUL, BOSS), under.py ("FRU2", four kinds), med.py; ar_game.c (leave(), drop_seen, auto swap, LOW HEALTH); ar_share.h (code; magic changed), fr0g_ar_tap.c reads the drawing's number back, the loop in fr0g_ar_show.c copies at a fixed moment, measures the delay and picks the better of two moments. show.txt says "seen after N pictures, n of m missed".
+Checked on a PC: game rules with sanitizers; the show loop against a simulated refresh at five phases and drifting: frozen 25% to 0.4% at the worst phase, the delay found right every time. Not flown yet.
+
 ## 2026-12-24 - Claude - 8.0: steadier monsters, monsters of any size
 Tom's 7.8 and 7.9 trouble was the goggles' SD card (FAT damaged, read-only), not the builds. Repaired with chkdsk; 7.9 then flew: works, "a bit jittery".
 Measured on that recording (hdz_0342, 3900 pictures) and on 7.6's: the monster slips 2.4 px a picture against the wall (median), 21 px in the worst 1%; it stands still in 10% of the pictures, the wall in 1%. The tracker takes 7 ms, but 14 ms for one picture in ten, and the game was drawn whenever it was done. What is drawn answers to the wall's motion of two pictures before, not 3.2.

@@ -2,9 +2,20 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 8.1
+- Live AR: two new monsters from Freedoom's art, made of cubes like the others, with wounds, limbs that come off, burning and gibs of their own. The skull flies and throws lightning. The guard stands: armour with a skeleton in it, it takes two rockets and throws acid. "skull" and "guard" in room.txt.
+- Live AR: a monster can also be moved sideways and in or out of the wall, so that one can stand in a doorway.
+- Live AR: health packs. Below 50 health the monsters leave them, and every other time one appears instead of the next monster. The same for ammo when a gun is empty. A pack gives 50.
+- Live AR: LOW HEALTH stays on the screen below 30, gun or no gun.
+- Live AR: an empty gun gives way to the next one with something in it. The trim's own gun comes back with its ammo.
+- Live AR: what a monster leaves is gone a second after it goes off the screen, and a new monster never comes on top of it.
+- Live AR: no shadows ("shade 1" brings them back).
+- Live AR: steadier. 8.0 still lost one picture in nine, because the screen's refresh has a clock of its own, and its monsters trailed by a picture and a half. The drawing now goes to the screen at the same moment after every camera picture, and carries a number in the corner of the left bar that the recorder reads back: so the goggles know how long it takes to be seen, look exactly that far ahead, and move out of the way of the refresh.
+- Fixed: some greys of the ammo crates were see-through.
+
 ## 8.0
 - Live AR: steadier monsters. They are drawn exactly once for every picture of the camera, always in time for the same refresh of the screen. Before, about one picture in ten came too late: the monster stood still, then jumped.
-- Live AR: a better guess of where the monster will be when its picture is seen. It was looking 3.2 pictures ahead for something that takes 2, which made a small quad's shaking bigger. The new one is fitted to two recorded flights. Replayed on them, monsters shake about 25% less against the wall and sit 30% closer to their place. Not flown yet.
+- Live AR: a better guess of where the monster will be when its picture is seen. It was looking 3.2 pictures ahead for something that takes 2, which made a small quad's shaking bigger. The new one is fitted to two recorded flights. Flown: they shake 20% less, from closer by.
 - Live AR: a size and a distance for each monster, "wall 4 eye 0.17 0.34" in room.txt: 17 cm tall, 34 cm under the marker. Its blood, embers and chunks shrink with it, and its fireballs start small.
 
 ## 7.9

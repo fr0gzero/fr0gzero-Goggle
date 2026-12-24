@@ -154,17 +154,18 @@ const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f) {
         }
     return &out;
 }
-const ad_sprite *fx_ball(bool blue, float size, uint32_t ms) {
+const ad_sprite *fx_ball(int colour, float size, uint32_t ms) {
     enum { B = 24 };
     static uint8_t px[B * B];
     static const uint32_t FIRE[STEPS + 1] = {0, 0xff5a0c02, 0xff9c1c04, 0xffd63a08, 0xfff8620e, 0xffff8e1c, 0xffffb832, 0xffffdc5c, 0xfffff2a0, 0xfffffbe0, 0xffffffff};
     static const uint32_t PLASMA[STEPS + 1] = {0, 0xff06104e, 0xff0a1c88, 0xff1234c8, 0xff1e58f4, 0xff3a86ff, 0xff62b0ff, 0xff92d2ff, 0xffc4ecff, 0xffe8faff, 0xffffffff};
-    static uint32_t pal[2][256];
+    static const uint32_t ACID[STEPS + 1] = {0, 0xff04300a, 0xff08500e, 0xff0e7a14, 0xff1ca61c, 0xff3ccc2c, 0xff6ce84a, 0xff9cf870, 0xffccffa0, 0xffeeffd8, 0xffffffff};
+    static uint32_t pal[3][256];
     static ad_sprite out = {{{B, px}}, 1, pal[0]};
     (void)size;
     if (!ready) start();
-    memcpy(pal[0], FIRE, sizeof FIRE), memcpy(pal[1], PLASMA, sizeof PLASMA);
-    out.pal = pal[blue], ad_fresh[0].px = px, ad_fresh[0].box[0] = ad_fresh[0].box[1] = 0, ad_fresh[0].box[2] = ad_fresh[0].box[3] = B;
+    memcpy(pal[0], FIRE, sizeof FIRE), memcpy(pal[1], PLASMA, sizeof PLASMA), memcpy(pal[2], ACID, sizeof ACID);
+    out.pal = pal[colour], ad_fresh[0].px = px, ad_fresh[0].box[0] = ad_fresh[0].box[1] = 0, ad_fresh[0].box[2] = ad_fresh[0].box[3] = B;
     const int up = (int)(ms / 7), side = (int)(ms / 23);
     for (int y = 0; y < B; y++) {
         const uint8_t *w = lump + ((y * 4 + up) % N) * N, *g = grain + ((y + up) % N) * N;

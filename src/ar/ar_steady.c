@@ -12,16 +12,12 @@ static const float TUNE[4][2] = AS_TUNE;
 static const uint8_t WHICH[6] = {0, 0, 1, 2, 2, 3};
 #define STEP_US 16667.0f
 
-/* What is drawn now is on the screen two pictures after the camera's (measured on hdz_0340 and hdz_0342: the monster answers to the wall's motion
- * of two pictures ago). Following speeds that far ahead makes a small quad's shaking bigger, so this is fitted to the shaking itself: the place
+/* What is drawn now is seen two or three pictures after the camera's. Following speeds that far ahead makes a small quad's shaking bigger, so this is fitted to the shaking itself: the place
  * two (three, four) pictures on, out of the last eight readings. Each row adds up to 1. 8100 pictures of 5-1; fitted on either flight it does
  * as well on the other */
 static const float NEXT[3][8] = {{0.8286f, 0.5720f, 0.1515f, -0.0965f, -0.1395f, -0.1478f, -0.1006f, -0.0677f},
                                  {0.8805f, 0.6471f, 0.2094f, -0.0835f, -0.2105f, -0.1809f, -0.1760f, -0.0860f},
                                  {0.9310f, 0.7096f, 0.2413f, -0.0912f, -0.2142f, -0.2256f, -0.2143f, -0.1366f}};
-#ifndef AS_FAR
-#define AS_FAR 2.0f   /* distance and tilt: this many pictures ahead */
-#endif
 
 static void turn(const float w[3], const float R[9], float o[9]) {   /* o = exp(w) R */
     const float a = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), s = a > 1e-6f ? sinf(a) / a : 1, c = a > 1e-6f ? (1 - cosf(a)) / (a * a) : .5f;
@@ -109,9 +105,10 @@ bool ar_steady_at(const ar_steady *s, uint64_t t_us, ar_se3 *out) {
     for (int i = 0; i < 3; i++) out->t[i] = P[i] - (out->R[3 * i] * s->X[0] + out->R[3 * i + 1] * s->X[1] + out->R[3 * i + 2] * s->X[2]);
     return true;
 }
-bool ar_steady_next(const ar_steady *s, int old, ar_se3 *out) {
-    if (!ar_steady_at(s, s->t + (uint64_t)(((float)old + AS_FAR) * STEP_US), out)) return false;
-    if (s->nh < 8 || old < 0 || old > 2) return true;   /* only just seen: by its speed */
+bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out) {
+    if (!ar_steady_at(s, s->t + (uint64_t)((float)ahead * STEP_US), out)) return false;
+    const int old = ahead < 2 ? 0 : ahead - 2;
+    if (s->nh < 8 || old > 2) return true;   /* only just seen: by its speed */
     float X[3] = {0, 0, 0};
     for (int i = 0; i < 3; i++) X[i] = out->R[3 * i] * s->X[0] + out->R[3 * i + 1] * s->X[1] + out->R[3 * i + 2] * s->X[2];
     const float d = X[2] + out->t[2];

@@ -17,5 +17,5 @@ typedef struct {
 } ar_steady;
 void ar_steady_step(ar_steady *s, const ar_se3 *p, uint64_t t_us, const float X[3]);   /* every newly tracked picture */
 bool ar_steady_at(const ar_steady *s, uint64_t t_us, ar_se3 *out);
-bool ar_steady_next(const ar_steady *s, int old, ar_se3 *out);   /* for the picture being drawn now. old: how many pictures the newest reading is behind the camera, 0 to 2 */
+bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out);   /* so many pictures after the newest reading, 1 or more */
 #endif

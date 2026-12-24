@@ -1,7 +1,8 @@
 # fr0gOS live AR: spread the markers out anywhere, a floating monster under each. Nothing to measure.
 # Black square 170 mm, flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
-# wall <marker> <monster>    eye or maw. A dead one leaves ammo, but only for a gun that is empty
-# wall <marker> <monster> <height> <gap>    the same, but this tall and hanging this far under the black square, in metres: wall 0 eye 0.17 0.34
+# wall <marker> <monster>    eye, maw, skull or guard. A dead one leaves ammo for a gun that is empty, or a health pack if you are badly hurt
+# wall <marker> <monster> <height> <gap> <right> <out>    the same, but this tall and this far under the black square, and if you like moved to the
+#      right and out from the wall (less than 0: behind it, as in a doorway). Metres: wall 0 guard 0.25 0.2 0 -0.03
 lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
 up 0 1 0
 unit 1
@@ -14,7 +15,7 @@ trigger 9
 weapons 10
 # what the monsters are made of: 24 = big cubes, 48 = small ones. shade: they throw a shadow on the wall. skin: the sprite's own fine picture on the cubes
 cubes 48
-shade 1
+shade 0
 skin 1
 gun 1
 flat 1

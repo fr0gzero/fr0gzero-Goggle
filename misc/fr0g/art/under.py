@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """fr0gOS live AR: what is under the monsters' skin (drawn here from nothing: bone, meat, eye sockets), and the pieces they come apart in.
 Both lie on the 48 x 48 grid of cubes. Written behind the art that art5.py and pack_rest.py put in art.bin:
-"FRU1", uint32 sum of the bytes that follow, then for the eye and for the maw 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
-colour shows, like its teeth) and 48 x 48 piece numbers (1..11; up to 7 are limbs, which come off altogether). Run after pack_rest.py; running it again
+"FRU2", uint32 sum of the bytes that follow, then for the eye, the maw, the skull and the guard 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
+colour shows, like its teeth) and 48 x 48 piece numbers (1..11; up to 7 are limbs, which come off altogether). Run after pack_rest.py and art6.py; running it again
 replaces what it wrote.
 
-    python3 -I misc/fr0g/art/under.py <art.bin> <art5.inc> [preview.png]
+    python3 -I misc/fr0g/art/under.py <art.bin> <art5.inc> <art6.inc> [preview.png]
 """
 import re, struct, sys
 import numpy as np
 
 N = 48
 blob = open(sys.argv[1], "rb").read()
-inc = open(sys.argv[2]).read()
+inc = open(sys.argv[2]).read() + open(sys.argv[3]).read()
 n = struct.unpack("<I", blob[4:8])[0]
 art = np.frombuffer(blob, np.uint8, n, 12)
-i = blob.rfind(b"FRU1")
-if i > 0 and len(blob) - i == 8 + 4 * N * N:
-    blob = blob[:i]
+for tag, kinds in ((b"FRU1", 2), (b"FRU2", 4)):
+    i = blob.rfind(tag)
+    if i > 0 and len(blob) - i == 8 + 2 * kinds * N * N:
+        blob = blob[:i]
 
 
 def sprite(name):  # its first picture, 48 cubes tall, as colours
@@ -154,14 +155,84 @@ def maw():
     return px, c, o, nearest(z)
 
 
+def skull():   # it is one already: a dome over a burning mouth, and claws below
+    px, c = sprite("AR_SKULL")
+    on = px > 0
+    z = np.zeros((N, N), int)
+    z[on & (Y < 17)] = 10
+    z[on & (Y >= 17)] = 11
+    z[on & (X < 17) & (Y >= 13) & (Y < 32)] = 8
+    z[on & (X >= 31) & (Y >= 13) & (Y < 32)] = 9
+    z[on & (Y < 13) & (X < 19)] = 1
+    z[on & (Y < 13) & (X >= 29)] = 2
+    claw = on & (Y >= 32)
+    for k, (a, b) in enumerate(((0, 18), (18, 24), (24, 30), (30, 48))):
+        z[claw & (X >= a) & (X < b)] = 3 + k
+    o = meat(24, 22)
+    e = ell(24, 18, 13.5, 12)
+    bone(o, e < 1, .95 - 1.5 * e ** .5 + .35 * (18 - Y) / 12)
+    for s in (-1, 1):
+        o[ell(24 + s * 5.5, 20, 3.4, 3) < 1] = HOLE
+        bone(o, abs(ell(24 + s * 5.5, 20, 4.6, 4.2) - 1) < .25, .5 - .1 * (Y - 18))
+        o[ell(24 + s * 5.5, 20.4, 1.3, 1.2) < 1] = WET
+    o[(ell(24, 24, 1.8, 2) < 1) & (abs(X - 23.5) > .6)] = HOLE
+    j = (Y >= 27) & (Y < 32) & (abs(X - 23.5) < 7.5)
+    bone(o, j, .6 - .2 * (Y - 27))
+    o[j & (X.astype(int) % 3 == 1)] = HOLE
+    crack(o, 20, 8, 9, .2, 1), crack(o, 31, 11, 8, -.6, .8)
+    return px, c, o, nearest(z)
+
+
+def guard():   # a skeleton in armour: skull, ribs, spine, hips, and a bone in every limb
+    px, c = sprite("AR_GUARD")
+    on = px > 0
+    x0, x1 = np.argwhere(on)[:, 1].min(), np.argwhere(on)[:, 1].max()
+    mid = (x0 + x1 + 1) / 2
+    top, low = np.argwhere(on)[:, 0].min(), np.argwhere(on)[:, 0].max() + 1
+    h = low - top
+    y = lambda f: top + f * h
+    z = np.zeros((N, N), int)
+    z[on & (X < mid)] = 8
+    z[on & (X >= mid)] = 9
+    z[on & (Y < y(.22)) & (abs(X - mid + .5) < 6)] = 10
+    z[on & (Y >= y(.52)) & (Y < y(.68))] = 11
+    z[on & (Y < y(.55)) & (X < mid - 9)] = 1                                   # arms, with the shoulder plates
+    z[on & (Y < y(.55)) & (X >= mid + 9)] = 2
+    z[on & (Y >= y(.68)) & (X < mid)] = 3                                      # shins and feet
+    z[on & (Y >= y(.68)) & (X >= mid)] = 4
+    z[on & (Y < y(.055)) & (X < mid)] = 5                                      # horns
+    z[on & (Y < y(.055)) & (X >= mid)] = 6
+    z[on & (Y >= y(.16)) & (Y < y(.24)) & (abs(X - mid + .5) < 3)] = 7         # jaw
+    o = meat(mid, y(.35))
+    e = ell(mid, y(.11), 5.6, h * .10)
+    bone(o, e < 1, .95 - 1.3 * e ** .5)
+    for s in (-1, 1):
+        o[ell(mid + s * 2.6, y(.11), 1.5, 1.6) < 1] = HOLE
+        for a, b, w in (((3, .27), (11.5, .24), 1.5), ((11.5, .24), (12.5, .42), 1.4), ((12.5, .42), (10, .55), 1.2), ((3.5, .60), (7, .76), 1.8), ((7, .76), (6, .97), 1.5)):   # collar, arm, forearm, thigh, shin
+            p, q = np.array((mid + s * a[0], y(a[1]))), np.array((mid + s * b[0], y(b[1])))
+            d = q - p
+            t = np.clip(((X + .5 - p[0]) * d[0] + (Y + .5 - p[1]) * d[1]) / (d @ d), 0, 1)
+            r = np.hypot(X + .5 - p[0] - t * d[0], Y + .5 - p[1] - t * d[1])
+            bone(o, r < w * (1 + .45 * (abs(t - .5) > .4)), .8 - r / w)
+    for k in range(5):                                                         # ribs
+        a = ell(mid, y(.27 + .055 * k), 8.5 - .5 * k, 3)
+        bone(o, (abs(a - 1) < .30) & (Y + .5 > y(.27 + .055 * k)), .7 - .07 * abs(X - mid))
+    v = (abs(X + .5 - mid) < 1.3) & (Y >= y(.22)) & (Y < y(.60))
+    bone(o, v, .3 + .5 * (Y.astype(int) % 2))
+    a = ell(mid, y(.60), 6.5, 2.6)
+    bone(o, a < 1, .7 - a)
+    crack(o, mid - 1, y(.03), 5, .2, 1)
+    return px, c, o, nearest(z)
+
+
 data, shots = b"", []
-for px, c, o, z in (eye(), maw()):
+for px, c, o, z in (eye(), maw(), skull(), guard()):
     assert z.min() > 0 and set(np.unique(o)) <= {0, *range(247, 256)}
     data += o.astype(np.uint8).tobytes() + z.astype(np.uint8).tobytes()
     shots.append((px, c, o, z))
-open(sys.argv[1], "wb").write(blob + b"FRU1" + struct.pack("<I", sum(data) & 0xffffffff) + data)
+open(sys.argv[1], "wb").write(blob + b"FRU2" + struct.pack("<I", sum(data) & 0xffffffff) + data)
 print("under the skin:", len(data), "bytes")
-if len(sys.argv) > 3:
+if len(sys.argv) > 4:
     import cv2
     G = {247: (0x3a, 4, 4), 248: (0x6e, 10, 10), 249: (0xa3, 0x14, 0x14), 250: (0xd8, 0x36, 0x2a), 251: (0x5a, 0x40, 0x30), 252: (0x9a, 0x7a, 0x56), 253: (0xd2, 0xb8, 0x8c), 254: (0xf2, 0xe4, 0xc0), 255: (0x12, 8, 8)}
     out = []
@@ -175,4 +246,4 @@ if len(sys.argv) > 3:
         for t in (a, u):
             t[px == 0] = (90, 90, 90)
         out.append(np.hstack([a, u, w]))
-    cv2.imwrite(sys.argv[3], cv2.resize(np.vstack(out)[..., ::-1].astype(np.uint8), None, fx=12, fy=12, interpolation=cv2.INTER_NEAREST))
+    cv2.imwrite(sys.argv[4], cv2.resize(np.vstack(out)[..., ::-1].astype(np.uint8), None, fx=12, fy=12, interpolation=cv2.INTER_NEAREST))

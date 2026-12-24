@@ -314,7 +314,12 @@ static void *show_proc(void *arg) {
     uint64_t quiet = 0;   // since when there has been nothing on the layer
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
-    uint32_t gi = 0, ticked = 0, behind = 0;
+    uint32_t gi = 0, ticked = 0, behind = 0, took = 3000, on_time = 0;
+    uint32_t serial = 0, tick_of[16] = {0}, code_was = 99, codes = 0, held = 0, all_codes = 0, all_held = 0, moved = 0;   // the drawings' numbers
+    int wait_us = room.wait_us, early = 0, tried[2] = {0};
+    float score[2] = {0};   // 0 = not tried
+    uint32_t sum_d = 0;
+    float delay = 2.4f;   // pictures from the camera to the screen and back, as measured
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
     uint64_t cpu0 = cpu_us();
@@ -322,12 +327,13 @@ static void *show_proc(void *arg) {
     while (on) {
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
-        // One drawing for every picture of the camera, always in time for the same refresh of the screen: as soon as the tracker has read the picture,
-        // and if it takes too long, without it, from the readings before. Drawing whenever the tracker was done missed the refresh for one picture in
-        // ten: the monster stood still for a picture and then jumped
-        const uint32_t tick = sh->tick, since = (uint32_t)now - tick;
-        const bool clock = since < 100000, read = sh->pic == tick;
-        const bool due = clock ? tick != ticked && (read || since >= (uint32_t)room.wait_us) : now - t_draw >= 20000;   // no camera: carry on alone
+        // One drawing for every picture of the camera, and it goes to the screen the same time after that picture, to a fraction of a millisecond. The
+        // screen's refresh runs by a clock of its own: a copy that comes now early, now late falls now before it and now behind, and then the monster
+        // stands still for a picture and jumps (one picture in ten, hdz_0342 and 0343). So: start just early enough to be done in time, with the
+        // newest reading there is by then, whether the tracker has got to this picture or not
+        const uint32_t tick = sh->tick, since = (uint32_t)now - tick, start = (uint32_t)wait_us > took + 4300 ? (uint32_t)wait_us - took - 300 : 4000;
+        const bool clock = since < 100000;
+        const bool due = clock ? tick != ticked && since >= start : now - t_draw >= 20000;   // no camera: carry on alone
         if ((q & 1) || (q == seen && !due)) {
             usleep(500);
             continue;
@@ -362,10 +368,28 @@ static void *show_proc(void *arg) {
         if (!due)
             continue;   // the tracker was late, that picture has been drawn already: it only counts for the next one
         ticked = tick, t_draw = now;
+        if (clock && sh->code < 16 && tick_of[sh->code]) {   // which drawing was on the camera's newest picture?
+            const uint32_t code = sh->code, d = (tick - tick_of[code] + 8333) / 16667;
+            if (d > 0 && d < 8) {
+                delay += ((float)d - delay) * .12f;
+                codes++, all_codes++, sum_d += d;
+                if (code == code_was)
+                    held++, all_held++;
+            }
+            code_was = code;
+            if (codes >= 120) {   // two moments to choose from, 2.8 ms apart. When drawings get lost, the copy falls right on the screen's refresh; and one of the two may be seen a picture sooner
+                const int other = !early;
+                score[early] = (float)sum_d / (float)codes + 10 * (float)held / (float)codes, tried[other]++;
+                const bool poor = held >= 5 || score[early] > 2.5f, stale = !score[other] || tried[other] > 12;
+                if (poor && (stale || score[other] + .3f < score[early]))
+                    early = other, tried[early] = 0, moved++, wait_us = room.wait_us - (early ? 2800 : 0);
+                codes = held = sum_d = 0;
+            }
+        }
         if (ok) {
             const int old = clock ? (int)((tick - (uint32_t)m.t + 8333) / 16667) : 0;   // pictures since the one this was read from
             behind += old > 0;
-            if (!(old <= 2 ? ar_steady_next(&steady, old, &pose) : ar_steady_at(&steady, steady.t + (uint64_t)(old + 2) * 16667, &pose)))
+            if (!ar_steady_next(&steady, old + (delay < 2 ? 2 : (int)(delay + .5f)), &pose))
                 ar_motion_at(&m, now + lead, &pose);
         }
         if (sh->frames != live_n)
@@ -415,6 +439,17 @@ static void *show_proc(void *arg) {
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, GH / 2, &p);
+        if (clock) {
+            uint64_t t = ar_now_us();
+            const uint32_t d = (uint32_t)(t - now);
+            took = d > took ? (took + d) / 2 : took - (took - d) / 16;
+            took = took > 8000 ? 8000 : took;
+            const uint64_t at = now - since + (uint64_t)wait_us;
+            on_time += t <= at + 300;
+            for (; t < at; t = ar_now_us())
+                if (at - t > 250)
+                    usleep((useconds_t)(at - t - 200));
+        }
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
         bool red;
@@ -500,6 +535,14 @@ static void *show_proc(void *arg) {
                 if (from >= 0)
                     sync_rows(2 * from, 2 * to + 2), c3 = ar_now_us();
             }
+            if (video && game.gun && clock && fb_row[AR_CODE_Y] && fb_row[AR_CODE_Y + AR_CODE_N - 1]) {   // its number, always at the same place on the glass, wherever the screen shift has put the HUD
+                serial = (serial + 1) & 15, tick_of[serial] = tick;
+                const uint32_t bits = serial | (~serial & 15) << 4;
+                for (int y = AR_CODE_Y; y < AR_CODE_Y + AR_CODE_N; y++)
+                    for (int x = 0; x < 8 * AR_CODE_N; x++)
+                        ((uint32_t *)fbdev.fb_mem)[y * W + AR_CODE_X + x] = bits >> x / AR_CODE_N & 1 ? 0xff404040u : 0xff000000u;
+                sync_rows(AR_CODE_Y, AR_CODE_Y + AR_CODE_N);
+            }
         }
         // The gun moves with the screen, not the room: tell the tracker where it has been lately (the camera's picture runs a few behind)
         guns[gi++ % 14] = game.gun_box;
@@ -508,9 +551,9 @@ static void *show_proc(void *arg) {
             all = ad_join(all, guns[i]);
         int16_t *o = (int16_t *)sh->box[0];
         o[0] = (int16_t)(2 * all.x0), o[1] = (int16_t)(2 * all.y0), o[2] = (int16_t)(2 * all.x1), o[3] = (int16_t)(2 * all.y1);
-        for (int k = 0; k < 3; k++) {   // the ammo counter, the message and the health don't move about: a box each, held a little longer than they show
-            static ad_box last[3];
-            static uint64_t at[3];
+        for (int k = 0; k < 4; k++) {   // the ammo counter, the message, the health and the warning don't move about: a box each, held a little longer than they show
+            static ad_box last[4];
+            static uint64_t at[4];
             if (game.hud_box[k].x1 > game.hud_box[k].x0)
                 last[k] = game.hud_box[k], at[k] = now;
             const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
@@ -524,14 +567,14 @@ static void *show_proc(void *arg) {
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
-            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u\n", (double)n * 1e6 / (double)(now - t_log),
-                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind);
+            fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
             int lm, lw, ln;
             if (fr0g_trig_lag(&lm, &lw, &ln))
                 fr0g_note(AR_DIR "/show.txt", "trigger: from the radio; the OSD is %d ms behind it, worst %d, %d pulls and releases\n", lm, lw, ln);
             else if (pull_from)
                 fr0g_note(AR_DIR "/show.txt", "trigger: from the %s\n", pull_from == 1 ? "radio" : "OSD");
-            cpu0 = cpu_us(), part_px = 0, behind = 0;
+            cpu0 = cpu_us(), part_px = 0, behind = on_time = all_held = all_codes = 0;
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }
     }

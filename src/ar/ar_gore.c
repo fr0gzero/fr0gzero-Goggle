@@ -8,7 +8,7 @@ enum { DEEP = AD_GORE, DARK, RED, WET, SHADE, DULL, BONE, PALE, HOLE };   /* mea
 enum { ASH = AD_GORE - 12, HOT, WHITE = HOT + 9, CHAR };   /* burning: glowing ash, the embers dark to white, charred */
 #define SKIN 14          /* a cut deeper than this shows meat, */
 #define MEAT 44          /* and deeper than this whatever is under it */
-static uint8_t UNDER[2][GO_N * GO_N], PIECE[2][GO_N * GO_N], HALF[2][GO_N * GO_N / 4];
+static uint8_t UNDER[GO_KINDS][GO_N * GO_N], PIECE[GO_KINDS][GO_N * GO_N], HALF[GO_KINDS][GO_N * GO_N / 4];
 static uint8_t NOISE[GO_N * GO_N];
 static uint8_t NOW[GO_N * GO_N], THICK[GO_N * GO_N], LIGHT[GO_N * GO_N];   /* the body with its wounds, as go_dress made it last */
 static bool ready;
@@ -16,11 +16,11 @@ static bool ready;
 bool go_load(const uint8_t *b, uint32_t n) {
     uint32_t sum = 0, want;
     ready = false;
-    if (n != 8 + 4 * GO_N * GO_N || memcmp(b, "FRU1", 4)) return false;
+    if (n != 8 + 2 * GO_KINDS * GO_N * GO_N || memcmp(b, "FRU2", 4)) return false;
     memcpy(&want, b + 4, 4);
     for (uint32_t i = 8; i < n; i++) sum += b[i];
     if (sum != want) return false;
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < GO_KINDS; k++) {
         memcpy(UNDER[k], b + 8 + k * 2 * GO_N * GO_N, GO_N * GO_N), memcpy(PIECE[k], b + 8 + (k * 2 + 1) * GO_N * GO_N, GO_N * GO_N);
         for (int i = 0; i < GO_N * GO_N; i++) {
             if (PIECE[k][i] >= GO_ZONES) return false;
@@ -42,7 +42,7 @@ bool go_load(const uint8_t *b, uint32_t n) {
 }
 bool go_ready(void) { return ready; }
 const uint32_t *go_pal(int kind, const uint32_t *pal) {
-    static uint32_t p[2][256];
+    static uint32_t p[GO_KINDS][256];
     static const uint32_t GORE[9] = {0xff3a0404, 0xff6e0a0a, 0xffa31414, 0xffd8362a, 0xff5a4030, 0xff9a7a56, 0xffd2b88c, 0xfff2e4c0, 0xff120808};
     static const uint32_t HEAT[12] = {0xff2a100a, 0xff3a0702, 0xff6a1004, 0xff9a1d05, 0xffc93409, 0xffee5a10, 0xffff8a1e, 0xffffb63a, 0xffffdb6a, 0xfffff3b0, 0xffffffff, 0xff160a08};
     if (!p[kind][AD_GORE]) memcpy(p[kind], pal, sizeof p[kind]), memcpy(p[kind] + AD_GORE, GORE, sizeof GORE), memcpy(p[kind] + ASH, HEAT, sizeof HEAT);

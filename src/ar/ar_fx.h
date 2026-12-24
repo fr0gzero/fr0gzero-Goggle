@@ -14,7 +14,7 @@ typedef struct {
 /* the picture to draw instead: s with the effect in it. size: height on screen, px. Good until the next call. */
 const ad_sprite *fx_make(const ad_sprite *s, float size, const fx_state *f);
 /* a ball of fire (or of blue plasma) on its way: made fresh every frame, flickering. n x n art for one of `size` px on screen */
-const ad_sprite *fx_ball(bool blue, float size, uint32_t ms);
+const ad_sprite *fx_ball(int colour, float size, uint32_t ms);
 uint8_t fx_lump(int x, int y);               /* 0..255 in soft patches, every value equally often; 96 x 96, then again */
 bool fx_solid(float here, int x, int y);     /* is this pixel still there, for small things that only thin out */
 /* a cracked visor: one more crack each time you are hit, up to three at once. It holds a moment, then closes up from its tips and is gone.

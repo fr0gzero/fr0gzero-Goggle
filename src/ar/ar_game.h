@@ -9,11 +9,12 @@
 #define AG_SHELLS 8                          /* full loads: you start with them, and a pick-up fills that gun up again */
 #define AG_BULLETS 100
 #define AG_ROCKETS 5
-typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_KINDS } ag_kind;
+typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
 typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
-typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these */
+typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
 typedef struct {                             /* a fireball on its way */
-    bool on, blue, missed;
+    bool on, missed;
+    uint8_t colour;                          /* fire, plasma, acid */
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
     uint32_t burst_at;                       /* it has hit something; 0 = still flying */
     uint32_t at;                             /* ms: thrown */
@@ -34,6 +35,8 @@ typedef struct {
     float drop[3];                           /* shells it left behind when it died, and since when they lie there; 0 = none */
     uint32_t drop_at;
     ag_weapon drops;                         /* which gun it is for */
+    bool treat, plain;                       /* it is here in the monster's place; the next one to come is a monster, whatever you need */
+    uint32_t drop_seen;                      /* when it was last on the screen; 0 = not yet */
     bool gibbed;                             /* blown to bits: there is no body */
     uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
     float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
@@ -86,13 +89,18 @@ typedef struct {
     bool down;                               /* killed: over_at says when */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
-    ad_box hud_box[3];                       /* ammo counter, message, health: they sit still on the screen, so the tracker has to know */
+    ad_box hud_box[4];                       /* ammo counter, message, health, the warning: they sit still on the screen, so the tracker has to know */
     uint32_t cubes;                          /* loose cubes in the air, for the logs */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
     ad_box box[AG_BOXES];             /* what each monster, and the gun, covered in the last frame */
     int nbox, shown;                         /* the first `shown` boxes are monsters */
 } ar_game;
 #define AG_BALL_HURTS 20
+#define AG_HURT_HP 50                        /* below this they drop health packs */
+#define AG_LOW_HP 30                         /* below this the warning stays on the screen */
+#define AG_MED_HP 50                         /* what a health pack gives */
+#define AG_TREAT_MS 30000                    /* one that hangs there instead of a monster waits this long to be found */
+#define AG_LEFT_MS 1000                      /* what they leave is gone once it has been off the screen this long */
 #define AG_DOWN_MS 7000                      /* killed: a new run starts by itself after this long, so the message never stays in the way */
 #define AG_GAT_MS 100                        /* minigun: one bullet every so often; MK5-1's LEDs run at the same pace */
 #define AG_SPIN_MS 200                       /* and this long to spin up first */
