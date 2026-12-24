@@ -1180,7 +1180,7 @@ static void hud_tick(lv_timer_t *tm);
 static void tick(lv_timer_t *tm) {
     const uint64_t a = now_us();
     cpu_from = cpu_us();
-    {   // 7.4: everything is worked out and drawn 30 times a second; in between, only the sticks move, and not even those while he fights
+    {   // 7.4: everything is worked out and drawn 30 times a second; in between, only the sticks move
         static bool between;
         between = !between && in_view && !BOOT.show && lvgl_is_partial();
         if (between) {

@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-24 22:20 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.3. Two round panels (fr0g_ar_cowl.c), sticks always on, red muzzle flash, keys, police HUD (fr0g_police.c), two search levels in the tracker.
+Tested: on a PC only. Partial drawing gives the same picture as full drawing in 2400 of 2400 frames, both themes, going in and out of police. Address sanitizer clean. 600,000 random frames of the game without a broken rule. Tracker replay: hdz_0334 2.5% to 39.1% of frames, hdz_0345 and hdz_0347 unchanged.
+Next / needs Tom: install and fly. 5-1's 4.7 is not flashed.
+
 ## 2026-12-24 18:45 AEDT - Claude - STATUS: done
 Tested: Tom installed and flew 8.2 (c4e8aa4) with his own radio: "runs good, love it". Released as live-ar/release-8.2 in fr0gOS.
 Next / needs Tom: someone on stock ELRS to try the OSD trigger.

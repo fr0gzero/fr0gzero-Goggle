@@ -180,6 +180,11 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     static blob B[24000];
     const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / 6, th = h / 6;
     int nr = 0, found = 0;
+    /* How dark is black? Between the darkest and the brightest nearby. A small, blurred marker's frame is a good bit lighter than that: at 45% it falls
+     * apart, at 60% it holds. But one that hangs in a dark place grows into it at 60%. So: one search this way, the next that way (8.2's two recorded
+     * flights: found in 26% more pictures on MK5-1, twice as many of the smallest) */
+    static bool turn;
+    const int cut = (turn = !turn) ? 60 : 45;
     /* darkest and brightest of every 6 x 6 tile: six rows squeezed into one first (16 pixels per instruction), then sideways */
     for (int ty = 0; ty < th; ty++) {
         uint8_t mn[SW], mx[SW];
@@ -214,7 +219,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
                 int a = cl[tx], b = ch[tx];
                 if (tx) a = cl[tx - 1] < a ? cl[tx - 1] : a, b = ch[tx - 1] > b ? ch[tx - 1] : b;
                 if (tx + 1 < tw) a = cl[tx + 1] < a ? cl[tx + 1] : a, b = ch[tx + 1] > b ? ch[tx + 1] : b;
-                memset(thr + tx * 6, b - a < 22 ? 0 : a + (b - a) * 45 / 100 + 1, 6);
+                memset(thr + tx * 6, b - a < 22 ? 0 : a + (b - a) * cut / 100 + 1, 6);
             }
         }
         for (int x = 0; x < SW; x++) dark[x] = p[x] < thr[x] ? 255 : 0;
@@ -258,7 +263,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     for (int c = 0; c < nr && found < max; c++) {
         const blob b = B[c];
         const int bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-        if (b.n < 40 || bw < 10 || bh < 10 || bw > 5 * bh || bh > 5 * bw || b.x0 < 2 || b.y0 < 2 || b.x1 > w - 3 || b.y1 > h - 3 || b.n < bw * bh / 6) continue;
+        if (b.n < 20 || bw < 7 || bh < 7 || bw > 5 * bh || bh > 5 * bw || b.x0 < 2 || b.y0 < 2 || b.x1 > w - 3 || b.y1 > h - 3 || b.n < bw * bh / 6) continue;
         /* four corners: farthest from the middle, farthest from that, then farthest either side of that diagonal */
         const float mx = (float)(b.x0 + b.x1) * .5f, my = (float)(b.y0 + b.y1) * .5f;
         float P[4][2] = {{0}}, d0 = -1, d1 = -1, d2 = 0, d3 = 0;
@@ -283,7 +288,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
                     }
                 }
             }
-        if (d1 < 100 || d2 > -.25f * d1 * .5f || d3 < .25f * d1 * .5f) continue;   /* too thin for a square */
+        if (d1 < 60 || d2 > -.25f * d1 * .5f || d3 < .25f * d1 * .5f) continue;   /* too thin for a square */
         float u[4], v[4], r;
         for (int i = 0; i < 4; i++) u[i] = P[i][0], v[i] = P[i][1];   /* 0,1,2,3 is clockwise on screen (y down) by construction of the signs */
         const ar_img *use = im;

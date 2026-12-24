@@ -50,6 +50,7 @@ typedef struct {
     bool shade, skin;          /* the monsters throw a shadow on the wall; the sprite's own fine picture on the cubes */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
+    int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     float reach;               /* metres: how close to fly to pick shells up */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;

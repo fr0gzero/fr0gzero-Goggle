@@ -2,6 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 8.3
+Not flown yet: tested on a PC with the real drawing code over a recorded flight.
+- Live AR: health, kills, keys, score, ammo and guns on two round panels in the bottom corners, over the prop guards and the front lights. They stay up when the gun changes. "panels" in room.txt: 1 while you fight, 2 always, 0 the old small ones.
+- Live AR: every fourth kill is a key, blue, yellow, red. All three fill health and every gun.
+- The stick displays are always drawn, in a fight too. The motors and the log go dark there instead.
+- Live AR: the muzzle flash is red.
+- Live AR: the marker search tries two contrast levels in turn. More markers found in one dark recording, no change in two others.
+- MK5-1: a police HUD. With the quad's lights on police the monster game stops, and the goggles show a light bar in step with the quad's own flashes, two turning beacons, a tape at the start, and the frog in red and blue light. Back off police, the game carries on where it was.
+- MK5-1's own firmware is 4.7: a gun's light is red, and on police the trigger does nothing to the lights.
+
 ## 8.2
 - Live AR: the trigger for stock ELRS and stock Betaflight, made over and on by default. Betaflight's own OSD item "RC channels" prints the switches' values, HDZero sends them as text beside the video, and the goggles read the trigger and the gun switch from there and hide the numbers. Three lines in the Betaflight CLI, no modified firmware anywhere. It takes the place of 7.8's way by the OSD profile, which made other OSD items blink out while you fire. The rest of 8.2 is flown (24 December); this trigger has only been tested in simulation.
 - Live AR: "osd_trigger 2" in room.txt uses the OSD even when the radio itself is heard, to try it out.
