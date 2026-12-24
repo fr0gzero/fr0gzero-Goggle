@@ -40,6 +40,7 @@ typedef struct {
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     float reach;               /* metres: how close to fly to pick shells up */
+    bool osd_trigger;          /* shoot by the OSD profile's name, for stock ELRS; off unless asked for */
     bool gun, flat;
     bool ok;
 } ar_room;

@@ -33,6 +33,7 @@
 #include "ar/ar_game.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
+#include "core/fr0g_alive.h"
 #include "core/fr0g_note.h"
 #include "core/fr0g_trigger.h"
 #include "util/time.h"
@@ -184,6 +185,7 @@ static uint32_t ago(uint32_t at) {
     return on && at ? (uint32_t)(d < 0 ? 0 : d) : 1u << 30;
 }
 fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill), ago(ev_got), ago(ev_hurt), ev_gun, ev_weapon, on ? ev_light : 0}; }
+volatile bool fr0g_ar_osd_trigger;
 bool fr0g_ar_on(void) { return on; }
 static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
 bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
@@ -384,10 +386,17 @@ static void *show_proc(void *arg) {
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         if (ok)
             game.wall = wall;
-        const fr0g_trig_t pull = fr0g_trig(time_ms(), fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], fr0g_radio_ch[room.weapon_ch - 1], game.ammo);
-        game.next = (ag_weapon)pull.weapon;
-        const bool trig = pull.fire;
-        pull_from = pull.from ? pull.from : pull_from;
+        fr0g_beat[ALIVE_GAME]++;
+        // MK5-1's right trim is the gun in his hands, always: left 2000 = minigun, right 1508 = rocket launcher, anything else = shotgun. The quad's
+        // LEDs go by the very same rule (fr0gOS 4.6 on MK5-1), so the light always fits the gun
+        const float w3 = fr0g_radio_ch[room.weapon_ch - 1];
+        game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
+        bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
+        if (room.osd_trigger) {
+            const fr0g_trig_t pull = fr0g_trig(time_ms(), fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo);
+            game.next = (ag_weapon)pull.weapon, trig = pull.fire;
+            pull_from = pull.from ? pull.from : pull_from;
+        }
         const uint64_t c0 = ar_now_us();
         if (!layer) {
             want = true;
@@ -564,7 +573,9 @@ void fr0g_ar_start(void) {
         return;
     }
     fr0g_ar_snd_start();
+    fr0g_ar_osd_trigger = room.osd_trigger;
     on = true;
+    fr0g_alive_start();
     pthread_t t;
     pthread_create(&t, NULL, show_proc, NULL);
     LOGI("fr0g AR: %d markers, %d monsters", room.ntag, room.nmon);

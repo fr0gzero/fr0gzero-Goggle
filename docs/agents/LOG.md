@@ -12,6 +12,9 @@ Format:
 
 ---
 
+## 2026-12-24 - Claude - 7.9: OSD trigger off by default, black box
+Tom's 7.8 flight: no gun, no monsters. Logs: our recorder ran but was never asked to record; no radio or arming seen; one boot wrote no log lines at all. Read 7.8's changes and its machine code without finding a fault, so 7.9 takes them out of the way (osd_trigger 0) and adds src/core/fr0g_alive.c.
+
 ## 2026-12-24 - Claude - 7.8: trigger without our ELRS builds
 Asked by Tom. src/core/fr0g_trigger.c (new) reads Betaflight's OSD PROFILE NAME item from the OSD text (msp_displayport.c, update_osd). AUX VALUE was the first idea, but Betaflight refreshes it once a second. The profile name is drawn afresh on every OSD update, and adjrange function 29 lets a switch pick the profile. Setup: fr0gOS repo, live-ar/STOCK_TRIGGER.md.
 Checked on a PC: OSD frames through the real parser in both HD grids, taps, a held middle, link loss, both ways in at once. Not tried on a quad; the delay is unknown.

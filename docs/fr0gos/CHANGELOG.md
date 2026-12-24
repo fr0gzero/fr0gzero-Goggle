@@ -2,6 +2,11 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.9
+- 7.8 flown once: nothing happened at the markers. The goggles never recorded and logged neither radio nor quad. Cause not found yet. Do not fly 7.8.
+- The trigger for stock ELRS is off unless room.txt says "osd_trigger 1". Without it the OSD text and the radio take the same way through the program as in 7.7.
+- A black box in the AR folder: alive.txt (what the goggles see, every few seconds) and crash.txt (where the program died).
+
 ## 7.8
 - Live AR: a trigger for stock ELRS and stock Betaflight, no modified radio or backpack firmware. A switch picks the OSD profile, the OSD shows its name, and the goggles read that text: OSD_1 nothing, OSD_3 fire, OSD_2 held for a quarter of a second changes gun. Two quick taps change gun too. The name is hidden from the picture. HDZero only; not tried on a quad yet.
 - The radio's own channels still come first when they are there. If both are, show.txt says how many milliseconds the OSD is behind.

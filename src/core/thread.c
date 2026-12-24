@@ -1,3 +1,4 @@
+#include "core/fr0g_alive.h"
 #include "thread.h"
 
 #include <assert.h>
@@ -236,6 +237,7 @@ static void *thread_peripheral(void *ptr) {
 
             g_latency_locked = (bool)Get_VideoLatancy_status();
             check_source_signal(record_vtmg_change);
+            fr0g_beat[ALIVE_WATCH]++;
             record_vtmg_change = 0;
         }
         j++;

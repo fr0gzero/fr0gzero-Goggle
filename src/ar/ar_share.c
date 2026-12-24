@@ -63,6 +63,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->shade = id != 0;
         else if (sscanf(l, "skin %d", &id) == 1)
             r->skin = id != 0;
+        else if (sscanf(l, "osd_trigger %d", &id) == 1)
+            r->osd_trigger = id != 0;
         else if (sscanf(l, "gun %d", &id) == 1)
             r->gun = id != 0;
         else if (sscanf(l, "respawn_ms %d", &id) == 1 && id >= 400 && id <= 60000)

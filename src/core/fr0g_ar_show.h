@@ -5,6 +5,7 @@
 #define FR0G_AR_X0 160    // the picture, in a 1280 wide screen: nothing is drawn outside it
 #define FR0G_AR_X1 1120
 void fr0g_ar_start(void);
+extern volatile bool fr0g_ar_osd_trigger;
 bool fr0g_ar_on(void);
 // for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none)
 typedef struct {

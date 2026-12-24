@@ -1,3 +1,4 @@
+#include "core/fr0g_alive.h"
 #include "fr0g_hud.h"
 #include "fr0g_hud_int.h"
 #include "core/app_state.h"
@@ -1162,6 +1163,7 @@ static uint64_t now_us(void) {
 }
 static void perf_note(uint64_t a, uint64_t b, uint64_t c) {   // started, worked out, drawn
     const uint32_t gap = perf.last ? (uint32_t)(c - perf.last) : 0, d = (uint32_t)(c - b);
+    fr0g_beat[ALIVE_HUD]++;
     perf.last = c, perf.t0 = perf.t0 ? perf.t0 : c, perf.cpu += cpu_us() - cpu_from;
     perf.n++, perf.late += gap > 25000, perf.gap_max = gap > perf.gap_max ? gap : perf.gap_max;
     perf.think += (uint32_t)(b - a), perf.draw += d, perf.draw_max = d > perf.draw_max ? d : perf.draw_max, perf.px += lvgl_handed_px();

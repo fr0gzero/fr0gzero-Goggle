@@ -5,7 +5,9 @@ lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0
 up 0 1 0
 unit 1
 lead_ms 45
-# the trigger's channel, for radios with the fr0gOS ELRS build. With stock ELRS the OSD profile is the trigger: see live-ar/STOCK_TRIGGER.md in the fr0gOS repository
+# the trigger's channel, for radios with the fr0gOS ELRS build. With stock ELRS, put 1 here instead and see
+# live-ar/STOCK_TRIGGER.md in the fr0gOS repository (in testing)
+osd_trigger 0
 trigger 9
 # the guns, by the right trim (channel 10): left = minigun, right = rocket launcher, anything else = shotgun
 weapons 10

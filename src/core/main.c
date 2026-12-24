@@ -12,6 +12,7 @@
 #include <minIni.h>
 
 #include "ar/ar_share.h"
+#include "core/fr0g_alive.h"
 #include "core/fr0g_ar_show.h"
 #include "core/fr0g_hud.h"
 #include "lang/language.h"
@@ -150,6 +151,7 @@ void lvgl_init() {
 }
 
 int main(int argc, char *argv[]) {
+    fr0g_alive_crash();
     pthread_mutex_init(&lvgl_mutex, NULL);
 
 #ifdef EMULATOR_BUILD
@@ -226,6 +228,7 @@ int main(int argc, char *argv[]) {
     // 10. Execute main loop
     g_init_done = 1;
     for (;;) {
+        fr0g_beat[ALIVE_MAIN]++;
         pthread_mutex_lock(&lvgl_mutex);
         main_menu_update();
         sleep_reminder();
