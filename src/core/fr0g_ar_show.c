@@ -442,7 +442,7 @@ static void *show_proc(void *arg) {
             case AGE_BURST: fr0g_ar_snd_play(ARS_THUD, 25, 120), fr0g_ar_snd_play(ARS_DIE, 60, 110), fr0g_ar_snd_play(ARS_BURST, 190, 190); break;
             case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
             case AGE_RIP: fr0g_ar_snd_play(ARS_BURST, 20, 120); break;
-            case AGE_FALL: fr0g_ar_snd_play(ARS_BURST, 0, 90), fr0g_ar_snd_play(ARS_THUD, 120, 110); break;
+            case AGE_BURN: fr0g_ar_snd_play(ARS_BURN, 160, 190); break;   // it goes up in flames
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
             case AGE_BOX:

@@ -2,6 +2,13 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.7
+- Live AR: a dead monster burns away where it hangs. The fire eats it from the last wound outwards, black at the edge and glowing in the cracks, and it goes up in tiny embers that drift, cool and flash out. The skull that hung there and the cloud of cubes are gone. The wounds, the deformation and the limbs that come off are as they were.
+- Live AR: a monster killed by a rocket is blown into three big chunks, with bone and ribs in them. They tumble, bleed and burn out.
+- Live AR: far less flying about. Pieces that are shot off throw fewer cubes that stay near the wall, no cube gets big in front of the camera, and the rocket's explosion throws 34 small ones instead of 90.
+- Live AR: a sound for the fire.
+- Live AR: the dark side of a bright cube could come out in the see-through grey. Fixed.
+
 ## 7.6
 - Live AR: the monsters come apart. Every shot takes cubes out of them where it hits: skin, then meat, then the skull. Hit one place often enough and that piece comes off, a horn, a claw or half a face; halfway to dead they have always lost at least one limb. They are thrown about by what hits them, and they drip.
 - Live AR: a dead monster loses its skin from the wound outwards, its skull hangs there a moment with the eye still in it, and falls to bits. The maw ends in a last burst of fire.

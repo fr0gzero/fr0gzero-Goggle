@@ -598,7 +598,7 @@ ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c) {
     const int z = size < 1.5f ? 1 : (int)lrintf(size), x0 = (int)lrintf(x - (float)z * .5f), y0 = (int)lrintf(y - (float)z * .5f), t = z >= 3 ? (z + 2) / 5 : 0;
     ad_box b = {x0 < p->clip.x0 ? p->clip.x0 : x0, y0 < p->clip.y0 ? p->clip.y0 : y0, x0 + z > p->clip.x1 ? p->clip.x1 : x0 + z, y0 + z > p->clip.y1 ? p->clip.y1 : y0 + z};
     if (b.x1 <= b.x0 || b.y1 <= b.y0) return (ad_box){0, 0, 0, 0};
-    const uint32_t up = clear_of_key(0xff000000u | ((c >> 1 & 0x7f7f7f) + 0x606060)), side = 0xff000000u | (c >> 1 & 0x7f7f7f);
+    const uint32_t up = clear_of_key(0xff000000u | ((c >> 1 & 0x7f7f7f) + 0x606060)), side = clear_of_key(0xff000000u | (c >> 1 & 0x7f7f7f));
     c = clear_of_key(c);
     for (int v = b.y0; v < b.y1; v++)
         for (int u = b.x0; u < b.x1; u++) p->px[v * p->stride + u] = v < y0 + t ? up : u >= x0 + z - t ? side : c;

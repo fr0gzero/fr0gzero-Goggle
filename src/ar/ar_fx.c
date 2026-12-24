@@ -52,6 +52,10 @@ bool fx_solid(float here, int x, int y) {
     if (!ready) start();
     return here >= 1 || cloud[(y & 63) * N + (x & 63)] < here * 256;
 }
+uint8_t fx_lump(int x, int y) {
+    if (!ready) start();
+    return lump[y % N * N + x % N];
+}
 static float ease(float a, float b, float x) {
     const float t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
     return t * t * (3 - 2 * t);

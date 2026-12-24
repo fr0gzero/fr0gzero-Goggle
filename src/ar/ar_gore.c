@@ -1,13 +1,16 @@
 #include "ar_gore.h"
+#include "ar_fx.h"
 
 #include <math.h>
 #include <string.h>
 
 enum { DEEP = AD_GORE, DARK, RED, WET, SHADE, DULL, BONE, PALE, HOLE };   /* meat, bone, and the dark inside */
+enum { ASH = AD_GORE - 12, HOT, WHITE = HOT + 9, CHAR };   /* burning: glowing ash, the embers dark to white, charred */
 #define SKIN 14          /* a cut deeper than this shows meat, */
 #define MEAT 44          /* and deeper than this whatever is under it */
 static uint8_t UNDER[2][GO_N * GO_N], PIECE[2][GO_N * GO_N], HALF[2][GO_N * GO_N / 4];
 static uint8_t NOISE[GO_N * GO_N];
+static uint8_t NOW[GO_N * GO_N], THICK[GO_N * GO_N], LIGHT[GO_N * GO_N];   /* the body with its wounds, as go_dress made it last */
 static bool ready;
 
 bool go_load(const uint8_t *b, uint32_t n) {
@@ -41,7 +44,8 @@ bool go_ready(void) { return ready; }
 const uint32_t *go_pal(int kind, const uint32_t *pal) {
     static uint32_t p[2][256];
     static const uint32_t GORE[9] = {0xff3a0404, 0xff6e0a0a, 0xffa31414, 0xffd8362a, 0xff5a4030, 0xff9a7a56, 0xffd2b88c, 0xfff2e4c0, 0xff120808};
-    if (!p[kind][AD_GORE]) memcpy(p[kind], pal, sizeof p[kind]), memcpy(p[kind] + AD_GORE, GORE, sizeof GORE);
+    static const uint32_t HEAT[12] = {0xff2a100a, 0xff3a0702, 0xff6a1004, 0xff9a1d05, 0xffc93409, 0xffee5a10, 0xffff8a1e, 0xffffb63a, 0xffffdb6a, 0xfffff3b0, 0xffffffff, 0xff160a08};
+    if (!p[kind][AD_GORE]) memcpy(p[kind], pal, sizeof p[kind]), memcpy(p[kind] + AD_GORE, GORE, sizeof GORE), memcpy(p[kind] + ASH, HEAT, sizeof HEAT);
     return p[kind];
 }
 void go_clear(go_wounds *w) {
@@ -87,23 +91,51 @@ void go_break(go_wounds *w, int kind, int z) {
                 }
         }
 }
-void go_peel(go_wounds *w, int kind, float u, float v, float from, float far, void (*off)(void *, int, int, bool), void *me) {
-    if (!ready) return;
-    w->any = true;
+#define RIM 26          /* how wide the glowing edge is, */
+#define BLACK 62        /* and the charred part ahead of it, in steps of 255 for the whole body */
+static const uint8_t *order(float u, float v) {   /* when each cube goes: from the last wound outwards, but in patches */
+    static uint8_t o[GO_N * GO_N];
+    static float at[2] = {-9, -9};
+    if (at[0] == u && at[1] == v) return o;
+    at[0] = u, at[1] = v;
     for (int y = 0; y < GO_N; y++)
         for (int x = 0; x < GO_N; x++) {
-            const int i = y * GO_N + x;
-            const float d = hypotf(((float)x + .5f) / GO_N - u, ((float)y + .5f) / GO_N - v) + (float)NOISE[i] * .0005f;
-            if (d >= far || d < from) continue;
-            const bool limb = PIECE[kind][i] <= GO_LIMBS && UNDER[kind][i] < SHADE;   /* the spine stays on */
-            const uint8_t to = limb ? 255 : (uint8_t)(MEAT + 6 + (NOISE[i] & 7));
-            if (w->cut[i] >= to) continue;
-            w->cut[i] = to, off(me, x, y, limb);
+            const float d = hypotf(((float)x + .5f) / GO_N - u, ((float)y + .5f) / GO_N - v);
+            o[y * GO_N + x] = (uint8_t)(fminf(1, d * 1.25f) * 125 + (float)fx_lump(2 * x, 2 * y) * .44f + (float)(NOISE[y * GO_N + x] & 15));
         }
+    return o;
+}
+static int front(float t) { return (int)(t * (255 + RIM + BLACK)) - RIM - BLACK; }
+void go_burn(ad_body *b, float u, float v, float t, uint32_t ms) {
+    if (b->art->px != NOW || b->art->n != GO_N) return;
+    const uint8_t *o = order(u, v);
+    const int f = front(t), beat = (int)(ms / 45);
+    for (int i = 0; i < GO_N * GO_N; i++) {
+        if (!NOW[i]) continue;
+        const int w = o[i] - f;
+        if (w >= RIM + BLACK) continue;
+        if (w < 0) { NOW[i] = THICK[i] = 0; continue; }
+        const int q = (NOISE[i] + beat * 37) & 63;   /* it flickers */
+        if (w < RIM) {
+            const int h = WHITE - w * 8 / RIM - (q < 18);
+            NOW[i] = (uint8_t)(h < HOT + 1 ? HOT + 1 : h);
+            THICK[i] = (uint8_t)(1 + (THICK[i] - 1) * (w + 8) / (RIM + 8));   /* thinner and thinner */
+        } else if (NOISE[i] * BLACK > (w - RIM) * 256) {   /* black, the more the nearer the fire is, with cracks that glow */
+            const bool crack = ((fx_lump(2 * (i % GO_N) + 31, 2 * (i / GO_N) + 17) >> 3) & 3) == 0;
+            NOW[i] = (uint8_t)(crack ? HOT + 1 + (q >> 4) : NOISE[i] & 1 ? CHAR : ASH);
+        }
+    }
+}
+void go_burnt(const go_wounds *w, int kind, const uint8_t *px, float u, float v, float from, float to, void (*off)(void *, int, int), void *me) {
+    if (!ready) return;
+    const uint8_t *o = order(u, v);
+    const int a = front(from), b = front(to);
+    for (int i = 0; i < GO_N * GO_N; i++)
+        if (px[i] && o[i] >= a && o[i] < b && !(PIECE[kind][i] <= GO_LIMBS && w->cut[i] > 200)) off(me, i % GO_N, i / GO_N);
 }
 void go_dress(const go_wounds *w, int kind, const ad_body *a, const uint8_t *in, ad_body *o) {
-    static uint8_t px[GO_N * GO_N], deep[GO_N * GO_N], lit[GO_N * GO_N];
-    static ad_art art = {0, px};
+    uint8_t *px = NOW, *deep = THICK, *lit = LIGHT;
+    static ad_art art = {0, NOW};
     const int n = a->art->n, z = GO_N / n, levels = 7 * n / 24;
     const uint8_t *under = z == 1 ? UNDER[kind] : HALF[kind];
     for (int y = 0; y < n; y++)
