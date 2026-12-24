@@ -14,7 +14,7 @@ Format:
 
 ## 2026-12-24 17:35 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.2. src/core/fr0g_trigger.c now reads the switches' values from Betaflight's "RC channels" OSD item (osd_rcchannels = 8,8,9,9) instead of the OSD profile's name; "Aux value" won't do, Betaflight renews it once a second only. The beeper is out of fr0g_ar_snd.c, the headphone jack stays.
-Tested: the trigger on a PC through the real OSD parser, with lost rows, moved and missing numbers, other text and rubbish. 8.1 has been flown: 0 to 3 of 600 pictures missed.
+Tested: the trigger on a PC through the real OSD parser, with lost rows, moved and missing numbers, values past 1000 as ELRS sends them, other text and rubbish. 8.1 has been flown: 0 to 3 of 600 pictures missed.
 Next / needs Tom: a quad on stock ELRS to try the trigger with.
 
 ## 2026-12-24 - Claude - 8.1: skull, guard, health packs, measured delay

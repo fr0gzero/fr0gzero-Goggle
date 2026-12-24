@@ -9,12 +9,12 @@
 
 static uint16_t text[ROWS][COLS];                       // only the OSD's thread touches this
 static int at_row = -1, at_end;                         // where the four numbers stand: the first one's row, and the column of their last digit
-static volatile int osd_trig, osd_gun;                  // -1000 to 1000
+static volatile int osd_trig, osd_gun;                  // -1000 to 1000, about
 static volatile bool found, two;                        // two: the gun has a switch of its own
 static volatile uint32_t row_ms, bad_ms;
 static uint32_t apart;                                  // since when the two differ. For a moment they always do, while one half has come in and the other hasn't
 
-// "%5d" ending at column e, -1000 to 1000
+// "%5d" ending at column e. -1000 to 1000 is 1000 to 2000 us, but ELRS goes from 988 to 2012, and Betaflight prints that as it is
 static bool number(const uint16_t *l, int e, int *v) {
     if (e < 4 || e >= COLS || l[e] < '0' || l[e] > '9' || (e + 1 < COLS && l[e + 1] != ' '))
         return false;
@@ -27,18 +27,19 @@ static bool number(const uint16_t *l, int e, int *v) {
         if (l[i] != ' ')
             return false;
     *v = x;
-    return x >= -1000 && x <= 1000;
+    return x >= -1250 && x <= 1250;
 }
+static bool near(int a, int b) { return a - b <= 8 && b - a <= 8; }   // a channel can tremble by one or two
 static bool four(int r, int e, uint32_t ms) {   // the trigger twice, the gun switch twice
     int v[4];
     for (int i = 0; i < 4; i++)
         if (!number(text[r + i], e, &v[i]))
             return false;
-    if (v[0] != v[1] || v[2] != v[3])
+    if (!near(v[0], v[1]) || !near(v[2], v[3]))
         return false;
     if (at_row < 0 && v[0] > -900 && v[0] < 900)
         return false;   // to be found, the trigger must be at one end: four noughts in someone's OSD are no switches
-    if (v[0] == v[2])
+    if (near(v[0], v[2]))
         apart = 0;
     else if (!apart)
         apart = ms;
