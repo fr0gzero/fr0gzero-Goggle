@@ -34,6 +34,8 @@
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
 #include "core/fr0g_note.h"
+#include "core/fr0g_trigger.h"
+#include "util/time.h"
 #include "core/fr0g_hud.h"
 
 #define W  1280
@@ -47,6 +49,7 @@
 
 extern FBDEV fbdev;
 extern volatile float fr0g_radio_ch[16];
+uint32_t fr0g_rs_age(void);   // fr0g_tlm.c
 
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on, want;       // want: the monsters are waiting for the screen
@@ -310,7 +313,7 @@ static void *show_proc(void *arg) {
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
     uint32_t gi = 0, seen_q = 0;
-    int steady_wall = -1;
+    int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
     uint64_t cpu0 = cpu_us();
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
@@ -381,11 +384,10 @@ static void *show_proc(void *arg) {
         game.gun = room.gun && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         if (ok)
             game.wall = wall;
-        // MK5-1's right trim is the gun in his hands, always: left 2000 = minigun, right 1508 = rocket launcher, anything else = shotgun. The quad's
-        // LEDs go by the very same rule (fr0gOS 4.6 on MK5-1), so the light always fits the gun
-        const float w3 = fr0g_radio_ch[room.weapon_ch - 1];
-        game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
-        const bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
+        const fr0g_trig_t pull = fr0g_trig(time_ms(), fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], fr0g_radio_ch[room.weapon_ch - 1], game.ammo);
+        game.next = (ag_weapon)pull.weapon;
+        const bool trig = pull.fire;
+        pull_from = pull.from ? pull.from : pull_from;
         const uint64_t c0 = ar_now_us();
         if (!layer) {
             want = true;
@@ -508,6 +510,11 @@ static void *show_proc(void *arg) {
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u\n", (double)n * 1e6 / (double)(now - t_log),
                       n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes);
+            int lm, lw, ln;
+            if (fr0g_trig_lag(&lm, &lw, &ln))
+                fr0g_note(AR_DIR "/show.txt", "trigger: from the radio; the OSD is %d ms behind it, worst %d, %d pulls and releases\n", lm, lw, ln);
+            else if (pull_from)
+                fr0g_note(AR_DIR "/show.txt", "trigger: from the %s\n", pull_from == 1 ? "radio" : "OSD");
             cpu0 = cpu_us(), part_px = 0;
             n = 0, wsum = part[0] = part[1] = part[2] = part[3] = 0, wmax = 0, late = 0, shown_n = 0, box_n = 0, t_log = ar_now_us();
         }

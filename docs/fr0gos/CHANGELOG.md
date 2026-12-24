@@ -2,6 +2,11 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 7.8
+- Live AR: a trigger for stock ELRS and stock Betaflight, no modified radio or backpack firmware. A switch picks the OSD profile, the OSD shows its name, and the goggles read that text: OSD_1 nothing, OSD_3 fire, OSD_2 held for a quarter of a second changes gun. Two quick taps change gun too. The name is hidden from the picture. HDZero only; not tried on a quad yet.
+- The radio's own channels still come first when they are there. If both are, show.txt says how many milliseconds the OSD is behind.
+- The trigger lets go when nothing has been heard from the radio or the OSD for a second. It used to keep its last position.
+
 ## 7.7
 - Live AR: a dead monster burns away where it hangs. The fire eats it from the last wound outwards, black at the edge and glowing in the cracks, and it goes up in tiny embers that drift, cool and flash out. The skull that hung there and the cloud of cubes are gone. The wounds, the deformation and the limbs that come off are as they were.
 - Live AR: a monster killed by a rocket is blown into three big chunks, with bone and ribs in them. They tumble, bleed and burn out.

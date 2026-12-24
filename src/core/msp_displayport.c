@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "fr0g_trigger.h"
 #include "osd.h"
 #include "util/time.h"
 
@@ -476,6 +477,7 @@ void clear_screen() {
 }
 
 void update_osd(uint16_t *line_buf, uint8_t row) {
+    fr0g_trig_row(line_buf, HD_HMAX, fr0g_ar_on(), time_ms());   // live AR: the OSD profile's name can be the trigger
     memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
     osd_signal_update();
 }

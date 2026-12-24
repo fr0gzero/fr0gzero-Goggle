@@ -12,6 +12,10 @@ Format:
 
 ---
 
+## 2026-12-24 - Claude - 7.8: trigger without our ELRS builds
+Asked by Tom. src/core/fr0g_trigger.c (new) reads Betaflight's OSD PROFILE NAME item from the OSD text (msp_displayport.c, update_osd). AUX VALUE was the first idea, but Betaflight refreshes it once a second. The profile name is drawn afresh on every OSD update, and adjrange function 29 lets a switch pick the profile. Setup: fr0gOS repo, live-ar/STOCK_TRIGGER.md.
+Checked on a PC: OSD frames through the real parser in both HD grids, taps, a held middle, link loss, both ways in at once. Not tried on a quad; the delay is unknown.
+
 ## 2026-12-24 - Claude - 7.7: burn-off deaths, rocket gibs
 Tom flew 7.6 in both cube sizes: tracking and speed good, liked the wounds, disliked the skull and the cube cloud. Changed (branch fr0g-ar): go_burn/go_burnt in ar_gore.c, BIT_EMBER and the CHUNK lumps in ar_game.c, calmer cubes everywhere, ARS_BURN in sounds.bin (new file needed on the card; art.bin unchanged). Checked: 168 fights on PC with sanitizers and as ARM code, game rules in both sizes, cost model 2.6 / 3.4 ms a picture (7.6: 2.9 / 3.1). Not flown yet.
 Also: Live AR 7.2, the last build flown before the voxels, is up as a download in the fr0gOS repo, live-ar/release-7.2.
