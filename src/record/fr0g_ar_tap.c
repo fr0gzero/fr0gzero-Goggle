@@ -110,7 +110,7 @@ static void *grab_proc(void *arg) {
                 uint8_t *to = T.buf[slot] + r * PW, row[PW];
                 memcpy(to, y + r * stride + PX, PW), memcpy(to + PW, y + (r + 1) * stride + PX, PW);
                 if (c)
-                    memcpy(row, c + r / 2 * stride + PX, PW), ar_green(to, row, PW, vu), ar_green(to + PW, row, PW, vu);
+                    memcpy(row, c + r / 2 * stride + PX, PW), ar_green(to, to + PW, row, PW, vu);
             }
         const uint64_t pts = fr.VFrame.mpts;
         if (AW_MPI_VI_ReleaseFrame(T.dev, T.chn, &fr) != SUCCESS)

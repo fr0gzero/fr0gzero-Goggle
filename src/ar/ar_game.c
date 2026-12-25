@@ -1214,7 +1214,7 @@ static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *fr
 }
 /* little left in it: it staggers, and waits to be flown into */
 static void reels(ar_game *g, ag_monster *m, uint32_t ms) {
-    if (!m->alive || m->stag_at || m->hp <= 0 || m->hp * 100 > KIND[m->kind].hp * AG_STAGGER) return;
+    if (!m->through || !m->alive || m->stag_at || m->hp <= 0 || m->hp * 100 > KIND[m->kind].hp * AG_STAGGER) return;
     m->stag_at = ms ? ms : 1, m->ram_ms = 0, m->wind_at = m->fire_at = 0;
     say(g, AGE_STAGGER);
 }
@@ -1273,18 +1273,18 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
             m->ram_ms = ms ? ms : 1;
         } else {
             const uint32_t age = ms - m->ram_ms;
-            if (!m->ram_ms || age > 450) continue;
+            if (!m->ram_ms || age > 700) continue;
             for (int k = 0; k < 3; k++) r[k] = m->ram_r[k] + v[k] * (float)age * .001f;
         }
         for (int k = 0; k < 3; k++) d += r[k] * r[k], rv += r[k] * v[k], vv += v[k] * v[k];
         d = sqrtf(d);
         const float speed = sqrtf(vv), closing = d > 1e-3f ? -rv / d : speed;
         bool hit;
-        if (here) hit = d < .35f * g->unit || (d < AG_RAM_M * g->unit && closing > .4f * g->unit);
-        else {   /* out of sight: did the line it was on go through it? */
-            const float t = vv > 1e-6f ? -rv / vv : 0, miss = sqrtf(fmaxf(0, d * d - t * t * vv));
-            hit = speed > .8f * g->unit && miss < .6f * g->unit && (d < AG_RAM_M * g->unit || t <= 0);
-        }
+        /* t: seconds until it is as near as it gets, going on like this; miss: how near that is. This close its markers are often out of the picture, so what
+         * was last seen goes on for a moment, but only if you were nearly there */
+        const float t = vv > 1e-6f ? -rv / vv : 0, miss = sqrtf(fmaxf(0, d * d - t * t * vv)), was = sqrtf(m->ram_r[0] * m->ram_r[0] + m->ram_r[1] * m->ram_r[1] + m->ram_r[2] * m->ram_r[2]);
+        if (here) hit = d < AG_RAM_M * g->unit || (closing > .5f * g->unit && miss < .45f * g->unit && t < .06f);
+        else hit = speed > .7f * g->unit && was < 1.1f * g->unit && miss < .5f * g->unit && (d < AG_RAM_M * g->unit || t < .03f);
         if (hit) ram(g, i, ms, p);
     }
 }
@@ -1307,7 +1307,7 @@ static void rocket_step(ar_game *g, uint32_t ms) {
         for (int q = 0; q < 3; q++) { const float e = X[q] + g->up[q] * m->tall * .5f - g->rocket.b[q]; d += e * e; }
         d = sqrtf(d) / g->unit;
         if (d >= AG_BLAST_M) continue;
-        const bool fresh = !m->stag_at && m->hp * 100 > KIND[m->kind].hp * AG_STAGGER;
+        const bool fresh = m->through && !m->stag_at && m->hp * 100 > KIND[m->kind].hp * AG_STAGGER;
         m->hurt_at = ms ? ms : 1, m->hp -= d < .45f ? 16 : (int)(9 * (1 - d / AG_BLAST_M)) + 1;   /* two in the middle leave an eye or a maw staggering */
         if (fresh && m->hp <= 0) m->hp = 1;
         reels(g, m, ms);
@@ -1740,7 +1740,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             const int hits = !m->alive || m->beam < .5f ? 0 : g->gun ? blast(g, m, &off, &KIND[m->kind].art[4], &at[ord[k]], &fl[ord[k]], &so, ax, ay, ms, gat ? 1 : 10, gat ? 8 : 23)   /* against the flinch it goes into, so every mark sits on the body */
                                           : fl[ord[k]].ok ? ad_hit_flat(art, &fl[ord[k]], ax, ay) : ad_hit(art, &at[ord[k]], ax, ay);
             if (!hits) continue;
-            const bool fresh = !m->stag_at && m->hp * 100 > KIND[m->kind].hp * AG_STAGGER;
+            const bool fresh = m->through && !m->stag_at && m->hp * 100 > KIND[m->kind].hp * AG_STAGGER;
             m->hurt_at = ms ? ms : 1, m->hp -= hits;
             if (fresh && m->hp <= 0) m->hp = 1;   /* never past the staggering: he is to have his chance */
             reels(g, m, ms);

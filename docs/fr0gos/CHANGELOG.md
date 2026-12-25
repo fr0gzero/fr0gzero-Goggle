@@ -2,8 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 8.6
+## 8.7
 Not flown yet: tested on a PC with the real tracker, game and drawing code over a recorded flight.
+- Live AR: monsters you can fly through have markers of their own, "gate" and "over" in room.txt, red sheets in docs/fr0gos/markers. Only those, and the ones on a box, stagger and can be rammed. The ones on a wall just die.
+- Live AR: a ram kill happens 35 cm from the camera, it was 85.
+- Live AR: the game no longer stops for a tenth of a second when it happens.
+- Live AR: reading markers in green takes less time.
+- Live AR: each place of the gun switch is a gun again ("weapon_cycle 1" for the other way). On the Pocket the trims and the wheel do the stepping, so the quad's muzzle flash knows the gun too.
+
+## 8.6
+Flown 25 December 2026.
 - Live AR: monsters stagger at half health, and flash red.
 - Live AR: a bit more health for every monster, and rockets do less: three in the middle for an eye or a maw.
 - Live AR: 16 shells, 200 bullets and 10 rockets, twice as many as before. Ammo drops for any gun that is less than half full, and now and then for one that is not quite full.

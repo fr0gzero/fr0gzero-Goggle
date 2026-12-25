@@ -6,23 +6,29 @@
 #include <arm_neon.h>
 #endif
 
-void ar_green(uint8_t *y, const uint8_t *c, int n, bool v_first) {
+void ar_green(uint8_t *y, uint8_t *y1, const uint8_t *c, int n, bool v_first) {
     enum { KV = 90, KU = 44 };   /* of 128 */
 #ifdef __ARM_NEON
     const int8x8_t kv = vdup_n_s8(KV), ku = vdup_n_s8(KU);
+    const int8x16_t none = vdupq_n_s8(0);
     const uint8x8_t mid = vdup_n_u8(128);
-    for (int x = 0; x < n; x += 16, c += 16, y += 16) {
+    for (int x = 0; x < n; x += 16, c += 16, y += 16, y1 += 16) {
         const uint8x8x2_t q = vld2_u8(c);
         const int8x8_t v = vreinterpret_s8_u8(veor_u8(q.val[!v_first], mid)), u = vreinterpret_s8_u8(veor_u8(q.val[v_first], mid));
-        const int16x8_t s = vshrq_n_s16(vmlal_s8(vmull_s8(v, kv), u, ku), 7);
-        const int16x8x2_t two = vzipq_s16(s, s);
-        const uint8x16_t a = vld1q_u8(y);
-        vst1q_u8(y, vcombine_u8(vqmovun_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(a))), two.val[0])), vqmovun_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(a))), two.val[1]))));
+        const int8x8_t s = vqshrn_n_s16(vmlal_s8(vmull_s8(v, kv), u, ku), 7);
+        const int8x8x2_t two = vzip_s8(s, s);
+        const int8x16_t w = vcombine_s8(two.val[0], two.val[1]);
+        const uint8x16_t less = vreinterpretq_u8_s8(vmaxq_s8(w, none)), more = vreinterpretq_u8_s8(vqnegq_s8(vminq_s8(w, none)));   /* one of the two is always 0 */
+        vst1q_u8(y, vqsubq_u8(vqaddq_u8(vld1q_u8(y), more), less));
+        vst1q_u8(y1, vqsubq_u8(vqaddq_u8(vld1q_u8(y1), more), less));
     }
 #else
     for (int x = 0; x < n; x++) {
-        const int v = c[(x & ~1) + !v_first] - 128, u = c[(x & ~1) + v_first] - 128, g = y[x] - ((KV * v + KU * u) >> 7);
-        y[x] = (uint8_t)(g < 0 ? 0 : g > 255 ? 255 : g);
+        const int v = c[(x & ~1) + !v_first] - 128, u = c[(x & ~1) + v_first] - 128;
+        int s = (KV * v + KU * u) >> 7;
+        s = s > 127 ? 127 : s < -127 ? -127 : s;
+        const int g = y[x] - s, h = y1[x] - s;
+        y[x] = (uint8_t)(g < 0 ? 0 : g > 255 ? 255 : g), y1[x] = (uint8_t)(h < 0 ? 0 : h > 255 ? 255 : h);
     }
 #endif
 }

@@ -39,7 +39,7 @@ static int kind_of(const char *k) { return k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->panels = 1, r->green = r->cycle = true, r->wait_us = 13500;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->panels = 1, r->green = true, r->wait_us = 13500;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -50,6 +50,7 @@ bool ar_room_load(ar_room *r, const char *path) {
         int id;
         unsigned mask;
         char k[16];
+        bool over = false;
         if (sscanf(l, "lens %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8)
             r->lens = (ar_lens){v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}}, lens = 1;
         else if (sscanf(l, "up %f %f %f", v, v + 1, v + 2) == 3)
@@ -82,13 +83,14 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->respawn_ms = id;
         else if (sscanf(l, "weapons %d", &id) == 1 && id >= 5 && id <= 16)
             r->weapon_ch = id;
-        else if (sscanf(l, "wall %d %15s", &id, k) == 2 && r->ntag < AR_TAGS && r->nmon < AR_MONS && id >= 0 && id < 100) {
+        else if ((sscanf(l, "wall %d %15s", &id, k) == 2 || (over = sscanf(l, "over %d %15s", &id, k) == 2)) && r->ntag < AR_TAGS && r->nmon < AR_MONS && id >= 0 && id < 100) {
             // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
             static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
             float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
             r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
+            r->mon_through[r->nmon] = over;   // "over": the marker is over an opening and the monster stands in it
             r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0;   // another monster every time, or something for one of the guns
-            const int kd = kind_of(k), more = sscanf(l, "wall %*d %*s %f %f %f %f", v, v + 1, v + 2, v + 3);
+            const int kd = kind_of(k), more = sscanf(l, "%*s %*d %*s %f %f %f %f", v, v + 1, v + 2, v + 3);
             if (kd > 2)
                 m[1] = -(.28f + BODY[kd].tall * (float)(48 - BODY[kd].top) / 48);
             if (more >= 2 && v[0] >= .08f && v[0] <= 3 && v[1] >= -.5f && v[1] <= 3) {   // its height, and the gap between the black square and its top; then how far to the right, and how far out from the wall (less than 0: behind it, as in a doorway). Metres
@@ -101,11 +103,11 @@ bool ar_room_load(ar_room *r, const char *path) {
             }
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
-        } else if (strncmp(l, "ring ", 5) == 0) {
+        } else if (strncmp(l, "ring ", 5) == 0 || strncmp(l, "gate ", 5) == 0) {   // a gate: the same, round an opening to fly through
             // ring <monster> <width> <height> <markers>: four round the monster (top left, top right, bottom left, bottom right) or two either side of it.
             // Metres between the middles of the sheets. Near enough is fine: the tracker works out where they really hang
             int m[4];
-            const int n = sscanf(l, "ring %15s %f %f %d %d %d %d", k, v, v + 1, m, m + 1, m + 2, m + 3) - 3;
+            const int n = sscanf(l, "%*s %15s %f %f %d %d %d %d", k, v, v + 1, m, m + 1, m + 2, m + 3) - 3;
             bool ok = (n == 2 || n == 4) && v[0] >= .3f && v[0] <= 3 && v[1] >= 0 && v[1] <= 3 && r->ntag + n <= AR_TAGS && r->nmon < AR_MONS;
             for (int i = 0; i < n && ok; i++) ok = m[i] >= 0 && m[i] < 100;
             if (!ok)
@@ -116,6 +118,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
             const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
+            r->mon_through[r->nmon] = l[0] == 'g', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0;
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (strncmp(l, "cube ", 5) == 0 || strncmp(l, "box ", 4) == 0) {
@@ -147,7 +150,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             const int kd = kind_of(k);
             const float row = BODY[kd].tall / 48;
             const float at[7] = {0, hangs ? -H - .04f - row * (float)(48 - BODY[kd].top) : H + .04f - row * (float)(47 - BODY[kd].low), 0, 1, 0, 0, 0};
-            r->walls = true, r->mon_turns[r->nmon] = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kd;
+            r->walls = true, r->mon_turns[r->nmon] = r->mon_through[r->nmon] = true, r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kd;
             memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
             r->reach = v[0];

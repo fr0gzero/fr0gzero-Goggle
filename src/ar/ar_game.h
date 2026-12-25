@@ -26,6 +26,7 @@ typedef struct {
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
+    bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */
     bool turns;                              /* you can get all the way round it: it turns to look at you */
     int hp;
     uint32_t born, hurt_at, dead_at;         /* ms, 0 = no */
@@ -110,7 +111,7 @@ typedef struct {
 #define AG_BALL_HURTS 20
 #define AG_STAGGER 50                        /* percent of its health left: it staggers */
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
-#define AG_RAM_M .85f                        /* metres from the camera to its middle: you have hit it. Far enough out to pull up before the wall */
+#define AG_RAM_M .35f                        /* metres from the camera to its middle: you have hit it */
 #define AG_RAM_MS 1500                       /* the words stay up this long */
 #define AG_RAM_ROW_MS 20000                  /* the next one within this long counts as in a row */
 #define AG_RAM_HP 25

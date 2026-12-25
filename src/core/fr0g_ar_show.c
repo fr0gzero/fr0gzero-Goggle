@@ -32,6 +32,7 @@
 
 #include "driver/fbtools.h"
 
+#include "ar/ar_fx.h"
 #include "ar/ar_game.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
@@ -406,6 +407,7 @@ static void *show_proc(void *arg) {
         return NULL;
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -6);   // ahead of the menus and the HUD, behind the camera
     const ad_plane p = {plane, GW, {GX0, 0, GX1, GH}};
+    fx_splash_make(&p);
     int page = 0;
     uint32_t part_px = 0;
     uint64_t quiet = 0;   // since when there has been nothing on the layer
@@ -723,7 +725,7 @@ void fr0g_ar_start(void) {
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
-            game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
+            game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], game.m[game.n - 1].through = room.mon_through[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)

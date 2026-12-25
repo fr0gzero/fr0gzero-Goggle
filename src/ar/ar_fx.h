@@ -22,6 +22,7 @@ bool fx_solid(float here, int x, int y);     /* is this pixel still there, for s
 /* flown into one: it is all over the visor, and the picture rushes past. The middle stays clear, he has to see where he flies */
 #define FX_SPLASH_MS 2300
 void fx_splash_clear(void);
+void fx_splash_make(const ad_plane *p);   /* works three of them out beforehand: too slow to do in flight */
 void fx_splash_add(const ad_plane *p, uint32_t ms, uint32_t seed);
 int fx_splash_draw(const ad_plane *p, uint32_t ms, ad_box *out);   /* at most FX_CRACK_BOXES */
 ad_box fx_rush(const ad_plane *p, uint32_t age);   /* streaks from the middle outwards, for the first quarter of a second */

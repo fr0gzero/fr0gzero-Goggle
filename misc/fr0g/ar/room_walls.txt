@@ -13,9 +13,9 @@ lead_ms 45
 osd_trigger 1
 # that radio's channel for the trigger
 trigger 9
-# the guns, by the right trim (channel 10). weapon_cycle 1: every move of it is one gun on: up, down, up... 0: left = minigun, right = rocket launcher,
-# anything else = shotgun
-weapon_cycle 1
+# the guns, by the right trim (channel 10). weapon_cycle 0: 2000 = minigun, 1500 = rocket launcher, anything else = shotgun.
+# 1: every move of it is one gun on: up, down, up...
+weapon_cycle 0
 weapons 10
 # what the monsters are made of: 24 = big cubes, 48 = small ones. shade: they throw a shadow on the wall. skin: the sprite's own fine picture on the cubes
 cubes 48
@@ -35,6 +35,17 @@ fireballs 1
 # bottom right) or two either side (left, right). Metres between the middles of the sheets, give or take 5 cm: the game works out the rest
 # cube <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <underside>   a box hanging from the roof, the monster under it. Millimetres
 # box  <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <top>         the same on the floor, the monster above it
+# monsters you can fly right through, for openings only (fr0gOS_fly_through_sheets.pdf). At half health they flash red: ram them. So do the ones on a box
+# gate <monster> <width> <height> <markers>   like ring, one sheet either side of the opening
+# over <marker> <monster>                     like wall, the sheet over the opening
+gate any 1.0 0 58 59
+gate any 1.0 0 60 61
+gate any 1.0 0 62 63
+gate any 1.0 0 64 65
+over 66 any
+over 67 any
+over 68 any
+over 69 any
 cube maw 240 300 300 300 48 49 50 51 52
 box eye 240 300 300 300 53 54 55 56 57
 wall 0 eye

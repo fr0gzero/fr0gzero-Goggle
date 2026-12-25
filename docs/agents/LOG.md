@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-25 17:50 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.7. "gate" and "over" markers, stagger and ram only on those and on boxes (through in ar_game.h), at 35 cm. The visor splash is worked out at the start (it took 0.1 s in flight, hdz_0354's log). ar_green does two rows at once.
+Flown (8.6, hdz_0354): glory kills work. Reading in green took the copy from 1.1 to 3.8 ms a picture and the HUD from 42 to 36 a second. 5-1's front LEDs stayed dark through 144 shots: wiring or power.
+Tested: on a PC only.
+Next / needs Tom: fly; check 5-1's LED wires; the Pocket's new gun switch.
+
 ## 2026-12-25 17:25 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.6. Stagger at 50% in red, health x1.28, rocket 16 in the middle, double ammo, more drops, ammo on every gun of the bar, guns stepped through with any move of channel 10 (stepped in fr0g_trigger.c), less rocket smoke.
 Flown: hdz_0353 was still 8.4 (8.5 was never installed). The roof cube held. Markers 6, 8 and 9 drew nothing: not in that build's room file.

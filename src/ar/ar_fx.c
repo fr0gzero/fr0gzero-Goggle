@@ -279,21 +279,23 @@ int fx_crack_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
 #define SP_MAX 20000
 #define SP_BLOBS 30
 typedef struct { int16_t x, y; uint8_t blob, col; } sp_dot;
-static struct { sp_dot d[SP_MAX]; int n; float run[SP_BLOBS]; uint32_t at; bool on; } SP;
-void fx_splash_clear(void) { SP.on = false; }
+static struct { sp_dot d[SP_MAX]; int n; float run[SP_BLOBS]; } SPS[3], *sp = SPS;
+static uint32_t sp_at;
+static bool sp_on, sp_made;
+void fx_splash_clear(void) { sp_on = false; }
 static void sp_put(int x, int y, int blob, int col) {
-    if (SP.n < SP_MAX && x >= 0 && y >= 0) SP.d[SP.n++] = (sp_dot){(int16_t)x, (int16_t)y, (uint8_t)blob, (uint8_t)col};
+    if (sp->n < SP_MAX && x >= 0 && y >= 0) sp->d[sp->n++] = (sp_dot){(int16_t)x, (int16_t)y, (uint8_t)blob, (uint8_t)col};
 }
-void fx_splash_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
+static void sp_make(const ad_plane *p, uint32_t seed) {
     uint32_t h = (seed + 3) * 2654435761u | 1;
     for (int i = 0; i < 4; i++) rnd(&h);
 #define R01 ((float)(rnd(&h) >> 8 & 1023) / 1023)
     const float mx = (float)(p->clip.x0 + p->clip.x1) * .5f, my = (float)(p->clip.y0 + p->clip.y1) * .5f, wx = (float)(p->clip.x1 - p->clip.x0) * .5f, wy = (float)(p->clip.y1 - p->clip.y0) * .5f;
-    SP.n = 0, SP.at = ms, SP.on = true;
+    sp->n = 0;
     for (int b = 0; b < SP_BLOBS; b++) {
         const float a = ((float)b + .9f * R01) * 6.2832f / SP_BLOBS, ca = cosf(a), sa = sinf(a), out = b % 3 ? .74f + .28f * R01 : .60f + .15f * R01;   /* out: towards the edge of the picture, 1 = on it */
         const float x = mx + ca * wx * out, y = my + sa * wy * out, big = b % 3 ? 7 + 15 * R01 * R01 : 3 + 4 * R01, l = hypotf(ca * wx, sa * wy), dx = ca * wx / l, dy = sa * wy / l;   /* thrown outwards */
-        SP.run[b] = big > 9 ? 10 + 26 * R01 : 0;
+        sp->run[b] = big > 9 ? 10 + 26 * R01 : 0;
         const float lob = 5 + (float)(rnd(&h) % 4), lob2 = 11 + (float)(rnd(&h) % 5), ph = 6.2832f * R01, tail = 1.3f + 1.5f * R01;
         const int r = (int)(big * (tail + .5f)) + 2;
         for (int j = -r; j <= r; j++)
@@ -313,12 +315,20 @@ void fx_splash_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
     }
 #undef R01
 }
+void fx_splash_make(const ad_plane *p) {
+    for (int i = 0; i < 3; i++) sp = &SPS[i], sp_make(p, (uint32_t)i * 77 + 5);
+    sp_made = true;
+}
+void fx_splash_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
+    if (!sp_made) fx_splash_make(p);
+    sp = &SPS[seed % 3], sp_at = ms, sp_on = true;
+}
 int fx_splash_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
     static const uint32_t COL[4] = {0xff4c0505, 0xff8c0b0b, 0xffb51512, 0xffff8c78};
     enum { GX = 6, GY = 4 };
-    if (!SP.on) return 0;
-    const uint32_t age = ms - SP.at;
-    if (age >= FX_SPLASH_MS) return SP.on = false, 0;
+    if (!sp_on) return 0;
+    const uint32_t age = ms - sp_at;
+    if (age >= FX_SPLASH_MS) return sp_on = false, 0;
     if (!ready) start();
     ad_box cell[GX * GY];
     for (int i = 0; i < GX * GY; i++) cell[i] = (ad_box){32767, 32767, 0, 0};
@@ -326,9 +336,9 @@ int fx_splash_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
     const float t = (float)age / 1000, wind = age < 900 ? 0 : (float)(age - 900) / (FX_SPLASH_MS - 900);
     const int keep = (int)(256 * (1 - wind * wind));   /* holds, then the wind takes it off in patches */
     int down[SP_BLOBS];
-    for (int b = 0; b < SP_BLOBS; b++) down[b] = t < .25f ? 0 : (int)(SP.run[b] * (t - .25f) * (t - .25f));   /* the fat ones run */
-    for (int i = 0; i < SP.n; i++) {
-        const sp_dot *d = &SP.d[i];
+    for (int b = 0; b < SP_BLOBS; b++) down[b] = t < .25f ? 0 : (int)(sp->run[b] * (t - .25f) * (t - .25f));   /* the fat ones run */
+    for (int i = 0; i < sp->n; i++) {
+        const sp_dot *d = &sp->d[i];
         const int x = d->x, y = d->y + down[d->blob];
         if (x < p->clip.x0 || y < p->clip.y0 || x >= p->clip.x1 || y >= p->clip.y1 || cloud[d->y % N * N + x % N] >= keep) continue;   /* the dot's own place: a drop keeps its holes as it runs */
         p->px[y * p->stride + x] = COL[d->col];
