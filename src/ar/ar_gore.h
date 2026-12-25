@@ -4,7 +4,7 @@
 #define AR_GORE_H
 #include "fr0g_ar_draw.h"
 #define GO_N 48                 /* wounds are kept on the grid of the small cubes */
-#define GO_KINDS 4
+#define GO_KINDS 6
 #define GO_ZONES 12             /* pieces 1..11 */
 #define GO_LIMBS 7              /* pieces up to here come off altogether; the others lose their skin */
 typedef struct {
@@ -15,7 +15,7 @@ typedef struct {
 } go_wounds;
 bool go_load(const uint8_t *file, uint32_t n);      /* what is under the skin, from the end of art.bin */
 bool go_ready(void);
-const uint32_t *go_pal(int kind, const uint32_t *pal);   /* a monster's own colours and those of meat and bone. kind: 0 eye, 1 maw, 2 skull, 3 guard */
+const uint32_t *go_pal(int kind, const uint32_t *pal);   /* a monster's own colours and those of meat and bone. kind: 0 eye, 1 maw, 2 skull, 3 guard, 4 zombie, 5 serpent */
 void go_clear(go_wounds *w);
 /* a shot at u, v (0..1 across and down) that goes `deep` (0..255) and `wide` (0..1 of the body) in. Returns the piece that breaks off now, or 0 */
 int go_hit(go_wounds *w, int kind, float u, float v, float wide, int deep, uint32_t seed);

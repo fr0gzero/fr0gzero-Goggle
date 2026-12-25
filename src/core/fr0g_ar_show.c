@@ -729,8 +729,10 @@ void fr0g_ar_start(void) {
     cowl_init();
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
-        if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
+        if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6])) {
             game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], game.m[game.n - 1].through = room.mon_through[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
+            if (room.mon_life[i] > 0) ag_life(&game, game.n - 1, room.mon_life[i]);
+        }
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)

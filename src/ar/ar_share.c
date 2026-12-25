@@ -34,8 +34,8 @@ ar_share *ar_share_open(void) {
     return s;
 }
 // the monsters' pictures, 48 rows each: how tall the whole picture is in metres, and the first and the last row with something in it. As in ar_game.c
-static const struct { float tall; int top, low; } BODY[5] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}};
-static int kind_of(const char *k) { return k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : 1; }   // centipede, eye, maw, skull, guard
+static const struct { float tall; int top, low; } BODY[7] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}, {1.9f, 3, 47}, {2.1f, 3, 47}};
+static int kind_of(const char *k) { return k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : k[0] == 'z' ? 5 : k[0] == 'i' ? 6 : 1; }   // centipede, eye, maw, skull, guard, zombie, imp (Freedoom's serpent)
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
@@ -119,6 +119,20 @@ bool ar_room_load(ar_room *r, const char *path) {
             }
             const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
             r->mon_through[r->nmon] = l[0] == 'g', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0;
+            r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
+            memcpy(r->mon[r->nmon++], at, sizeof(at));
+        } else if (strncmp(l, "stand ", 6) == 0 || strncmp(l, "door ", 5) == 0) {
+            // stand <monster> <height> <gap> <left> <right>: as big as life, its feet on the floor, between and under two markers that hang above its head. Metres:
+            // from the floor to the middle of the sheets, and from the middle of one to the middle of the other. door: the same over a doorway, to fly through
+            int m[2];
+            if (sscanf(l, "%*s %15s %f %f %d %d", k, v, v + 1, m, m + 1) != 5 || v[0] < 1 || v[0] > 4 || v[1] < .3f || v[1] > 3 || m[0] < 0 || m[0] > 99 || m[1] < 0 || m[1] > 99 || r->ntag + 2 > AR_TAGS || r->nmon >= AR_MONS)
+                continue;
+            for (int i = 0; i < 2; i++) {
+                const float x = (i ? .5f : -.5f) * v[1], h = .085f, sq[4][3] = {{x - h, h, 0}, {x + h, h, 0}, {x + h, -h, 0}, {x - h, -h, 0}};
+                r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
+            }
+            const float at[7] = {0, -v[0], .005f, 1, 0, 0, 0};
+            r->mon_through[r->nmon] = l[0] == 'd', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0, r->mon_life[r->nmon] = v[0];
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (strncmp(l, "cube ", 5) == 0 || strncmp(l, "box ", 4) == 0) {

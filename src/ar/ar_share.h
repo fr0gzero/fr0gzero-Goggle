@@ -47,6 +47,7 @@ typedef struct {
     float mon_scale[AR_MONS];       /* 1 = full size */
     bool mon_turns[AR_MONS];        /* there is nothing behind it: it turns to look at you */
     bool mon_through[AR_MONS];      /* it hangs in an opening or in the air: you can fly right through it */
+    float mon_life[AR_MONS];        /* more than 0: as big as life, feet on the floor, this many metres under the middle of its markers */
     bool mon_any[AR_MONS];          /* "any": another monster every time, or something for a gun */
     bool cycle;                     /* every move of the gun switch is one gun on; else each place of it is a gun */
     bool green;                     /* markers are looked for in the picture's green, not its brightness: coloured ink */

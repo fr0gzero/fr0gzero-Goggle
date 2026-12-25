@@ -8,7 +8,16 @@ typedef uint32_t u4 __attribute__((vector_size(16)));
 ad_spot ad_place(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float X[3], const float up[3], float tall) {
     ad_spot a = {0};
     const float H[3] = {X[0] + up[0] * tall, X[1] + up[1] * tall, X[2] + up[2] * tall};
-    if (!ar_project(l, pose, X, &a.fx, &a.fy) || !ar_project(l, pose, H, &a.hx, &a.hy)) return a;
+    if (!ar_project(l, pose, H, &a.hx, &a.hy)) return a;
+    if (!ar_project(l, pose, X, &a.fx, &a.fy)) {   /* right in front of something as tall as you: its feet are out of the lens. Go by the part above them */
+        float t = .15f, Y[3];
+        for (; t < .7f; t += .15f) {
+            for (int k = 0; k < 3; k++) Y[k] = X[k] + up[k] * tall * t;
+            if (ar_project(l, pose, Y, &a.fx, &a.fy)) break;
+        }
+        if (t >= .7f) return a;
+        a.fx = a.hx + (a.fx - a.hx) / (1 - t), a.fy = a.hy + (a.fy - a.hy) / (1 - t);
+    }
     float d2 = 0;
     for (int i = 0; i < 3; i++) {
         const float c = pose->R[3 * i] * X[0] + pose->R[3 * i + 1] * X[1] + pose->R[3 * i + 2] * X[2] + pose->t[i];
@@ -187,12 +196,32 @@ void ad_flat_map(const float m[9], float x, float y, float *u, float *v) {
     const float w = 1 / (m[6] * x + m[7] * y + m[8]);
     *u = (m[0] * x + m[1] * y + m[2]) * w, *v = (m[3] * x + m[4] * y + m[5]) * w;
 }
+/* From close by, the corners of something big are far out in the lens, where straight lines bend and which can't see behind it. So go by the part of the
+ * picture that is in front of the camera, and draw the lines on from there. w: left, top, right, bottom of that part, 0..1. False: all of it is */
+#define SEEN 1.0f   /* that far off the middle, for every metre away */
+static bool in_front(const ar_se3 *p, const float X[3], const float r[3], const float u[3], float tall, float w[4]) {
+    const float *R = p->R, n[3] = {r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]};
+    float D[3], an = 0, dn = 0, s = 0, v = 0, z = p->t[2];
+    for (int k = 0; k < 3; k++) D[k] = -(R[k] * p->t[0] + R[3 + k] * p->t[1] + R[6 + k] * p->t[2]) - X[k], an += R[6 + k] * n[k], dn += D[k] * n[k];
+    if (an > -.2f || dn <= 0) return false;   /* seen edge on */
+    for (int k = 0; k < 3; k++) D[k] -= R[6 + k] * dn / an, s += D[k] * r[k], v += D[k] * u[k];   /* what the camera points at */
+    s = s / tall + .5f, v = 1 - v / tall;
+    s = s < 0 ? 0 : s > 1 ? 1 : s, v = v < 0 ? 0 : v > 1 ? 1 : v;
+    for (int k = 0; k < 3; k++) z += R[6 + k] * (X[k] + (r[k] * (s - .5f) + u[k] * (1 - v)) * tall);
+    const float h = SEEN * z / tall;
+    if (h >= 1 || h < .02f) return false;
+    w[0] = fmaxf(0, s - h), w[1] = fmaxf(0, v - h), w[2] = fminf(1, s + h), w[3] = fminf(1, v + h);
+    return w[0] > 0 || w[1] > 0 || w[2] < 1 || w[3] < 1;
+}
 ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float X[3], const float r[3], const float up[3], float tall) {
     ad_flat f = {0};
     static const float C[4][2] = {{-.5f, 1}, {.5f, 1}, {.5f, 0}, {-.5f, 0}};
+    float e[4] = {0, 0, 1, 1};
+    const bool part = in_front(pose, X, r, up, tall, e);
     for (int i = 0; i < 4; i++) {
         float P[3];
-        for (int k = 0; k < 3; k++) P[k] = X[k] + (r[k] * C[i][0] + up[k] * C[i][1]) * tall;
+        const float c0 = part ? (i == 1 || i == 2 ? e[2] : e[0]) - .5f : C[i][0], c1 = part ? 1 - (i > 1 ? e[3] : e[1]) : C[i][1];
+        for (int k = 0; k < 3; k++) P[k] = X[k] + (r[k] * c0 + up[k] * c1) * tall;
         if (!ar_project(l, pose, P, &f.q[i][0], &f.q[i][1])) return f;
         f.q[i][0] += ox, f.q[i][1] += oy;
     }
@@ -211,6 +240,15 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
     m[0] = q[1][0] - q[0][0] + g * q[1][0], m[1] = q[3][0] - q[0][0] + h * q[3][0], m[2] = q[0][0];
     m[3] = q[1][1] - q[0][1] + g * q[1][1], m[4] = q[3][1] - q[0][1] + h * q[3][1], m[5] = q[0][1];
     m[6] = g, m[7] = h, m[8] = 1;
+    if (part) {   /* from that part to the whole picture */
+        const float iu = 1 / (e[2] - e[0]), iv = 1 / (e[3] - e[1]);
+        for (int k = 0; k < 9; k += 3) m[k + 2] -= m[k] * iu * e[0] + m[k + 1] * iv * e[1], m[k] *= iu, m[k + 1] *= iv;
+        for (int i = 0; i < 4; i++) {
+            const float a = C[i][0] + .5f, b = 1 - C[i][1];
+            if (m[6] * a + m[7] * b + m[8] < .08f) return f;   /* so close that a corner is beside or behind you */
+            ad_flat_map(m, a, b, &f.q[i][0], &f.q[i][1]);
+        }
+    }
     o[0] = m[4] * m[8] - m[5] * m[7], o[1] = m[2] * m[7] - m[1] * m[8], o[2] = m[1] * m[5] - m[2] * m[4];
     o[3] = m[5] * m[6] - m[3] * m[8], o[4] = m[0] * m[8] - m[2] * m[6], o[5] = m[2] * m[3] - m[0] * m[5];
     o[6] = m[3] * m[7] - m[4] * m[6], o[7] = m[1] * m[6] - m[0] * m[7], o[8] = m[0] * m[4] - m[1] * m[3];

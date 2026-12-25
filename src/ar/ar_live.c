@@ -257,7 +257,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             if (a->at != was) nr = a->last = 0;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
-        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 2000000 ? LOSTWAIT + 1 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
         const int had = a->last;
         for (int q = 0; q < f; q++) {
             bool dup = false;
@@ -271,6 +271,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     }
     if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && (a->pose.state == AR_LOST || a->pose.proven < 5 || a->missed)) nr = partners(a, pic, idx, ref, nr);
     const bool put = together(a, idx, ref, nr, t_us);
+    if (a->pose.state != AR_LOST) a->held_us = t_us;
     const ar_state st = ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */
     return st;

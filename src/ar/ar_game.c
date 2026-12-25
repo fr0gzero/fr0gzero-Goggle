@@ -19,7 +19,8 @@ static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; in
     {AR_CENTIPEDE, .36f, 8, 200, 5, 110, 8, 3, 1700, 1, 0},
     /* floaters: the art hangs in a bigger square, so `tall` is more than the body */
     {AR_EYE, .85f, 46, 300, 6, 110, 0, 3, 1000, 1, 0}, {AR_MAW, .85f, 46, 400, 6, 100, 0, 3, 0, 1, 0},
-    {AR_SKULL, .75f, 32, 350, 6, 100, 0, 3, 0, 1, 0}, {AR_GUARD, 1, 32, 1000, 6, 100, 0, 3, 0, 1, 0}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
+    {AR_SKULL, .75f, 32, 350, 6, 100, 0, 3, 0, 1, 0}, {AR_GUARD, 1, 32, 1000, 6, 100, 0, 3, 0, 1, 0},
+    {AR_ZOMBIE, 1.9f, 24, 250, 6, 100, 0, 3, 0, 1, 0}, {AR_SERPENT, 2.1f, 46, 350, 6, 100, 0, 3, 0, 1, 0}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
 enum { FIRE_MS = 140, HURT_MS = 110, BITE_EVERY = 3200, BITE_MS = 170, RAISE_MS = 300, LOWER_MS = 380, REEL_MS = 190, WIND_MS = 380 };   /* REEL_MS: it flinches this long before it falls, so the hits can be seen */
 #define MESSY_M 1.4f
 
@@ -57,6 +58,19 @@ static int picture(const ag_monster *m, uint32_t ms) {
 /* where it is at this moment: walking to and fro, or floating */
 float ag_middle(ag_kind k) { return KIND[k].tall * .5f; }
 void ag_size(ar_game *g, int i, float scale) { g->m[i].mu = g->unit * scale, g->m[i].tall = KIND[g->m[i].kind].tall * g->m[i].mu; }
+/* the first and the last row of 48 with something in it, as in ar_share.c; and how many times bigger it has to be to look alive beside a man. up: it floats */
+static const struct { uint8_t top, low; float life; bool up; } BODY[AG_KINDS] = {{0, 47, 4.8f, false}, {13, 46, 2.6f, true}, {13, 45, 2.6f, true}, {4, 43, 1.4f, true}, {3, 45, 1.95f, false}, {3, 47, 1, false}, {3, 47, 1, false}};
+void ag_life(ar_game *g, int i, float under) {   /* under: from the markers down to the floor, in metres */
+    ag_monster *m = &g->m[i];
+    if (under > 0) {
+        m->life = under;
+        for (int k = 0; k < 3; k++) m->floor[k] = m->home[k];
+    }
+    ag_size(g, i, BODY[m->kind].life);
+    const float row = m->tall / 48, top = (m->life - .16f) * g->unit;   /* its head stays clear of the sheets */
+    const float hang = fminf(top, (m->kind == AG_SKULL ? 1.95f : 2.1f) * g->unit) - row * (float)(48 - BODY[m->kind].top), stand = -row * (float)(47 - BODY[m->kind].low);
+    for (int k = 0; k < 3; k++) m->home[k] = m->floor[k] + g->up[k] * (BODY[m->kind].up ? fmaxf(hang, 0) : stand);
+}
 static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
     const ag_monster *m = &g->m[i];
     const float t = (float)(m->alive ? ms : m->dead_at), s = sinf(t * .0011f + (float)i * 1.7f) * m->wander, b = sinf(t * .0023f + (float)i * 2.1f) * KIND[m->kind].bob * g->unit;
@@ -691,7 +705,7 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
             for (int k = 0; k < rb->w * rb->h && k < 64 * 32; k++) rbox[k] = AR_RL_PAL[AR_ART[rb->at + k]];
         const ar_pic *c = m->drops == AG_HEALTH ? &AR_MED : m->drops == AG_RKT ? &crate : m->drops == AG_BULLET ? &AR_BOX : m->drops == AG_CELL ? &cells : &AR_SBOX;
         static const float WIDE[AG_POOLS + 1] = {.26f, .15f, .36f, .28f, .30f};   /* metres */
-        const float tall = WIDE[m->drops] * (float)c->h / (float)c->w * (m->mu < .5f * g->unit ? .5f : m->mu / g->unit);
+        const float tall = WIDE[m->drops] * (float)c->h / (float)c->w * (m->mu < .5f * g->unit ? .5f : fminf(m->mu / g->unit, 1.3f));
         const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall * g->unit);
         if (!a.ok) continue;
         float z = a.size / (float)c->h;
@@ -1278,11 +1292,14 @@ static bool gift(ar_game *g, int i, uint32_t ms) {
 }
 /* one that is different every time. Its head stays where it was, just under the marker */
 static void other_kind(ar_game *g, ag_monster *m) {
-    static const ag_kind K[3] = {AG_EYE, AG_MAW, AG_SKULL};
-    static const uint8_t TOP[AG_KINDS] = {0, 13, 13, 4, 3};   /* the first row of 48 with something in it, as in ar_share.c */
-    const float was = m->tall * (float)(48 - TOP[m->kind]) / 48;
+    static const ag_kind K[3] = {AG_EYE, AG_MAW, AG_SKULL}, L[5] = {AG_ZOMBIE, AG_IMP, AG_MAW, AG_ZOMBIE, AG_EYE};
+    if (m->life > 0) {
+        m->kind = L[dice(g) % 5], ag_life(g, (int)(m - g->m), 0);
+        return;
+    }
+    const float was = m->tall * (float)(48 - BODY[m->kind].top) / 48;
     m->kind = K[dice(g) % 3], m->tall = KIND[m->kind].tall * m->mu;
-    const float is = m->tall * (float)(48 - TOP[m->kind]) / 48;
+    const float is = m->tall * (float)(48 - BODY[m->kind].top) / 48;
     for (int q = 0; q < 3; q++) m->home[q] += g->up[q] * (was - is);
 }
 static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *from) {   /* from: what blew it to bits, or NULL */
@@ -1375,7 +1392,13 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
         if (here) {
             float X[3];
             where(g, i, ms, X);
-            for (int k = 0; k < 3; k++) r[k] = X[k] + g->up[k] * m->tall * .5f - c[k];
+            float at = m->tall * .5f;
+            if (m->life > 0) {   /* whichever part of it is in front of you, knee or head */
+                at = 0;
+                for (int k = 0; k < 3; k++) at += (c[k] - X[k]) * g->up[k];
+                at = fmaxf(m->tall * .15f, fminf(at, m->tall * .85f));
+            }
+            for (int k = 0; k < 3; k++) r[k] = X[k] + g->up[k] * at - c[k];
             const uint32_t dt = ms - m->ram_ms;
             for (int k = 0; k < 3; k++) {
                 v[k] = !m->ram_ms || dt > 250 ? 0 : dt ? v[k] + ((r[k] - m->ram_r[k]) / (float)dt * 1000 - v[k]) * .3f : v[k];
@@ -1394,8 +1417,8 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
         /* t: seconds until it is as near as it gets, going on like this; miss: how near that is. This close its markers are often out of the picture, so what
          * was last seen goes on for a moment, but only if you were nearly there */
         const float t = vv > 1e-6f ? -rv / vv : 0, miss = sqrtf(fmaxf(0, d * d - t * t * vv)), was = sqrtf(m->ram_r[0] * m->ram_r[0] + m->ram_r[1] * m->ram_r[1] + m->ram_r[2] * m->ram_r[2]);
-        if (here) hit = d < AG_RAM_M * g->unit || (closing > .5f * g->unit && miss < .45f * g->unit && t < .06f);
-        else hit = speed > .7f * g->unit && was < 1.1f * g->unit && miss < .5f * g->unit && (d < AG_RAM_M * g->unit || t < .03f);
+        if (here) hit = d < (m->life > 0 ? .55f : AG_RAM_M) * g->unit || (closing > .5f * g->unit && miss < .45f * g->unit && t < .06f);
+        else hit = speed > .7f * g->unit && was < (m->life > 0 ? 1.9f : 1.1f) * g->unit && miss < .5f * g->unit && (d < AG_RAM_M * g->unit || t < .03f);
         if (hit) ram(g, i, ms, p);
     }
 }
@@ -1649,9 +1672,14 @@ enum { LAYERS = 3 };
 static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, float dist, uint32_t ms) {
     ad_solid s = {{.ok = false}, {.ok = false}};
     if (!solid_kind(m->kind)) return s;
-    const float out = fminf(m->tall * OUT_M, dist * .35f);
     float F[3], r[3], u[3], o[3];
     lean(g, m, ms, X, F, r, u), side_of(g, m, o);
+    if (m->life > 0) {   /* its feet are a lot further away than the rest of it */
+        float c[3], q = 0;
+        for (int k = 0; k < 3; k++) c[k] = -(pose->R[k] * pose->t[0] + pose->R[3 + k] * pose->t[1] + pose->R[6 + k] * pose->t[2]), q += (c[k] - X[k]) * o[k];
+        dist = fmaxf(fminf(dist, q), .05f);
+    }
+    const float out = fminf(m->tall * OUT_M, dist * .35f);
     for (int i = 0; i < 2; i++) {
         const float t = m->tall * GAP_M + (i ? 0 : out);
         const float P[3] = {F[0] + o[0] * t, F[1] + o[1] * t, F[2] + o[2] * t};
@@ -1791,7 +1819,7 @@ static void throw_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const int *o
         for (int q = 0; q < 3; q++) s[q] = X[q] + u[q] * m->tall * .5f + out[q] * .12f * g->unit, d2 += (c[q] - s[q]) * (c[q] - s[q]);
         const float d = sqrtf(d2) / g->unit;
         if (!m->wind_at) {
-            if (d < .8f || d > 5) m->fire_at = ms + 400;   /* not in your face, and not across the house */
+            if (d < .8f || d > (m->life > 0 ? 7 : 5)) m->fire_at = ms + 400;   /* not in your face, and not across the house */
             else m->wind_at = ms ? ms : 1;
             continue;
         }
@@ -1802,9 +1830,10 @@ static void throw_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const int *o
             if (q->on) continue;
             float v = d / 1.25f;
             v = v < 1.1f ? 1.1f : v > 2.4f ? 2.4f : v;
-            memset(q, 0, sizeof *q), q->on = true, q->colour = m->kind == AG_EYE || m->kind == AG_SKULL ? 1 : m->kind == AG_GUARD ? 2 : 0, q->from = m->mu / g->unit, q->at = ms;
+            if (m->kind == AG_ZOMBIE) v = 7;   /* a gun: hardly time to get out of the way, but it hurts less */
+            memset(q, 0, sizeof *q), q->on = true, q->colour = m->kind == AG_EYE || m->kind == AG_SKULL ? 1 : m->kind == AG_GUARD ? 2 : 0, q->from = m->mu / g->unit, q->at = ms, q->shot = m->kind == AG_ZOMBIE;
             for (int z = 0; z < 3; z++) q->p[z] = s[z], q->v[z] = (c[z] - s[z]) / d * v;
-            say(g, AGE_FIRE);
+            say(g, m->kind == AG_ZOMBIE ? AGE_GAT : AGE_FIRE);
             break;
         }
     }
@@ -1825,7 +1854,7 @@ static void balls_step(ar_game *g, uint32_t ms, uint32_t dt, const ar_se3 *pose,
         for (int k = 0; k < 3; k++) { const float e = q->p[k] - c[k]; d2 += e * e, along += e * q->v[k], v2 += q->v[k] * q->v[k]; }
         const float r = BALL_HIT * g->unit;
         if (!g->down && !q->missed && d2 < r * r) {
-            q->on = false, g->hurt_at = ms ? ms : 1, g->hp -= AG_BALL_HURTS, say(g, AGE_OUCH), fx_crack_add(p, ms, dice(g));
+            q->on = false, g->hurt_at = ms ? ms : 1, g->hp -= q->shot ? AG_BALL_HURTS / 2 : AG_BALL_HURTS, say(g, AGE_OUCH), fx_crack_add(p, ms, dice(g));
             if (g->hp <= 0) g->hp = 0, g->down = true, g->over_at = ms ? ms : 1, g->want = false, say(g, AGE_OVER);
         } else if (along > 0 && !q->missed) q->missed = true, g->score += 50;   /* gone past: well dodged */
         if (along > .6f * g->unit * sqrtf(v2)) q->on = false;
@@ -1838,9 +1867,9 @@ static ad_box draw_balls(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_p
         ad_box all = {0, 0, 0, 0};
         for (int k = q->burst_at ? 0 : 3; k >= 0; k--) {   /* a tail of smaller ones behind it, oldest first */
             const float grown = fminf(1, q->from + (float)(ms - q->at) * .0012f);   /* from a small monster it starts small */
-            const float tall = (q->burst_at ? 3.4f : k ? .62f - .13f * (float)k : 1) * BALL_M * g->unit * (q->burst_at ? 1 : 1.25f) * (q->from < 1 ? grown : 1);
+            const float tall = (q->burst_at ? 3.4f : k ? .62f - .13f * (float)k : 1) * BALL_M * g->unit * (q->burst_at ? 1 : 1.25f) * (q->from < 1 ? grown : 1) * (q->shot ? .4f : 1);
             float X[3];
-            for (int z = 0; z < 3; z++) X[z] = q->p[z] - q->v[z] * .055f * (float)k - g->up[z] * tall * .5f;
+            for (int z = 0; z < 3; z++) X[z] = q->p[z] - q->v[z] * (q->shot ? .012f : .055f) * (float)k - g->up[z] * tall * .5f;
             const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, tall);
             if (!a.ok || a.size > 350) continue;
             const ad_sprite *s = q->burst_at ? &(q->colour ? AR_PLASX : AR_FIREX)[(ms - q->burst_at) / BURST_MS % 3] : fx_ball(q->colour, a.size, ms + (uint32_t)(k * 90 + b * 777));

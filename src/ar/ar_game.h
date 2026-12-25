@@ -10,7 +10,7 @@
 #define AG_BULLETS 200
 #define AG_ROCKETS 10
 #define AG_CELLS 200                         /* for the last four guns */
-typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
+typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_ZOMBIE, AG_IMP, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
 typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_SUPER, AG_PLASMA, AG_ZAP, AG_RAIL, AG_BFG, AG_WEAPONS } ag_weapon;
 typedef enum { AG_SHELL, AG_BULLET, AG_RKT, AG_CELL, AG_POOLS, AG_HEALTH = AG_POOLS } ag_pool;   /* what the guns eat, and what is dropped: one of these, or a health pack */
@@ -19,7 +19,7 @@ extern const char *const AG_NAME[AG_WEAPONS];
 #define AG_BOLTS 10
 typedef struct { bool on; ag_weapon w; int wall; float b[3]; uint32_t at; } ag_bolt;   /* on its way from the gun to b; wall -99: nowhere, it is only seen. Also what is left of one: a splash */
 typedef struct {                             /* a fireball on its way */
-    bool on, missed;
+    bool on, missed, shot;                   /* shot: a zombie's bullet, small and quick */
     uint8_t colour;                          /* fire, plasma, acid */
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
     uint32_t burst_at;                       /* it has hit something; 0 = still flying */
@@ -32,6 +32,7 @@ typedef struct {
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
+    float life, floor[3];                    /* as big as life: metres from its markers down to the floor, and that spot on the floor. 0: hangs under its marker */
     bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */
     bool turns;                              /* you can get all the way round it: it turns to look at you */
     int hp;
@@ -156,6 +157,7 @@ const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of wh
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */
+void ag_life(ar_game *g, int i, float under);   /* as big as life, standing on the floor that is this many metres under its markers */
 void ag_size(ar_game *g, int i, float scale);   /* after ag_add: 1 = full size */
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);
 /* One frame. pose = NULL when tracking isn't trusted: nothing is drawn and the trigger does nothing.

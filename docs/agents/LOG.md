@@ -12,6 +12,10 @@ Format:
 
 ---
 
+## 2026-12-25 20:35 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 9.1. Kinds AG_ZOMBIE and AG_IMP (art6.py, under.py: now "FRU3", so art.bin must go with the program). ag_life(), room lines `door` and `stand`. ad_place_flat goes by the part in front of the camera when something is close and big. fr0g_ar_tap.c: nap, pictures not copied while lost.
+Tested: on a PC only, 252 runs with address sanitizer, clean.
+
 ## 2026-12-25 20:05 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 9.0. ram() in ar_game.c: pieces get 74% of the camera's speed (ram_v) plus a push to the side. No wall bounce for monsters with `through`. Guard 32 health.
 Tested: on a PC only, four fly-through monsters, both cube sizes, address sanitizer clean.

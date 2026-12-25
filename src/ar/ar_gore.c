@@ -16,7 +16,7 @@ static bool ready;
 bool go_load(const uint8_t *b, uint32_t n) {
     uint32_t sum = 0, want;
     ready = false;
-    if (n != 8 + 2 * GO_KINDS * GO_N * GO_N || memcmp(b, "FRU2", 4)) return false;
+    if (n != 8 + 2 * GO_KINDS * GO_N * GO_N || memcmp(b, "FRU3", 4)) return false;
     memcpy(&want, b + 4, 4);
     for (uint32_t i = 8; i < n; i++) sum += b[i];
     if (sum != want) return false;

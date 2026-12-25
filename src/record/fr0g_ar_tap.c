@@ -38,9 +38,9 @@ typedef struct {
     pthread_mutex_t mx;
     pthread_cond_t cv;
     uint8_t *buf[3];
-    int fresh, busy;          // buffer index: newest picture, the one being tracked (-1 none)
+    int fresh, busy, nap;          // buffer index: newest picture, the one being tracked (-1 none)
     uint64_t t_fresh, pts_fresh;
-    uint32_t n_got, n_fail, n_rel_fail, n_skip, n_track, n_lost_cnt;
+    uint32_t n_got, n_fail, n_rel_fail, n_skip, n_track, n_lost_cnt, n_nap;
     uint32_t first_cnt, last_cnt;
     int w, h, stride, fmt, comp;
     bool green;
@@ -80,6 +80,12 @@ static void *grab_proc(void *arg) {
         const uint64_t t1 = ar_now_us();
         if (T.sh)
             T.sh->tick = (uint32_t)t1;
+        // lost, and the search is not going to look at this one: don't copy it either (4 ms), only tell the game that time goes on
+        pthread_mutex_lock(&T.mx);
+        const bool nap = T.nap > 0 && T.busy < 0 && T.fresh < 0;
+        if (nap)
+            T.nap--;
+        pthread_mutex_unlock(&T.mx);
         int slot = -1;
         pthread_mutex_lock(&T.mx);
         for (int i = 0; i < 3 && slot < 0; i++)
@@ -91,7 +97,7 @@ static void *grab_proc(void *arg) {
         int stride = (int)fr.VFrame.mStride[0];
         if (stride < w || stride >= 2 * w)   // Goggle 2's driver puts the plane's size in bytes here (921600), not the row length
             stride = w;
-        const bool good = slot >= 0 && y && w >= PX + PW && h >= PH;
+        const bool good = !nap && slot >= 0 && y && w >= PX + PW && h >= PH;
         if (!T.n_got)
             T.w = w, T.h = h, T.stride = (int)fr.VFrame.mStride[0], T.fmt = (int)fr.VFrame.mPixelFormat, T.comp = (int)fr.VFrame.mCompressMode, T.first_cnt = fr.VFrame.mFramecnt;
         T.last_cnt = fr.VFrame.mFramecnt;
@@ -123,6 +129,14 @@ static void *grab_proc(void *arg) {
         last = t1;
         if (T.sh)
             T.sh->period_us = per;
+        if (nap && T.sh) {   // the tracker is asleep until this thread wakes it, so there is only one writer
+            T.n_nap++;
+            T.sh->seq++;
+            __sync_synchronize();
+            T.sh->valid = 0, T.sh->pic = (uint32_t)t1, T.sh->frames++, T.sh->track_us = 0, T.sh->wait_us = 0;
+            __sync_synchronize();
+            T.sh->seq++;
+        }
         if (good) {
             pthread_mutex_lock(&T.mx);
             if (T.fresh >= 0)
@@ -185,6 +199,9 @@ static void *track_proc(void *arg) {
         if (T.nw < NS)
             T.work[T.nw++] = (uint32_t)(t1 - t0);
         pthread_mutex_lock(&T.mx);
+        T.nap = 0;
+        if (T.live->pose.state == AR_LOST && T.live->wait > 0)
+            T.nap = T.live->wait, T.live->wait = 0;
         T.busy = -1;
         pthread_mutex_unlock(&T.mx);
     }
@@ -195,7 +212,7 @@ static void report(void) {
     if (!f)
         return;
     fprintf(f, "---- fr0g AR tap\nframe %d x %d stride %d format %d compressed %d | virtual channel %d | markers read in %s\n", T.w, T.h, T.stride, T.fmt, T.comp, T.chn, T.green ? "green" : "black and white");
-    fprintf(f, "frames borrowed %u, failed gets %u, failed returns %u, skipped by the tracker %u, tracked %u, not locked %u\n", T.n_got, T.n_fail, T.n_rel_fail, T.n_skip, T.n_track, T.n_lost_cnt);
+    fprintf(f, "frames borrowed %u, failed gets %u, failed returns %u, skipped by the tracker %u, tracked %u, not locked %u, let go while lost %u\n", T.n_got, T.n_fail, T.n_rel_fail, T.n_skip, T.n_track, T.n_lost_cnt, T.n_nap);
     fprintf(f, "driver frame counter moved %u for %u frames\n", T.last_cnt - T.first_cnt, T.n_got ? T.n_got - 1 : 0);
     if (T.ng > 1)
         spread(f, "time between frames", T.gap + 1, T.ng - 1);

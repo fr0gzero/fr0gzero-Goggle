@@ -2,8 +2,15 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 9.0
+## 9.1
 Not flown yet: tested on a PC.
+- Live AR: monsters as big as life. `door` and `stand` in the room file: two sheets above its head, 2 m up, and it stands on the floor under them. `door` ones you can fly through.
+- Live AR: two new monsters from Freedoom (BSD), a zombie that shoots back and an imp, with bones under the skin and arms and legs that come off. The big floaters hang at head height.
+- Live AR: something big keeps its wounds and its depth right up to the smash; it used to turn into a flat picture under a metre away.
+- Live AR: while no marker is in view, camera pictures the search is not going to look at are not copied any more, and after two seconds it looks at every third one. Meant to leave more time for the HUD. Not measured on the goggles yet.
+
+## 9.0
+Not flown on its own, all of it is in 9.1.
 - Live AR: fly through a monster and you take it with you: big pieces to both sides and over the top, small ones bursting open round you, for three times as long as before.
 - Live AR: pieces of a monster in an opening no longer bounce off a wall that is not there.
 - Live AR: the guard has less health, 32 instead of 78. Three good shotgun hits and it staggers.

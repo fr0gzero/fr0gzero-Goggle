@@ -11,6 +11,7 @@ typedef struct {
     float X[AR_WALL][4][3];          /* each marker's corners in the room */
     int last, searches, guided, tried; /* markers read last frame, and counters */
     int wait;
+    uint64_t held_us;                /* the last picture it knew where it was */
     bool walls;                      /* every marker is a wall of its own, with its own coordinates: only one counts at a time */
     int group[AR_WALL];              /* which wall a marker is on: a wall can have several, round one monster */
     int at, look;                    /* the wall we are at, -1 = none yet; frames since the others were looked for */

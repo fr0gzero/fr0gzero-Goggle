@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fr0gOS live AR: what is under the monsters' skin (drawn here from nothing: bone, meat, eye sockets), and the pieces they come apart in.
 Both lie on the 48 x 48 grid of cubes. Written behind the art that art5.py and pack_rest.py put in art.bin:
-"FRU2", uint32 sum of the bytes that follow, then for the eye, the maw, the skull and the guard 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
+"FRU3", uint32 sum of the bytes that follow, then for the eye, the maw, the skull, the guard, the zombie and the serpent 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
 colour shows, like its teeth) and 48 x 48 piece numbers (1..11; up to 7 are limbs, which come off altogether). Run after pack_rest.py and art6.py; running it again
 replaces what it wrote.
 
@@ -15,9 +15,9 @@ blob = open(sys.argv[1], "rb").read()
 inc = open(sys.argv[2]).read() + open(sys.argv[3]).read()
 n = struct.unpack("<I", blob[4:8])[0]
 art = np.frombuffer(blob, np.uint8, n, 12)
-for tag, kinds in ((b"FRU1", 2), (b"FRU2", 4)):
+for tag, kinds in ((b"FRU1", 2), (b"FRU2", 4), (b"FRU3", 6)):   # the guns of guns.py come after this: run that again as well
     i = blob.rfind(tag)
-    if i > 0 and len(blob) - i == 8 + 2 * kinds * N * N:
+    if i > 0:
         blob = blob[:i]
 
 
@@ -225,12 +225,104 @@ def guard():   # a skeleton in armour: skull, ribs, spine, hips, and a bone in e
     return px, c, o, nearest(z)
 
 
+def limbs(o, z, on, mid, y, parts):   # a bone from a to b, w thick, in piece k: (k, (x, y), (x, y), w), x from the middle, y in heights
+    near = np.full((N, N), 9e9)
+    for k, a, b, w in parts:
+        p, q = np.array((mid + a[0], y(a[1]))), np.array((mid + b[0], y(b[1])))
+        d = q - p
+        t = np.clip(((X + .5 - p[0]) * d[0] + (Y + .5 - p[1]) * d[1]) / (d @ d), 0, 1)
+        r = np.hypot(X + .5 - p[0] - t * d[0], Y + .5 - p[1] - t * d[1])
+        bone(o, r < w * (1 + .45 * (abs(t - .5) > .4)), .8 - r / w)
+        if k:
+            m = on & (r < near) & (r < 5.5)
+            z[m], near[m] = k, r[m]
+
+
+def zombie():   # a man: skull, ribs, hips, long bones. Arms, shins, helmet and jaw come off
+    px, c = sprite("AR_ZOMBIE")
+    on = px > 0
+    top, low = np.argwhere(on)[:, 0].min(), np.argwhere(on)[:, 0].max() + 1
+    h = low - top
+    y = lambda f: top + f * h
+    head = np.argwhere(on & (Y < y(.10)))[:, 1]
+    mid = (head.min() + head.max() + 1) / 2
+    z = np.zeros((N, N), int)
+    o = meat(mid, y(.33))
+    wide = lambda a, b, s: (lambda x: (x.min() if s < 0 else x.max() + 1) - mid)(np.argwhere(on & (Y >= y(a)) & (Y < y(b)))[:, 1])
+    la, ra = wide(.16, .45, -1), wide(.16, .45, 1)   # as far as each arm goes
+    ay = lambda s: np.argwhere(on & ((X < mid + la + 3) if s < 0 else (X >= mid + ra - 3)) & (Y < y(.6)))[:, 0].mean()
+    lh, rh = (ay(-1) - top) / h, (ay(1) - top) / h
+    limbs(o, z, on, mid, y, [(1, (-4.5, .19), (la * .62, (.19 + lh) / 2 + .05), 1.3), (1, (la * .62, (.19 + lh) / 2 + .05), (la + 1.5, lh), 1.1),
+                             (2, (4.5, .19), (ra * .62, (.19 + rh) / 2 + .05), 1.3), (2, (ra * .62, (.19 + rh) / 2 + .05), (ra - 1.5, rh), 1.1)])
+    z[on & (abs(X + .5 - mid) < 4.6) & (Y >= y(.16)) & (Y < y(.55))] = 0
+    z[on & (Y < y(.17)) & (abs(X + .5 - mid) < 7)] = 0
+    leg = on & (Y >= y(.50))
+    feet = np.argwhere(on & (Y >= y(.9)))[:, 1]
+    fm = (feet.min() + feet.max() + 1) / 2 - mid
+    limbs(o, np.zeros((N, N), int), on, mid, y, [(0, (-2.6, .52), (fm - 3.6, .74), 1.5), (0, (fm - 3.6, .74), (fm - 4, .97), 1.3), (0, (2.6, .52), (fm + 3.6, .74), 1.5), (0, (fm + 3.6, .74), (fm + 4, .97), 1.3)])
+    z[leg & (Y >= y(.72)) & (X < mid + fm)] = 3
+    z[leg & (Y >= y(.72)) & (X >= mid + fm)] = 4
+    z[on & (z == 0) & (Y < y(.055))] = 5                                       # the helmet's top
+    z[on & (z == 0) & (Y >= y(.105)) & (Y < y(.16)) & (abs(X + .5 - mid) < 3)] = 7
+    z[on & (z == 0) & (Y < y(.18)) & (abs(X + .5 - mid) < 5)] = 10
+    z[on & (z == 0) & (Y >= y(.42))] = 11
+    z[on & (z == 0) & (X < mid)] = 8
+    z[on & (z == 0) & (X >= mid)] = 9
+    e = ell(mid, y(.08), 3.6, h * .075)
+    bone(o, e < 1, .95 - 1.3 * e ** .5)
+    for s in (-1, 1):
+        o[ell(mid + s * 1.7, y(.08), 1.1, 1.2) < 1] = HOLE
+    for k in range(5):
+        a = ell(mid, y(.22 + .042 * k), 5.6 - .3 * k, 2.2)
+        bone(o, (abs(a - 1) < .34) & (Y + .5 > y(.22 + .042 * k)), .7 - .08 * abs(X - mid))
+    bone(o, (abs(X + .5 - mid) < 1.1) & (Y >= y(.16)) & (Y < y(.50)), .3 + .5 * (Y.astype(int) % 2))
+    a = ell(mid, y(.50), 4.6, 2)
+    bone(o, a < 1, .7 - a)
+    return px, c, o, nearest(z)
+
+
+def serpent():   # a long spine with ribs all the way down, two feelers a side, plates on its head
+    px, c = sprite("AR_SERPENT")
+    on = px > 0
+    top, low = np.argwhere(on)[:, 0].min(), np.argwhere(on)[:, 0].max() + 1
+    h = low - top
+    y = lambda f: top + f * h
+    body = np.argwhere(on & (Y >= y(.6)))[:, 1]
+    mid = (body.min() + body.max() + 1) / 2
+    z = np.zeros((N, N), int)
+    out = on & (Y >= y(.24)) & (abs(X + .5 - mid) >= 7)
+    z[out & (X < mid) & (Y < y(.5))] = 1
+    z[out & (X >= mid) & (Y < y(.5))] = 2
+    z[out & (X < mid) & (Y >= y(.5))] = 3
+    z[out & (X >= mid) & (Y >= y(.5))] = 4
+    z[on & (Y < y(.10)) & (X < mid)] = 5
+    z[on & (Y < y(.10)) & (X >= mid)] = 6
+    z[on & (z == 0) & (Y >= y(.80))] = 7                                       # its tail
+    z[on & (z == 0) & (Y < y(.26)) & (X < mid)] = 8
+    z[on & (z == 0) & (Y < y(.26)) & (X >= mid)] = 9
+    z[on & (z == 0) & (Y < y(.55))] = 10
+    z[on & (z == 0)] = 11
+    o = meat(mid, y(.4))
+    e = ell(mid, y(.13), 8.5, h * .115)
+    bone(o, e < 1, .95 - 1.3 * e ** .5)
+    for s in (-1, 1):
+        o[ell(mid + s * 3.8, y(.15), 2, 1.7) < 1] = HOLE
+        o[ell(mid + s * 3.8, y(.15), .9, .8) < 1] = WET
+    for k in range(9):
+        f = .30 + .07 * k
+        a = ell(mid, y(f), 6.2 - .15 * k, 2.4)
+        bone(o, (abs(a - 1) < .32) & (Y + .5 > y(f)), .7 - .07 * abs(X - mid))
+    bone(o, (abs(X + .5 - mid) < 1.3) & (Y >= y(.24)) & (Y < y(.95)), .3 + .5 * (Y.astype(int) % 2))
+    crack(o, mid - 2, y(.05), 6, .3, 1)
+    return px, c, o, nearest(z)
+
+
 data, shots = b"", []
-for px, c, o, z in (eye(), maw(), skull(), guard()):
+for px, c, o, z in (eye(), maw(), skull(), guard(), zombie(), serpent()):
     assert z.min() > 0 and set(np.unique(o)) <= {0, *range(247, 256)}
     data += o.astype(np.uint8).tobytes() + z.astype(np.uint8).tobytes()
     shots.append((px, c, o, z))
-open(sys.argv[1], "wb").write(blob + b"FRU2" + struct.pack("<I", sum(data) & 0xffffffff) + data)
+open(sys.argv[1], "wb").write(blob + b"FRU3" + struct.pack("<I", sum(data) & 0xffffffff) + data)
 print("under the skin:", len(data), "bytes")
 if len(sys.argv) > 4:
     import cv2
