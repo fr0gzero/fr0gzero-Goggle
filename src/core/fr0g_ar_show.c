@@ -568,7 +568,7 @@ static void *show_proc(void *arg) {
             const ag_event e = game.ev[i];
             if (e == AGE_SHOT || e == AGE_GAT || e == AGE_LAUNCH)
                 ev_shot = t, ev_weapon = e == AGE_GAT ? 1 : e == AGE_LAUNCH ? 2 : 0;
-            else if (e == AGE_KILL || e == AGE_BURST)
+            else if (e == AGE_KILL || e == AGE_BURST || e == AGE_RAM)
                 ev_kill = t;
             else if (e == AGE_GOT || e == AGE_BOX)
                 ev_got = t, ev_gun = false;
@@ -598,6 +598,8 @@ static void *show_proc(void *arg) {
             case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
             case AGE_RIP: fr0g_ar_snd_play(ARS_BURST, 20, 120); break;
             case AGE_BURN: fr0g_ar_snd_play(ARS_BURN, 160, 190); break;   // it goes up in flames
+            case AGE_STAGGER: fr0g_ar_snd_play(ARS_HURT, 0, 210), fr0g_ar_snd_play(ARS_GUN, 140, 170); break;
+            case AGE_RAM: fr0g_ar_snd_play(ARS_THUD, 0, 255), fr0g_ar_snd_play(ARS_BLAST, 20, 190), fr0g_ar_snd_play(ARS_BURST, 70, 240); break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
             case AGE_BOX:
@@ -721,7 +723,7 @@ void fr0g_ar_start(void) {
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
-            game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
+            game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)

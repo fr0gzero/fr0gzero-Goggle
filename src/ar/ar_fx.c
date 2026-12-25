@@ -274,3 +274,90 @@ int fx_crack_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
         if (cell[i].x1 > cell[i].x0) out[n++] = cell[i];
     return n;
 }
+
+/* ---- flown into one: the visor gets it ---- */
+#define SP_MAX 20000
+#define SP_BLOBS 30
+typedef struct { int16_t x, y; uint8_t blob, col; } sp_dot;
+static struct { sp_dot d[SP_MAX]; int n; float run[SP_BLOBS]; uint32_t at; bool on; } SP;
+void fx_splash_clear(void) { SP.on = false; }
+static void sp_put(int x, int y, int blob, int col) {
+    if (SP.n < SP_MAX && x >= 0 && y >= 0) SP.d[SP.n++] = (sp_dot){(int16_t)x, (int16_t)y, (uint8_t)blob, (uint8_t)col};
+}
+void fx_splash_add(const ad_plane *p, uint32_t ms, uint32_t seed) {
+    uint32_t h = (seed + 3) * 2654435761u | 1;
+    for (int i = 0; i < 4; i++) rnd(&h);
+#define R01 ((float)(rnd(&h) >> 8 & 1023) / 1023)
+    const float mx = (float)(p->clip.x0 + p->clip.x1) * .5f, my = (float)(p->clip.y0 + p->clip.y1) * .5f, wx = (float)(p->clip.x1 - p->clip.x0) * .5f, wy = (float)(p->clip.y1 - p->clip.y0) * .5f;
+    SP.n = 0, SP.at = ms, SP.on = true;
+    for (int b = 0; b < SP_BLOBS; b++) {
+        const float a = ((float)b + .9f * R01) * 6.2832f / SP_BLOBS, ca = cosf(a), sa = sinf(a), out = b % 3 ? .74f + .28f * R01 : .60f + .15f * R01;   /* out: towards the edge of the picture, 1 = on it */
+        const float x = mx + ca * wx * out, y = my + sa * wy * out, big = b % 3 ? 7 + 15 * R01 * R01 : 3 + 4 * R01, l = hypotf(ca * wx, sa * wy), dx = ca * wx / l, dy = sa * wy / l;   /* thrown outwards */
+        SP.run[b] = big > 9 ? 10 + 26 * R01 : 0;
+        const float lob = 5 + (float)(rnd(&h) % 4), lob2 = 11 + (float)(rnd(&h) % 5), ph = 6.2832f * R01, tail = 1.3f + 1.5f * R01;
+        const int r = (int)(big * (tail + .5f)) + 2;
+        for (int j = -r; j <= r; j++)
+            for (int i = -r; i <= r; i++) {
+                const float u = (float)i * dx + (float)j * dy, v = -(float)i * dy + (float)j * dx, uu = u > 0 ? u / tail : u, d = hypotf(uu, v), an = atan2f(v, uu), e = big * (.86f + .20f * sinf(an * lob + ph) + .13f * sinf(an * lob2 + 2 * ph));   /* ragged, and drawn out where it was going */
+                if (d >= e) continue;
+                const float q = d / e, lit = (-(float)i - (float)j) / (big * 1.4f);
+                sp_put((int)x + i, (int)y + j, b, q > .90f ? 0 : big > 12 && lit > .34f && lit < .43f && q < .55f ? 3 : lit > .15f ? 2 : lit < -.35f ? 0 : 1);
+            }
+        for (int k = 0; k < 9 && big > 6; k++) {   /* small ones that came off it */
+            const float f = big * (tail + .1f + 1.6f * R01), t = (R01 - .5f) * big * 2.6f;
+            const int cx = (int)(x + dx * f - dy * t), cy = (int)(y + dy * f + dx * t), s = (int)(2.7f * R01 * R01);
+            for (int j = -s; j <= s; j++)
+                for (int i = -s; i <= s; i++)
+                    if (i * i + j * j <= s * s + 1) sp_put(cx + i, cy + j, b, i + j < 0 ? 2 : 1);
+        }
+    }
+#undef R01
+}
+int fx_splash_draw(const ad_plane *p, uint32_t ms, ad_box *out) {
+    static const uint32_t COL[4] = {0xff4c0505, 0xff8c0b0b, 0xffb51512, 0xffff8c78};
+    enum { GX = 6, GY = 4 };
+    if (!SP.on) return 0;
+    const uint32_t age = ms - SP.at;
+    if (age >= FX_SPLASH_MS) return SP.on = false, 0;
+    if (!ready) start();
+    ad_box cell[GX * GY];
+    for (int i = 0; i < GX * GY; i++) cell[i] = (ad_box){32767, 32767, 0, 0};
+    const int cw = (p->clip.x1 - p->clip.x0 + GX - 1) / GX, ch = (p->clip.y1 - p->clip.y0 + GY - 1) / GY;
+    const float t = (float)age / 1000, wind = age < 900 ? 0 : (float)(age - 900) / (FX_SPLASH_MS - 900);
+    const int keep = (int)(256 * (1 - wind * wind));   /* holds, then the wind takes it off in patches */
+    int down[SP_BLOBS];
+    for (int b = 0; b < SP_BLOBS; b++) down[b] = t < .25f ? 0 : (int)(SP.run[b] * (t - .25f) * (t - .25f));   /* the fat ones run */
+    for (int i = 0; i < SP.n; i++) {
+        const sp_dot *d = &SP.d[i];
+        const int x = d->x, y = d->y + down[d->blob];
+        if (x < p->clip.x0 || y < p->clip.y0 || x >= p->clip.x1 || y >= p->clip.y1 || cloud[d->y % N * N + x % N] >= keep) continue;   /* the dot's own place: a drop keeps its holes as it runs */
+        p->px[y * p->stride + x] = COL[d->col];
+        ad_box *c = &cell[(y - p->clip.y0) / ch * GX + (x - p->clip.x0) / cw];
+        if (x < c->x0) c->x0 = x;
+        if (y < c->y0) c->y0 = y;
+        if (x + 1 > c->x1) c->x1 = x + 1;
+        if (y + 1 > c->y1) c->y1 = y + 1;
+    }
+    int n = 0;
+    for (int i = 0; i < GX * GY; i++)
+        if (cell[i].x1 > cell[i].x0) out[n++] = cell[i];
+    return n;
+}
+ad_box fx_rush(const ad_plane *p, uint32_t age) {
+    enum { LINES = 44, MS = 260 };
+    if (age >= MS) return (ad_box){0, 0, 0, 0};
+    const float mx = (float)(p->clip.x0 + p->clip.x1) * .5f, my = (float)(p->clip.y0 + p->clip.y1) * .5f, t = (float)age / MS;
+    uint32_t h = 0x51f15ee5u;
+    for (int i = 0; i < LINES; i++) {
+        const uint32_t q = rnd(&h);
+        const float a = ((float)i + (float)(q >> 8 & 255) / 300) * 6.2832f / LINES, from = 95 + (float)(q >> 16 & 63) + 230 * t, to = from + (30 + (float)(q >> 22 & 63)) * (1 - .5f * t), c = cosf(a), s = sinf(a);
+        const uint32_t col = q & 16 ? 0xfffff4cfu : q & 32 ? 0xffffd23fu : 0xffffffffu;
+        for (float r = from; r < to; r += .8f) {
+            const int x = (int)(mx + c * r), y = (int)(my + s * r);
+            if (x < p->clip.x0 || y < p->clip.y0 || x + 1 >= p->clip.x1 || y >= p->clip.y1) break;
+            p->px[y * p->stride + x] = col;
+            if (r > (from + to) * .5f) p->px[y * p->stride + x + 1] = col;   /* thicker towards you */
+        }
+    }
+    return p->clip;
+}

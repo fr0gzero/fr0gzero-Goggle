@@ -2,8 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 8.5
+Not flown yet: tested on a PC with the real tracker, game and drawing code over a recorded flight.
+- Live AR: every monster has twice the health.
+- Live AR: with 30% left a monster staggers: it reels, flashes yellow and stops shooting for 8 seconds. Fly into it for a ram kill: health, ammo and a score that grows with every one in a row.
+- Live AR: marker cubes hold. Two sides in one picture are enough to know where the cube is.
+- Live AR: markers are read in green, so sheets in pink or blue ink work. "green 0" in room.txt goes back.
+- Live AR: "wall 6 any": a different monster every time, or a pick-up.
+
 ## 8.4
-Not flown yet: tested on a PC with the real drawing code over a recorded flight.
+Flown 25 December 2026: the bar works, the cube was seen but never locked on to.
 - Live AR: one low, straight bar along the bottom instead of the two round panels: ammo, eight gun slots, health and three key slots. It comes up with the gun. The gun in hand is lit; guns that are not in the game yet are grey shadows. The keys are only places for now.
 - Live AR: light boxes. A marker cube round a ceiling light, with solid black stuck on white paper, reads by day and by night. Templates in docs/fr0gos/markers. LED bulbs only.
 - The lightning gun's picture is from LibreQuake (BSD), the railgun's from Xonotic (GPL v2 or later, github.com/xonotic/xonotic-data.pk3dir).

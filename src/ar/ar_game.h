@@ -5,12 +5,12 @@
 #include "fr0g_ar_draw.h"
 #define AG_MAX 32
 #define AG_EVENTS 14
-#define AG_BOXES (2 * AG_MAX + 50)           /* the last 24 are for a cracked visor */
+#define AG_BOXES (2 * AG_MAX + 80)           /* the last 24 are for a cracked visor, and 24 more for what splashes on it */
 #define AG_SHELLS 8                          /* full loads: you start with them, and a pick-up fills that gun up again */
 #define AG_BULLETS 100
 #define AG_ROCKETS 5
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
 typedef struct {                             /* a fireball on its way */
     bool on, missed;
@@ -25,6 +25,7 @@ typedef struct {
     ag_kind kind;
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
+    bool any;                                /* a different kind every time, and now and then a pick-up instead */
     bool turns;                              /* you can get all the way round it: it turns to look at you */
     int hp;
     uint32_t born, hurt_at, dead_at;         /* ms, 0 = no */
@@ -47,6 +48,9 @@ typedef struct {
     float burnt;                             /* and how far that is, 0..1 */
     uint32_t drip_at;
     float mu;                                /* a metre in its own little world: less for a monster made small, with all that comes off it */
+    uint32_t stag_at;                        /* staggering since: fly into it. 0 = no */
+    uint32_t ram_ms;                         /* while it does: when it was last seen, where from the camera, and how fast that changes a second */
+    float ram_r[3], ram_v[3];
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
@@ -88,6 +92,8 @@ typedef struct {
     int hp;                                  /* yours, 0..100 */
     uint32_t hurt_at;
     bool down;                               /* killed: over_at says when */
+    uint32_t ram_at, rams;                   /* the last one flown into, and how many in a row */
+    ag_weapon ram_gun;                       /* what that filled up; AG_HEALTH = nothing was needed */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
     ad_box hud_box[4];                       /* ammo counter, message, health, the warning: they sit still on the screen, so the tracker has to know */
@@ -102,6 +108,12 @@ typedef struct {
     int cowl_y, cowl_h;
 } ar_game;
 #define AG_BALL_HURTS 20
+#define AG_STAGGER 30                        /* percent of its health left: it staggers */
+#define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
+#define AG_RAM_M .85f                        /* metres from the camera to its middle: you have hit it. Far enough out to pull up before the wall */
+#define AG_RAM_MS 1500                       /* the words stay up this long */
+#define AG_RAM_ROW_MS 20000                  /* the next one within this long counts as in a row */
+#define AG_RAM_HP 25
 #define AG_HURT_HP 50                        /* below this they drop health packs */
 #define AG_LOW_HP 30                         /* below this the warning stays on the screen */
 #define AG_MED_HP 50                         /* what a health pack gives */

@@ -2,6 +2,30 @@
 
 #include <math.h>
 #include <string.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+
+void ar_green(uint8_t *y, const uint8_t *c, int n, bool v_first) {
+    enum { KV = 90, KU = 44 };   /* of 128 */
+#ifdef __ARM_NEON
+    const int8x8_t kv = vdup_n_s8(KV), ku = vdup_n_s8(KU);
+    const uint8x8_t mid = vdup_n_u8(128);
+    for (int x = 0; x < n; x += 16, c += 16, y += 16) {
+        const uint8x8x2_t q = vld2_u8(c);
+        const int8x8_t v = vreinterpret_s8_u8(veor_u8(q.val[!v_first], mid)), u = vreinterpret_s8_u8(veor_u8(q.val[v_first], mid));
+        const int16x8_t s = vshrq_n_s16(vmlal_s8(vmull_s8(v, kv), u, ku), 7);
+        const int16x8x2_t two = vzipq_s16(s, s);
+        const uint8x16_t a = vld1q_u8(y);
+        vst1q_u8(y, vcombine_u8(vqmovun_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(a))), two.val[0])), vqmovun_s16(vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(a))), two.val[1]))));
+    }
+#else
+    for (int x = 0; x < n; x++) {
+        const int v = c[(x & ~1) + !v_first] - 128, u = c[(x & ~1) + v_first] - 128, g = y[x] - ((KV * v + KU * u) >> 7);
+        y[x] = (uint8_t)(g < 0 ? 0 : g > 255 ? 255 : g);
+    }
+#endif
+}
 
 #ifndef SUSPECT
 #define SUSPECT 3                 /* frames in a row with most of the big markers unread before a full look */
@@ -106,6 +130,28 @@ static int partners(ar_live *a, const ar_img *pic, int *idx, ar_ref *ref, int nr
         }
     return nr;
 }
+/* Two or more sides of a box in this picture. Where they sit on it is known to the millimetre, so together they leave one place only: be there at once */
+static bool box_together(ar_live *a, const ar_ref *ref, int nr, uint64_t t_us) {
+    ar_se3 g, c[2], best = {{0}, {0}};
+    float off = 0, least = 1e9f;
+    if (ar_pose_guess(&a->pose, t_us, &g)) {
+        for (int i = 0; i < nr; i++) {
+            float u, v;
+            off += ar_project(&a->pose.lens, &g, ref[i].X, &u, &v) ? fminf(40, hypotf(u - ref[i].u, v - ref[i].v)) : 40;
+        }
+        if (off / (float)nr <= 4) return false;   /* it knows already */
+    }
+    for (int q = 0; q + 4 <= nr; q += 4) {
+        const int k = ar_marker_tilts(&a->pose.lens, ref + q, c);
+        for (int i = 0; i < k; i++) {
+            const float r = ar_refs_fit(&a->pose.lens, ref, nr, &c[i]);
+            if (r >= 0 && r < least) least = r, best = c[i];
+        }
+    }
+    if (least > 2) return false;
+    ar_pose_set(&a->pose, &best, t_us, least), a->jumps++, a->missed = a->suspect = 0;
+    return true;
+}
 /* Two or more markers of a wall in this picture: solve them together. Learns where the sheets hang, and if the tracker is lost or somewhere
  * else, puts it right at once instead of waiting for it to notice. */
 static bool together(ar_live *a, const int *idx, ar_ref *ref, int nr, uint64_t t_us) {
@@ -113,6 +159,7 @@ static bool together(ar_live *a, const int *idx, ar_ref *ref, int nr, uint64_t t
     int who[AR_WALL], n = nr / 4;
     float off = 0;
     ar_se3 g, p;
+    if (a->walls && a->at >= 0 && w->m > AR_WM && n >= 2) return box_together(a, ref, nr, t_us);
     if (!a->walls || a->at < 0 || w->m < 2 || w->m > AR_WM || n < 2) return false;
     if (n > w->m) n = w->m;
     for (int q = 0; q < n; q++) who[q] = a->slot[idx[q]];
@@ -216,7 +263,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
                 }
         }
     }
-    if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && (a->pose.state == AR_LOST || a->pose.proven < 5)) nr = partners(a, pic, idx, ref, nr);
+    if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && (a->pose.state == AR_LOST || a->pose.proven < 5 || a->missed)) nr = partners(a, pic, idx, ref, nr);
     const bool put = together(a, idx, ref, nr, t_us);
     const ar_state st = ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */

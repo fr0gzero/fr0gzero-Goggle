@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-25 17:10 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.5. Double health, stagger, ram kill (ram, ram_step, reels in ar_game.c; fx_splash in ar_fx.c), cubes lock on from two sides (box_together, partners in ar_live.c), markers read in green (ar_green, fr0g_ar_tap.c), "any" markers.
+Tested: on a PC only. hdz_0352, the pass round the cube, 1020 pictures: a place in 486 before, 707 with the box fix, 859 with green as well. Ram: straight in, marker lost at the last metre, hovering, passing by; address sanitizer clean. Not measured on the goggles: what the green costs the grab thread (tap.txt says).
+Next / needs Tom: install, fly round the cube, ram one.
+
 ## 2026-12-25 16:25 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.4. A low bar (fr0g_ar_cowl.c, fr0g_ar_bar_art.h) instead of the round panels, eight gun slots, only three of them real. Templates for a cube round a ceiling light.
 Tested: on a PC only. Game frames drawn in parts equal the full drawing. Light box in the made-up room: reads by day and by night until the white is about 8 times as bright as lit paper; black that lets 30% through still reads, 60% does not.

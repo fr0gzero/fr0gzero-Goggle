@@ -43,6 +43,7 @@ typedef struct {
     uint32_t n_got, n_fail, n_rel_fail, n_skip, n_track, n_lost_cnt;
     uint32_t first_cnt, last_cnt;
     int w, h, stride, fmt, comp;
+    bool green;
     uint32_t *gap, *copy, *wait, *work;
     int ng, nw;
     ar_live *live;
@@ -100,9 +101,17 @@ static void *grab_proc(void *arg) {
                 v |= (uint32_t)(y[(AR_CODE_Y + 1) * stride + AR_CODE_X + i * AR_CODE_N + 1] > 44) << i;
             T.sh->code = (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
         }
+        const int fmt = (int)fr.VFrame.mPixelFormat;
+        const bool vu = fmt == MM_PIXEL_FORMAT_YVU_SEMIPLANAR_420, uv = fmt == MM_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
+        const uint8_t *c = (vu || uv) && T.room.green ? (const uint8_t *)fr.VFrame.mpVirAddr[1] : NULL;   // the colours, half as many rows
+        T.green = c != NULL;
         if (good)
-            for (int r = 0; r < PH; r++)
-                memcpy(T.buf[slot] + r * PW, y + r * stride + PX, PW);
+            for (int r = 0; r < PH; r += 2) {
+                uint8_t *to = T.buf[slot] + r * PW, row[PW];
+                memcpy(to, y + r * stride + PX, PW), memcpy(to + PW, y + (r + 1) * stride + PX, PW);
+                if (c)
+                    memcpy(row, c + r / 2 * stride + PX, PW), ar_green(to, row, PW, vu), ar_green(to + PW, row, PW, vu);
+            }
         const uint64_t pts = fr.VFrame.mpts;
         if (AW_MPI_VI_ReleaseFrame(T.dev, T.chn, &fr) != SUCCESS)
             T.n_rel_fail++;
@@ -185,7 +194,7 @@ static void report(void) {
     FILE *f = fopen(AR_DIR "/tap.txt", "a");
     if (!f)
         return;
-    fprintf(f, "---- fr0g AR tap\nframe %d x %d stride %d format %d compressed %d | virtual channel %d\n", T.w, T.h, T.stride, T.fmt, T.comp, T.chn);
+    fprintf(f, "---- fr0g AR tap\nframe %d x %d stride %d format %d compressed %d | virtual channel %d | markers read in %s\n", T.w, T.h, T.stride, T.fmt, T.comp, T.chn, T.green ? "green" : "black and white");
     fprintf(f, "frames borrowed %u, failed gets %u, failed returns %u, skipped by the tracker %u, tracked %u, not locked %u\n", T.n_got, T.n_fail, T.n_rel_fail, T.n_skip, T.n_track, T.n_lost_cnt);
     fprintf(f, "driver frame counter moved %u for %u frames\n", T.last_cnt - T.first_cnt, T.n_got ? T.n_got - 1 : 0);
     if (T.ng > 1)

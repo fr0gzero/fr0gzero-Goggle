@@ -28,4 +28,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
 /* pose to draw with, for the moment the picture is shown. False = hide every monster, ignore hits. */
 bool ar_live_motion(const ar_live *a, ar_motion *m);
 bool ar_live_predict(const ar_live *a, uint64_t t_us, ar_se3 *out);
+/* One row of the picture, brightness turned into (roughly) the green in it: marker sheets printed in pink or blue are pale in black and white but
+ * nearly black in green, and black ones look the same in both. c: that row's colours, two bytes for every two pixels, V first or U first. n: a multiple of 16 */
+void ar_green(uint8_t *y, const uint8_t *c, int n, bool v_first);
 #endif

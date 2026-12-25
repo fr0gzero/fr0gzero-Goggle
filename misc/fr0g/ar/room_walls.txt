@@ -1,5 +1,6 @@
 # fr0gOS live AR: spread the markers out anywhere, a floating monster under each. Nothing to measure.
 # Black square 170 mm, flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
+# wall <marker> any    a different monster every time, and now and then a weapon pick-up instead
 # wall <marker> <monster>    eye, maw, skull or guard. A dead one leaves ammo for a gun that is empty, or a health pack if you are badly hurt
 # wall <marker> <monster> <height> <gap> <right> <out>    the same, but this tall and this far under the black square, and if you like moved to the
 #      right and out from the wall (less than 0: behind it, as in a doorway). Metres: wall 0 guard 0.25 0.2 0 -0.03
@@ -24,6 +25,8 @@ reach 0.5
 respawn_ms 5000
 # the low bar at the bottom, ammo, guns and health: 1 = up with the gun, 2 = always, 0 = the small old numbers
 panels 1
+# markers are looked for in the picture's green: pink and blue ink are pale in black and white. 0 = in its brightness, as before
+green 1
 # they throw fireballs at you: 1 = yes, 0 = no
 fireballs 1
 # ring <monster> <width> <height> <markers>   steadier: the monster sits between its markers, four round it (top left, top right, bottom left,
