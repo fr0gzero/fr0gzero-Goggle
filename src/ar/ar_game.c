@@ -603,7 +603,7 @@ static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) 
     }
     if (g->flip_at && ms - g->flip_at < 1600 && g->lift > 0 && !(g->ram_at && ms - g->ram_at < AG_RAM_MS) && !g->down) {   /* which one you have picked */
         const char *w = AG_NAME[g->next];
-        const ad_box t = text(p, w, mid - text_w(w, 2) / 2, 214, 2, ag_can(g, g->next) ? 0xffffbf39u : 0xffff5048u);
+        const ad_box t = text(p, w, mid - text_w(w, 2) / 2, 188, 2, ag_can(g, g->next) ? 0xffffbf39u : 0xffff5048u);
         if (b.x1 > b.x0) keep(g, t, all);
         else b = t;
     }
@@ -729,32 +729,35 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
 /* the visor is in front of everything but the panels and the words */
 /* the big words. They slam in from in front of the screen, shake, and hang there */
 static ad_box ram_words(const ar_game *g, uint32_t ms, const ad_plane *p) {
-    static const char *const SAY[] = {"RAM KILL", "GLORY KILL", "SPLATTERED", "ROADKILL", "PROP CHOP"};
+    static const char *const SAY[] = {"RAM KILL", "GLORY KILL", "SPLATTERED", "VEHICULAR\nMANSLAUGHTER", "PROP CHOP"};
     const uint32_t t = ms - g->ram_at;
     const char *w = SAY[g->kills % 5];
     const int k = t < 35 ? 8 : t < 70 ? 7 : t < 105 ? 6 : 5, shake = t < 330 ? (int)(330 - t) / 55 : 0, mid = (p->clip.x0 + p->clip.x1) / 2;
-    const int x = mid - text_w(w, k) / 2 + (shake ? (int)(t / 17 * 7 % 5 - 2) * shake / 2 : 0), y = 74 - 7 * k / 2 + (shake ? (int)(t / 17 * 11 % 5 - 2) * shake / 2 : 0);
+    const char *nl = strchr(w, '\n');   /* one or two lines, each in the middle */
+    const int len = (int)strlen(w), top = nl ? (int)(nl - w) : len, low = nl ? len - top - 1 : 0, most = top > low ? top : low, lines = nl ? 2 : 1;
+    const int dx = (shake ? (int)(t / 17 * 7 % 5 - 2) * shake / 2 : 0), y = 74 - 7 * k / 2 - (nl ? 4 * k : 0) + (shake ? (int)(t / 17 * 11 % 5 - 2) * shake / 2 : 0);
     static const uint32_t FACE[7] = {0xfffffbe0, 0xfffff0a0, 0xffffe050, 0xffffc626, 0xffff9c1c, 0xffff6a14, 0xffee3a10};
     ad_box b = {0, 0, 0, 0};
     if (t > AG_RAM_MS - 260 && t / 33 & 1) return b;   /* flickers out */
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; w[i]; i++) {
-            if (w[i] == ' ') continue;
+            if (w[i] < 'A') continue;
+            const int row2 = nl && i > top, at = row2 ? i - top - 1 : i, x = mid - (row2 ? low : top) * 3 * k + dx;
             const uint8_t *c = ABC[w[i] - 'A'];
             for (int j = 0; j < 7; j++)
                 for (int q = 0; q < 5; q++)
                     if (c[j] >> (4 - q) & 1) {
-                        const int X = x + (i * 6 + q) * k, Y = y + j * k;
+                        const int X = x + (at * 6 + q) * k, Y = y + (j + (row2 ? 8 : 0)) * k;
                         if (!pass) block(p, X - 2, Y - 2, k + 6, k + 6, 0xff1c0405);   /* a dark edge all round, thicker below right */
                         else block(p, X, Y, k, k, t < 60 ? 0xffffffffu : FACE[j]);
                     }
         }
-    b = fit(p, (ad_box){x - 2, y - 2, x + text_w(w, k) + 4, y + 7 * k + 4});
+    b = fit(p, (ad_box){mid - most * 3 * k + dx - 2, y - 2, mid + most * 3 * k + dx + 4, y + (lines * 8 - 1) * k + 4});
     if (t < 170) return b;
     char s[48], row[12] = "";
     if (g->rams > 1) snprintf(row, sizeof row, "X%u  ", (unsigned)(g->rams < 99 ? g->rams : 99));
     snprintf(s, sizeof s, "%sHEALTH%s", row, g->ram_gun == AG_SHELL ? " AND SHELLS" : g->ram_gun == AG_BULLET ? " AND BULLETS" : g->ram_gun == AG_RKT ? " AND ROCKETS" : g->ram_gun == AG_CELL ? " AND CELLS" : "");
-    return ad_join(b, text(p, s, mid - text_w(s, 2) / 2, 100, 2, 0xff9bee42u));
+    return ad_join(b, text(p, s, mid - text_w(s, 2) / 2, nl ? 120 : 100, 2, 0xff9bee42u));
 }
 static ad_box cracks(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used) {
     ad_box b[FX_CRACK_BOXES];

@@ -538,7 +538,7 @@ static void *show_proc(void *arg) {
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         const int drop_was = cowl_prep();
-        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, GH / 2, &p);
+        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, AR_AIM_Y(GH), &p);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
         if (clock) {

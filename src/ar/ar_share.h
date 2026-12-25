@@ -5,6 +5,9 @@
 #define AR_SHARE_PATH "/tmp/fr0g_ar.shm"
 #define AR_DIR        "/mnt/extsd/AR"
 #define AR_ROOM_PATH  AR_DIR "/room.txt"
+/* the crosshair, and where the shots go: this much of the picture's height below its middle. h: how many rows the picture has */
+#define AR_AIM_DROP 15
+#define AR_AIM_Y(h) ((h) / 2 + (h) * AR_AIM_DROP / 100)
 #define AR_MAGIC      0x46524736u
 typedef struct {
     uint32_t magic;

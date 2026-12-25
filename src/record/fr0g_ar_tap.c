@@ -161,7 +161,7 @@ static void *track_proc(void *arg) {
                 p->mask[n][0] = (int16_t)((q[0] - PX) / 2 - 4), p->mask[n][1] = (int16_t)(q[1] / 2 - 4);
                 p->mask[n][2] = (int16_t)((q[2] - PX) / 2 + 4), p->mask[n][3] = (int16_t)(q[3] / 2 + 4), n++;
             }
-            p->mask[n][0] = 240 - 26, p->mask[n][1] = 180 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = 180 + 26, n++;
+            p->mask[n][0] = 240 - 26, p->mask[n][1] = AR_AIM_Y(720) / 2 - 26, p->mask[n][2] = 240 + 26, p->mask[n][3] = AR_AIM_Y(720) / 2 + 26, n++;
             p->mask[n][0] = 0, p->mask[n][1] = AR_H - 14, p->mask[n][2] = AR_W, p->mask[n][3] = AR_H, n++;   // with the camera level, the quad's own prop guards peek in here
             p->nmask = n;
         }

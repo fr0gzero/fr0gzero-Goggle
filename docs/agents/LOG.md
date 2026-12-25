@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-25 19:05 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.9. Crosshair and aim 15% lower (AR_AIM_Y in ar_share.h: HUD, game, and the tracker's mask over the crosshair). New ram words.
+Flown (8.8, hdz_0355): no crash, game 60/s. HUD 33 to 49/s, stalls of 100 to 300 ms. Copying the picture is still 3.9 ms, so the two rows at once in ar_green did not help. 4171 full marker searches in 5 minutes.
+Next: fewer full searches while lost; skip the copy when nothing will look at it.
+
 ## 2026-12-25 18:20 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.8. Eight guns (GUN[], bolt, harm, draw_shots, draw_new in ar_game.c; pictures from guns.py at the end of art.bin, nine new sounds). Ammo is by kind now (ag_pool). Gun channel: PLACE in fr0g_trigger.c, chosen so that MK5-1's LED rule still gives a fitting flash.
 Tested: on a PC only. Every gun fired at a monster and into nothing with the address sanitizer; partial drawing equals full drawing in all game frames.

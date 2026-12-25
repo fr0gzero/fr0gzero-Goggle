@@ -2,8 +2,14 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 8.9
+Not flown yet: tested on a PC.
+- The crosshair sits 15% of the picture's height below the middle, and every gun shoots there (AR_AIM_DROP in ar_share.h).
+- Live AR: a gun's name comes up above the crosshair instead of on it.
+- Live AR: VEHICULAR MANSLAUGHTER, on two lines, instead of ROADKILL.
+
 ## 8.8
-Not flown yet: tested on a PC with the real tracker, game and drawing code over a recorded flight.
+Flown 25 December 2026, big cubes: the game at 60 a second, the HUD at 33 to 49.
 - Live AR: five more guns. Super shotgun (two shells), plasma rifle, lightning gun (holds a monster still while it burns), railgun and BFG, the last four on cells, 200 of them. All eight are there from the start.
 - Live AR: picking a gun brings it and the bar up for five seconds, monster or not. The bar is in front of the gun and says its name.
 - Live AR: the gun switch has eight places, for a wheel on the radio.
