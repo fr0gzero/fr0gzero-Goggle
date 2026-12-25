@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-25 16:25 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.4. A low bar (fr0g_ar_cowl.c, fr0g_ar_bar_art.h) instead of the round panels, eight gun slots, only three of them real. Templates for a cube round a ceiling light.
+Tested: on a PC only. Game frames drawn in parts equal the full drawing. Light box in the made-up room: reads by day and by night until the white is about 8 times as bright as lit paper; black that lets 30% through still reads, 60% does not.
+Flown (8.3, hdz_0351): the floor box was tracked, but its sheets were upside down on it, so its monster was too. 5-1's front lights never came on, on any setting, while the goggles showed the switch correctly: look at the wiring.
+Next / needs Tom: hang the cube, fly, check 5-1's LEDs on the bench.
+
 ## 2026-12-25 12:55 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): the police HUD is gone (Tom). New in the room file: "cube" and "box", markers on the sides of a box, one monster under or on it that turns to look at you (ar_share.c, ar_live_walls, look_at_you in ar_game.c).
 Tested: on a PC only, with a made-up room and MK5-1's lens, blur and noise, through the real loader, tracker and drawing.

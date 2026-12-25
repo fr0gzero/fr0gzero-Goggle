@@ -22,7 +22,7 @@ gun 1
 flat 1
 reach 0.5
 respawn_ms 5000
-# the two round panels at the bottom, health and ammo: 1 = while you fight, 2 = always, 0 = the small old ones
+# the low bar at the bottom, ammo, guns and health: 1 = up with the gun, 2 = always, 0 = the small old numbers
 panels 1
 # they throw fireballs at you: 1 = yes, 0 = no
 fireballs 1

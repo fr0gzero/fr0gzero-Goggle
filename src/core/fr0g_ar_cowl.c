@@ -1,21 +1,15 @@
 #include "fr0g_ar_cowl.h"
+#include "fr0g_ar_bar_art.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 uint32_t cowl_px[COWL_H][1280];
 int16_t cowl_x[COWL_H][2][2];
-static uint32_t base[COWL_H][1280];   // the empty panels
+static uint32_t base[COWL_H][1280];   // the empty bar
 static bool made;
 
-// the outline: a rounded dome. Left one, in the picture's own pixels; the right one is its mirror image
-#define DOME_X 288.0f
-#define DOME_Y 742.0f
-#define DOME_RX 312.0f
-#define DOME_RY 184.0f
-#define DOME_N 2.7f
-#define PIC_X0 160
+#define PIC_X0 160   // the picture: the bar goes right across it
 #define PIC_X1 1120
 
 #define C_BODY 0xff0e0f1au
@@ -39,7 +33,7 @@ static const uint8_t NUM[10][7] = {{14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4
 static void fill(int x, int y, int w, int h, uint32_t c) {   // screen pixels
     for (int j = y - COWL_Y0; j < y - COWL_Y0 + h; j++)
         for (int i = x; i < x + w; i++)
-            if (j >= 0 && j < COWL_H && i >= 0 && i < 1280 && base[j][i])   // never outside the dome
+            if (j >= 0 && j < COWL_H && i >= 0 && i < 1280 && base[j][i])   // never outside the bar
                 cowl_px[j][i] = c;
 }
 static int glyph(int x, int y, int k, const uint8_t *g, uint32_t hi, uint32_t lo) {
@@ -67,57 +61,37 @@ static void clear(cowl_box b) {
 static void well(int x, int y, int w, int h) {   // a sunk window, as in Doom's bar
     fill(x, y, w, h, C_BODY), fill(x, y, w, 2, 0xff05060bu), fill(x, y, 2, h, 0xff05060bu), fill(x, y + h - 2, w, 2, C_LINE), fill(x + w - 2, y, 2, h, C_LINE);
 }
-static float dome(float x, float y) {   // below 1 = inside
-    return powf(fabsf(x - DOME_X) / DOME_RX, DOME_N) + powf(fabsf(y - DOME_Y) / DOME_RY, DOME_N);
-}
-
-// where everything sits. L = the left panel, R = the right one
-enum { P_HP, P_HPBAR, P_SCORE, P_KILLS, P_AMMO, P_ARMS, P_TABLE, P_ALL };
-static const cowl_box AT[] = {
-    [P_HP] = {188, 612, 330, 662}, [P_HPBAR] = {188, 670, 468, 684}, [P_SCORE] = {188, 690, 330, 712}, [P_KILLS] = {384, 612, 500, 662},
-    [P_AMMO] = {950, 598, 1092, 648}, [P_ARMS] = {780, 634, 936, 700}, [P_TABLE] = {950, 656, 1092, 712},
-};
-static uint32_t was[8];
+// where everything sits. The gun stands in front of the middle (510 to 770), so nothing is there
+enum { P_AMMO, P_ARMS, P_ARMS2, P_HP, P_KEYS, P_ALL };   // guns 1 to 4 to the left of the gun in hand, 5 to 8 to the right
+static const cowl_box AT[] = {[P_AMMO] = {166, 670, 274, 716}, [P_ARMS] = {280, 670, 508, 716}, [P_ARMS2] = {772, 670, 1000, 716}, [P_HP] = {1008, 670, 1114, 693}, [P_KEYS] = {1008, 693, 1114, 716}};
+#define SLOTS 8
+static const int8_t SLOT[SLOTS] = {AG_SHOTGUN, -1, AG_MINIGUN, AG_ROCKET, -1, -1, -1, -1};   // shotgun, super shotgun, minigun, rockets, plasma, lightning, railgun, BFG. -1: not in the game yet, only its shadow
+static uint32_t was[P_ALL];
 
 void cowl_init(void) {
     if (made)
         return;
     made = true;
     for (int j = 0; j < COWL_H; j++) {
-        cowl_x[j][0][0] = PIC_X0, cowl_x[j][0][1] = PIC_X0, cowl_x[j][1][0] = PIC_X1, cowl_x[j][1][1] = PIC_X1;
-        for (int i = PIC_X0; i < 640; i++) {
-            const float x = (float)i + .5f, y = (float)(j + COWL_Y0) + .5f, d = dome(x, y);
-            if (d >= 1)
-                continue;
-            // how many pixels in from the edge: the rim is drawn in steps of that
-            const float gx = dome(x + 1, y) - d, gy = dome(x, y + 1) - d, in = (1 - d) / (hypotf(gx, gy) + 1e-6f);
-            const uint32_t c = in < 2 ? 0xff05060bu : in < 5 ? C_EDGE : in < 8 ? C_LINE : in < 11 ? 0xff05060bu : ((i ^ (j + COWL_Y0)) & 7) == 0 && in > 14 ? 0xff12141fu : C_BODY2;
-            base[j][i] = base[j][1279 - i] = c;
-            if (i + 1 > cowl_x[j][0][1])
-                cowl_x[j][0][1] = (int16_t)(i + 1), cowl_x[j][1][0] = (int16_t)(1279 - i);
-        }
+        cowl_x[j][0][0] = PIC_X0, cowl_x[j][0][1] = 640, cowl_x[j][1][0] = 640, cowl_x[j][1][1] = PIC_X1;
+        for (int i = PIC_X0; i < PIC_X1; i++)   // a straight bar with a raised edge along the top
+            base[j][i] = j < 1 ? 0xff05060bu : j < 3 ? C_EDGE : j < 4 ? C_LINE : ((i ^ j) & 7) == 0 ? 0xff12141fu : C_BODY2;
     }
     memcpy(cowl_px, base, sizeof base);
-    // what never changes: the windows' names
-    words(190, 594, 2, "HEALTH", C_LABEL, C_LABEL);
-    words(390, 594, 2, "KILLS", C_LABEL, C_LABEL);
-    words(828, 616, 2, "ARMS", C_LABEL, C_LABEL);
+    static const int CUT[] = {276, 509, 768, 1002};
+    for (int k = 0; k < 4; k++)
+        fill(CUT[k], COWL_Y0 + 4, 2, COWL_H - 4, 0xff05060bu), fill(CUT[k] + 2, COWL_Y0 + 4, 1, COWL_H - 4, C_LINE);
     memcpy(base, cowl_px, sizeof base);
     memset(was, 0xff, sizeof was);
 }
 
-static void icon(const uint32_t *px, int w, int h, int x, int y, int W, int Hh, bool dim) {   // a picture of the game's in a window of W x Hh, as big as fits in whole pixels
-    int k = W / w < Hh / h ? W / w : Hh / h;
-    k = k < 1 ? 1 : k > 2 ? 2 : k;
-    x += (W - w * k) / 2, y += (Hh - h * k) / 2;
+// lit: 2 as it is, 1 dim (no ammo), 0 only its shadow (you haven't got it)
+static void picture(const uint32_t *px, int w, int h, int x, int y, int lit) {
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) {
-            uint32_t c = px[j * w + i];
-            if (!c)
-                continue;
-            if (dim)
-                c = 0xff000000u | ((c >> 2 & 0x3f3f3fu) + 0x0a0b14u);
-            fill(x + i * k, y + j * k, k, k, c);
+            const uint32_t c = px[j * w + i];
+            if (c)
+                fill(x + i, y + j, 1, 1, lit == 2 ? c : lit ? 0xff000000u | ((c >> 1 & 0x7f7f7fu) + 0x040408u) : 0xff3d425du);
         }
 }
 
@@ -127,10 +101,10 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
     const bool hit = g->hurt_at && ms - g->hurt_at < 500 && ms % 160 < 80, dry = !am && ms % 400 < 200;
     const bool low = w == AG_MINIGUN ? am <= 20 : am <= 1;
     const uint32_t c = hp > 60 ? C_GREEN : hp > 30 ? C_AMBER : C_RED;
+    const uint32_t arms = (uint32_t)w | (uint32_t)!g->ammo[0] << 4 | (uint32_t)!g->ammo[1] << 5 | (uint32_t)!g->ammo[2] << 6;
     const uint32_t now[P_ALL] = {
-        [P_HP] = (uint32_t)hp | (uint32_t)hit << 8, [P_HPBAR] = (uint32_t)(hp + 9) / 10 | (uint32_t)(hp > 60 ? 0 : hp > 30 ? 1 : 2) << 8,
-        [P_SCORE] = g->score, [P_KILLS] = g->kills, [P_AMMO] = (uint32_t)am | (uint32_t)w << 8 | (uint32_t)dry << 12, [P_ARMS] = (uint32_t)w | (uint32_t)!g->ammo[0] << 4 | (uint32_t)!g->ammo[1] << 5 | (uint32_t)!g->ammo[2] << 6,
-        [P_TABLE] = (uint32_t)g->ammo[0] | (uint32_t)g->ammo[1] << 8 | (uint32_t)g->ammo[2] << 16 | (uint32_t)w << 24,
+        [P_AMMO] = (uint32_t)am | (uint32_t)w << 8 | (uint32_t)dry << 12, [P_HP] = (uint32_t)hp | (uint32_t)hit << 8,
+        [P_ARMS] = arms, [P_ARMS2] = 0, [P_KEYS] = g->keys,
     };
     char t[12];
     for (int p = 0; p < P_ALL; p++) {
@@ -140,60 +114,49 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
         const cowl_box b = AT[p];
         clear(b);
         switch (p) {
+        case P_AMMO: {
+            snprintf(t, sizeof t, "%d", am);
+            words(b.x0 + 56 - ((int)strlen(t) * 30 - 5) / 2, b.y0 + 6, 5, t, low ? 0xffff9a90u : C_WHITE, dry ? C_WHITE : low ? C_RED : C_AMBER);
+            break;
+        }
         case P_HP: {
             static const uint8_t HEART[7] = {0x36, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0x08};
             for (int j = 0; j < 7; j++)
                 for (int i = 0; i < 7; i++)
                     if (HEART[j] >> (6 - i) & 1)
-                        fill(b.x0 + i * 5, b.y0 + 8 + j * 5, 5, 5, hit ? C_WHITE : j < 2 && i > 0 && i < 3 ? 0xffffb0a8u : j > 4 ? 0xffa3181fu : 0xffe8323cu);
+                        fill(b.x0 + 8 + i * 3, b.y0 + 1 + j * 3, 3, 3, hit ? C_WHITE : j < 2 && i > 0 && i < 3 ? 0xffffb0a8u : j > 4 ? 0xffa3181fu : 0xffe8323cu);
             snprintf(t, sizeof t, "%d", hp);
-            words(b.x0 + 44, b.y0 + 4, 5 + (hp > 99 ? 0 : 1), t, hit ? 0xffff9a90u : C_WHITE, hit ? C_RED : c);
+            words(b.x0 + 38, b.y0 + 1, 3, t, hit ? 0xffff9a90u : C_WHITE, hit ? C_RED : c);
             break;
         }
-        case P_HPBAR:
-            for (int i = 0; i < 10; i++)
-                fill(b.x0 + i * 28, b.y0 + 1, 25, 11, i < (hp + 9) / 10 ? c : C_OFF), fill(b.x0 + i * 28, b.y0 + 1, 25, 3, i < (hp + 9) / 10 ? C_WHITE : C_OFF);
-            break;
-        case P_SCORE:
-            snprintf(t, sizeof t, "%05u", g->score > 99999u ? 99999u : g->score);
-            words(b.x0 + 2, b.y0 + 3, 2, "SCORE", C_LABEL, C_LABEL), words(b.x0 + 70, b.y0 + 3, 2, t, C_GREEN, C_GREEN);
-            break;
-        case P_KILLS:
-            snprintf(t, sizeof t, "%u", g->kills > 999u ? 999u : g->kills);
-            words(b.x0 + 6, b.y0 + 8, g->kills > 99 ? 4 : 5, t, C_WHITE, C_AMBER);
-            break;
-        case P_AMMO:
-            snprintf(t, sizeof t, "%d", am);
-            words(b.x1 - 6 - (int)strlen(t) * 36, b.y0 + 4, 6, t, low ? 0xffff9a90u : C_WHITE, dry ? C_WHITE : low ? C_RED : C_AMBER);
-            break;
         case P_ARMS:
-            for (int i = 0; i < AG_WEAPONS; i++) {
-                int pw, ph;
-                const uint32_t *px = ag_icon((ag_weapon)i, &pw, &ph);
-                const int x = b.x0 + i * 52, y = b.y0 + 2;
-                const bool on = i == w, none = !g->ammo[i];
-                well(x, y, 49, 58);
+        case P_ARMS2:
+            for (int i = 0; i < SLOTS / 2; i++) {
+                const int k = i + (p == P_ARMS2 ? SLOTS / 2 : 0), x = b.x0 + 1 + i * 57, y = b.y0 + 1, W = 55, Hh = 44, have = SLOT[k];
+                const bool on = have == w, none = have >= 0 && !g->ammo[have];
+                const uint32_t nc = on ? C_WHITE : have < 0 || none ? 0xff4a4f70u : C_LABEL;
+                well(x, y, W, Hh);
                 if (on)
-                    fill(x, y, 49, 3, C_AMBER), fill(x, y + 55, 49, 3, C_AMBER), fill(x, y, 3, 58, C_AMBER), fill(x + 46, y, 3, 58, C_AMBER);
-                t[0] = (char)('1' + i), t[1] = 0;
-                words(x + 7, y + 7, 2, t, on ? C_WHITE : none ? 0xff4a4f70u : C_AMBER, on ? C_AMBER : none ? 0xff4a4f70u : C_AMBER);
-                if (px)
-                    icon(px, pw, ph, x + 4, y + 22, 41, 32, none);
+                    fill(x, y, W, Hh, C_AMBER), fill(x + 3, y + 3, W - 6, Hh - 6, 0xff3a2f14u);
+                picture(BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x + (W - BAR_GUN[k].w) / 2, y + 13 + (27 - BAR_GUN[k].h) / 2, have < 0 ? 0 : none ? 1 : 2);
+                t[0] = (char)('1' + k), t[1] = 0;
+                words(x + 6, y + 6, 1, t, nc, nc);
             }
             break;
-        case P_TABLE: {
-            static const char *NAME[AG_WEAPONS] = {"SHELLS", "BULLETS", "ROCKETS"};
-            static const int MOST[AG_WEAPONS] = {AG_SHELLS, AG_BULLETS, AG_ROCKETS};
-            for (int i = 0; i < AG_WEAPONS; i++) {
-                const int y = b.y0 + i * 19;
-                const uint32_t q = i == w ? C_WHITE : g->ammo[i] ? C_LABEL : C_RED;
-                words(b.x0, y, 2, NAME[i], i == w ? C_AMBER : C_LABEL, i == w ? C_AMBER : C_LABEL);
-                snprintf(t, sizeof t, "%d", g->ammo[i]);
-                words(b.x1 - 4 - (int)strlen(t) * 12, y, 2, t, q, q);
-                (void)MOST;
+        case P_KEYS:   // red, blue, green. For later: nothing hands them out yet, so they are only their shadows
+            for (int k = 0; k < 3; k++) {
+                static const uint32_t FULL[3] = {0x010000u, 0x000001u, 0x000100u}, GHOST[3] = {0xff4a1f2au, 0xff232c5eu, 0xff1f4430u};
+                const int x = b.x0 + 12 + k * 30, y = b.y0 + 1;
+                for (int j = 0; j < BAR_KEY_H; j++)
+                    for (int i = 0; i < BAR_KEY_W; i++) {
+                        const uint32_t v = BAR_KEY[j * BAR_KEY_W + i];
+                        if (!v)
+                            continue;
+                        const uint32_t r = (v >> 16 & 255) > 235 ? 235 : v >> 16 & 255, dull = (v >> 8 & 255) > 60 ? (v >> 8 & 255) : 0;   // its red is what gets the key's own colour, the grey middle stays
+                        fill(x + i, y + j, 1, 1, g->keys >> k & 1 ? 0xff000000u | (dull ? dull * 0x010101u : r * FULL[k] + 0x101010u) : GHOST[k]);
+                    }
             }
             break;
-        }
         }
         out[n++] = b;
     }

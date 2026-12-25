@@ -98,6 +98,7 @@ typedef struct {
     /* 8.3: ammo and health are on panels of their own (fr0g_ar_cowl.c), in front of the monsters and behind the gun. Where those are on the screen: the first
      * row, how many, and for each from where to where, left and right. NULL = the two little panels are drawn here, as before */
     const int16_t (*cowl)[2][2];
+    uint8_t keys;                            /* 1 red, 2 blue, 4 green: which he has. Only a place on the bar so far */
     int cowl_y, cowl_h;
 } ar_game;
 #define AG_BALL_HURTS 20

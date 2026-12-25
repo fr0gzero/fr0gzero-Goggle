@@ -104,7 +104,7 @@ static bool glows(int y, int step) {   // y: a row of the game's
     return step && y % step == 0;
 }
 #define DUSK 0xff14110fu   // the monsters' shadow: every second pixel, like a chessboard, so half the wall still shows
-// Doom's bar as two round panels (fr0g_ar_cowl.c). They lie over the prop guards, behind the HUD and the gun, in front of everything else.
+// Doom's bar (fr0g_ar_cowl.c), in two halves. It lies low, behind the HUD and the gun, in front of everything else.
 // The game leaves its plane empty there, so whoever writes a row only has to fill the gaps with them
 static bool cowl_on;
 static int cowl_drop = COWL_H;       // so far below their place: 0 = up, COWL_H = out of sight
@@ -359,10 +359,15 @@ static uint64_t cpu_us(void) {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
 }
-/* The panels come up with the first monster and stay until the fight has been over for a while: what the gun does makes no difference to them */
+/* The bar comes up with the gun and goes down with it. Picking another gun with nothing to shoot at shows it for two seconds */
 static int cowl_prep(void) {   // before the game draws: where they are this time
     const int was = cowl_drop;
-    const bool up = room.panels && game.gun && (room.panels == 2 || fr0g_ar_fighting());
+    static uint32_t picked;
+    static int gun_was = -1;
+    const uint32_t ms = (uint32_t)(ar_now_us() / 1000);
+    if (game.weapon != gun_was)
+        picked = gun_was < 0 ? 0 : ms | 1, gun_was = game.weapon;
+    const bool up = room.panels && game.gun && (room.panels == 2 || game.lift > 0 || (picked && ms - picked < 2000));
     cowl_on = room.panels && game.gun;
     cowl_drop += up ? -(cowl_drop + 3) / 4 : (COWL_H - cowl_drop + 3) / 4;
     cowl_drop = cowl_on ? cowl_drop : COWL_H;

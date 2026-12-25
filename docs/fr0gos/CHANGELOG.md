@@ -2,8 +2,14 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 8.3
+## 8.4
 Not flown yet: tested on a PC with the real drawing code over a recorded flight.
+- Live AR: one low, straight bar along the bottom instead of the two round panels: ammo, eight gun slots, health and three key slots. It comes up with the gun. The gun in hand is lit; guns that are not in the game yet are grey shadows. The keys are only places for now.
+- Live AR: light boxes. A marker cube round a ceiling light, with solid black stuck on white paper, reads by day and by night. Templates in docs/fr0gos/markers. LED bulbs only.
+- The lightning gun's picture is from LibreQuake (BSD), the railgun's from Xonotic (GPL v2 or later, github.com/xonotic/xonotic-data.pk3dir).
+
+## 8.3
+Flown 25 December 2026.
 - Live AR: health, kills, score, ammo and guns on two round panels in the bottom corners, over the prop guards and the front lights. They stay up when the gun changes. "panels" in room.txt: 1 while you fight, 2 always, 0 the old small ones.
 - The stick displays are always drawn, in a fight too. The motors and the log go dark there instead.
 - Live AR: the muzzle flash is red.
