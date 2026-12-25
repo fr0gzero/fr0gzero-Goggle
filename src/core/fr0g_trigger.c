@@ -101,10 +101,33 @@ bool fr0g_trig_lag(int *mean, int *worst, int *n) {
     return true;
 }
 
-static int by_switch(float w) { return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0; }   // left 2000 = minigun, 1500 = rocket launcher, anything else = shotgun. MK5-1's LEDs go by the very same rule
+// The guns in the order of the bar and of the radio's wheel: shotgun, super shotgun, minigun, rockets, plasma, lightning, railgun, BFG (as numbered in ar_game.h)
+static const uint8_t ORDER[8] = {0, 3, 1, 2, 4, 5, 6, 7};
+// Where each of them is on the gun channel, -1..1. MK5-1's LEDs know three kinds of flash and go by the same channel: over .6 a strobe, round the middle a
+// rocket, anything else one burst. So the guns that hammer away are at the top, the ones that go boom in the middle and the ones with one bang at the bottom
+static const float PLACE[8] = {-1, 1, 0, -.88f, .92f, .84f, -.76f, .12f};
+static int by_switch(float w) {
+    for (int i = 0; i < 8; i++)
+        if (w - PLACE[i] < .04f && PLACE[i] - w < .04f)
+            return i;
+    return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0;   // a plain switch with three places
+}
+static int after(int gun, const bool can[8]) {   // the next one that can shoot; if none can, simply the next
+    int at = 0;
+    bool any = false;
+    for (int i = 0; i < 8; i++) {
+        any |= can[i];
+        if (ORDER[i] == gun)
+            at = i;
+    }
+    for (int i = 1; i <= 8; i++)
+        if (can[ORDER[(at + i) % 8]] || !any)
+            return ORDER[(at + i) % 8];
+    return gun;
+}
 /* One gun on for every move of the switch: up, down, up... Two things must not count. The Pocket sends the last light used on this channel for as long as
  * the trigger is down, so nothing is looked at then and just after; and the first second, while the channels are still coming in one by one */
-static int stepped(uint32_t ms, bool fire, float w, const int ammo[3], int held) {
+static int stepped(uint32_t ms, bool fire, float w, const bool can[8], int held) {
     static int gun;
     static float at, cand;
     static uint32_t first, still, since;
@@ -125,13 +148,9 @@ static int stepped(uint32_t ms, bool fire, float w, const int ammo[3], int held)
     if (ms - since < 70)
         return gun;
     at = w;
-    for (int i = 1; i <= 3; i++) {   // the next one with something in it; if all are empty, simply the next
-        const int g = (held + i) % 3;
-        if (ammo[g] || !(ammo[0] | ammo[1] | ammo[2])) { gun = g; break; }
-    }
-    return gun;
+    return gun = after(held, can);
 }
-fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int ammo[3], int held) {
+fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const bool can[8], int held) {
     static int gun;
     static bool was, wait;             // wait: that pull changed the gun, so it doesn't fire
     static uint32_t pull_at;
@@ -141,7 +160,7 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int
         const bool fire = trigger > .3f;
         if (osd)
             measure(ms, fire, down);
-        gun = held >= 0 ? stepped(ms, fire, w, ammo, held) : by_switch(w);
+        gun = held >= 0 ? stepped(ms, fire, w, can, held) : by_switch(w);
         was = down, wait = false, pull_at = 0;
         return (fr0g_trig_t){fire, gun, 1};
     }
@@ -155,10 +174,8 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int
     }
     if (down && !was) {
         wait = pull_at && ms - pull_at < TAP_MS, pull_at = wait ? 0 : ms ? ms : 1;
-        for (int i = 1; wait && i <= 3; i++) {    // the next one with something in it; if all are empty, simply the next
-            const int g = (gun + i) % 3;
-            if (ammo[g] || !(ammo[0] | ammo[1] | ammo[2])) { gun = g; break; }
-        }
+        if (wait)
+            gun = after(gun, can);
     }
     was = down;
     if (!down)

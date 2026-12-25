@@ -4,14 +4,20 @@
 #define AR_GAME_H
 #include "fr0g_ar_draw.h"
 #define AG_MAX 32
-#define AG_EVENTS 14
+#define AG_EVENTS 20
 #define AG_BOXES (2 * AG_MAX + 80)           /* the last 24 are for a cracked visor, and 24 more for what splashes on it */
 #define AG_SHELLS 16                         /* full loads: you start with them, and a pick-up fills that gun up again */
 #define AG_BULLETS 200
 #define AG_ROCKETS 10
+#define AG_CELLS 200                         /* for the last four guns */
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
-typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
+typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_SUPER, AG_PLASMA, AG_ZAP, AG_RAIL, AG_BFG, AG_WEAPONS } ag_weapon;
+typedef enum { AG_SHELL, AG_BULLET, AG_RKT, AG_CELL, AG_POOLS, AG_HEALTH = AG_POOLS } ag_pool;   /* what the guns eat, and what is dropped: one of these, or a health pack */
+extern const uint8_t AG_ORDER[AG_WEAPONS];   /* the guns as they stand on the bar and on the radio's wheel, 1 to 8 */
+extern const char *const AG_NAME[AG_WEAPONS];
+#define AG_BOLTS 10
+typedef struct { bool on; ag_weapon w; int wall; float b[3]; uint32_t at; } ag_bolt;   /* on its way from the gun to b; wall -99: nowhere, it is only seen. Also what is left of one: a splash */
 typedef struct {                             /* a fireball on its way */
     bool on, missed;
     uint8_t colour;                          /* fire, plasma, acid */
@@ -37,7 +43,7 @@ typedef struct {
     bool messy;                              /* killed from close by: the other way to go */
     float drop[3];                           /* shells it left behind when it died, and since when they lie there; 0 = none */
     uint32_t drop_at;
-    ag_weapon drops;                         /* which gun it is for */
+    ag_pool drops;                           /* what it is */
     bool treat, plain;                       /* it is here in the monster's place; the next one to come is a monster, whatever you need */
     uint32_t drop_seen;                      /* when it was last on the screen; 0 = not yet */
     bool gibbed;                             /* blown to bits: there is no body */
@@ -49,6 +55,7 @@ typedef struct {
     float burnt;                             /* and how far that is, 0..1 */
     uint32_t drip_at;
     float mu;                                /* a metre in its own little world: less for a monster made small, with all that comes off it */
+    uint32_t zap_at;                         /* the lightning gun had it last: it shakes and can do nothing */
     uint32_t stag_at;                        /* staggering since: fly into it. 0 = no */
     uint32_t ram_ms;                         /* while it does: when it was last seen, where from the camera, and how fast that changes a second */
     float ram_r[3], ram_v[3];
@@ -79,9 +86,15 @@ typedef struct {
     int gwall;
     ar_se3 gpose;
     ag_weapon weapon, next;                  /* in hand, and the one asked for */
-    int ammo[AG_WEAPONS];                    /* left to fire: shells, bullets. Kills drop more */
+    int ammo[AG_POOLS];                      /* left to fire: shells, bullets, rockets, cells. Kills drop more */
+    ag_weapon asked;                         /* what `next` was, and when he last changed it: the gun is up for a while then, monster or not */
+    uint32_t flip_at;
+    ag_bolt bolt[AG_BOLTS], splash[AG_BOLTS];
+    uint32_t charge_at;                      /* the BFG is winding up since */
+    float beam[2], ray[3];                   /* where on the screen the lightning ends; where in the room the last rail shot did */
+    int ray_wall;
     uint32_t spin_at, spun_at;               /* minigun: when the barrels started turning, and when they were last driven; 0 = still */
-    ag_weapon got;                           /* what the last pick-up was for */
+    ag_pool got;                             /* what the last pick-up was for */
     uint32_t rng;
     struct { bool on; int wall; float a[3], b[3]; uint32_t at; } rocket;       /* on its way from a to b, always for AG_FLY_MS */
     struct { bool on; int wall; float p[3]; uint32_t at; } boom[2];
@@ -94,7 +107,7 @@ typedef struct {
     uint32_t hurt_at;
     bool down;                               /* killed: over_at says when */
     uint32_t ram_at, rams;                   /* the last one flown into, and how many in a row */
-    ag_weapon ram_gun;                       /* what that filled up; AG_HEALTH = nothing was needed */
+    ag_pool ram_gun;                         /* what that filled up; AG_HEALTH = nothing was needed */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
     ad_box hud_box[4];                       /* ammo counter, message, health, the warning: they sit still on the screen, so the tracker has to know */
@@ -123,6 +136,8 @@ typedef struct {
 #define AG_DOWN_MS 7000                      /* killed: a new run starts by itself after this long, so the message never stays in the way */
 #define AG_GAT_MS 100                        /* minigun: one bullet every so often; MK5-1's LEDs run at the same pace */
 #define AG_SPIN_MS 200                       /* and this long to spin up first */
+#define AG_FLIP_MS 5000                      /* another gun picked: it stays up this long, monster or not */
+#define AG_CHARGE_MS 850                     /* BFG: from the pull to the shot */
 #define AG_ROCKET_MS 1000                    /* one rocket to the next */
 #define AG_FLY_MS 420                        /* a rocket always takes this long, near or far: MK5-1's LEDs count the same time and light up with the explosion */
 #define AG_BLAST_M 1.0f                      /* metres: what is this near gets hurt */
@@ -134,9 +149,10 @@ typedef struct {
 #define AG_AWAY_MS 1200                      /* out of view for longer than this: it beams in again */
 #define AG_GUN_MS 980                        /* bang to ready */
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */
+bool ag_can(const ar_game *g, ag_weapon w);   /* enough left for one shot */
 int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
-const uint32_t *ag_icon(ag_weapon w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
+const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */

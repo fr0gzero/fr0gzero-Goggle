@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-25 18:20 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.8. Eight guns (GUN[], bolt, harm, draw_shots, draw_new in ar_game.c; pictures from guns.py at the end of art.bin, nine new sounds). Ammo is by kind now (ag_pool). Gun channel: PLACE in fr0g_trigger.c, chosen so that MK5-1's LED rule still gives a fitting flash.
+Tested: on a PC only. Every gun fired at a monster and into nothing with the address sanitizer; partial drawing equals full drawing in all game frames.
+Next / needs Tom: fly; the Pocket's wheel.
+
 ## 2026-12-25 17:50 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.7. "gate" and "over" markers, stagger and ram only on those and on boxes (through in ar_game.h), at 35 cm. The visor splash is worked out at the start (it took 0.1 s in flight, hdz_0354's log). ar_green does two rows at once.
 Flown (8.6, hdz_0354): glory kills work. Reading in green took the copy from 1.1 to 3.8 ms a picture and the HUD from 42 to 36 a second. 5-1's front LEDs stayed dark through 144 shots: wiring or power.

@@ -2,8 +2,15 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 8.7
+## 8.8
 Not flown yet: tested on a PC with the real tracker, game and drawing code over a recorded flight.
+- Live AR: five more guns. Super shotgun (two shells), plasma rifle, lightning gun (holds a monster still while it burns), railgun and BFG, the last four on cells, 200 of them. All eight are there from the start.
+- Live AR: picking a gun brings it and the bar up for five seconds, monster or not. The bar is in front of the gun and says its name.
+- Live AR: the gun switch has eight places, for a wheel on the radio.
+- Pictures from Freedoom (BSD), LibreQuake (BSD, lightning gun) and Xonotic (GPL v2 or later, railgun and its sound).
+
+## 8.7
+Not flown on its own, all of it is in 8.8.
 - Live AR: monsters you can fly through have markers of their own, "gate" and "over" in room.txt, red sheets in docs/fr0gos/markers. Only those, and the ones on a box, stagger and can be rammed. The ones on a wall just die.
 - Live AR: a ram kill happens 35 cm from the camera, it was 85.
 - Live AR: the game no longer stops for a tenth of a second when it happens.

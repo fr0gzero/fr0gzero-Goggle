@@ -106,7 +106,7 @@ void fr0g_ar_snd_mix(int16_t *out, int frames) {
 }
 
 bool fr0g_ar_snd_load(const char *path) {
-    static int8_t all[260000];
+    static int8_t all[460000];
     FILE *f = fopen(path, "rb");
     if (!f)
         return false;

@@ -363,12 +363,8 @@ static uint64_t cpu_us(void) {
 /* The bar comes up with the gun and goes down with it. Picking another gun with nothing to shoot at shows it for two seconds */
 static int cowl_prep(void) {   // before the game draws: where they are this time
     const int was = cowl_drop;
-    static uint32_t picked;
-    static int gun_was = -1;
     const uint32_t ms = (uint32_t)(ar_now_us() / 1000);
-    if (game.weapon != gun_was)
-        picked = gun_was < 0 ? 0 : ms | 1, gun_was = game.weapon;
-    const bool up = room.panels && game.gun && (room.panels == 2 || game.lift > 0 || (picked && ms - picked < 2000));
+    const bool up = room.panels && game.gun && (room.panels == 2 || game.lift > 0);
     cowl_on = room.panels && game.gun;
     cowl_drop += up ? -(cowl_drop + 3) / 4 : (COWL_H - cowl_drop + 3) / 4;
     cowl_drop = cowl_on ? cowl_drop : COWL_H;
@@ -521,10 +517,12 @@ static void *show_proc(void *arg) {
         // MK5-1's right trim is the gun in his hands, always: left 2000 = minigun, right 1508 = rocket launcher, anything else = shotgun. The quad's
         // LEDs go by the very same rule (fr0gOS 4.6 on MK5-1), so the light always fits the gun
         const float w3 = fr0g_radio_ch[room.weapon_ch - 1];
-        game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
         bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
-        if (room.osd_trigger || room.cycle) {
-            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger != 2 && fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo, room.cycle ? (int)game.weapon : -1);
+        {
+            bool can[AG_WEAPONS];
+            for (int i = 0; i < AG_WEAPONS; i++)
+                can[i] = ag_can(&game, (ag_weapon)i);
+            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger != 2 && (fr0g_rs_age() < 1000 || !room.osd_trigger), fr0g_radio_ch[room.trigger_ch - 1], w3, can, room.cycle ? (int)game.weapon : -1);
             game.next = (ag_weapon)pull.weapon, trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }
@@ -568,8 +566,8 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < game.nev; i++) {   // the frog plays along
             const uint32_t t = (uint32_t)(now / 1000) | 1;
             const ag_event e = game.ev[i];
-            if (e == AGE_SHOT || e == AGE_GAT || e == AGE_LAUNCH)
-                ev_shot = t, ev_weapon = e == AGE_GAT ? 1 : e == AGE_LAUNCH ? 2 : 0;
+            if (e == AGE_SHOT || e == AGE_GAT || e == AGE_LAUNCH || (e >= AGE_SUPER && e <= AGE_BFG && e != AGE_CHARGE))
+                ev_shot = t, ev_weapon = e == AGE_GAT || e == AGE_PLASMA || e == AGE_ZAP ? 1 : e == AGE_LAUNCH || e == AGE_BFG ? 2 : 0;
             else if (e == AGE_KILL || e == AGE_BURST || e == AGE_RAM)
                 ev_kill = t;
             else if (e == AGE_GOT || e == AGE_BOX)
@@ -600,6 +598,13 @@ static void *show_proc(void *arg) {
             case AGE_RAISE: fr0g_ar_snd_play(ARS_SPOT, 0, 90), fr0g_ar_snd_play(ARS_RACK, 120, 110); break;
             case AGE_RIP: fr0g_ar_snd_play(ARS_BURST, 20, 120); break;
             case AGE_BURN: fr0g_ar_snd_play(ARS_BURN, 160, 190); break;   // it goes up in flames
+            case AGE_SUPER: fr0g_ar_snd_play(ARS_SUPER, 0, 235), fr0g_ar_snd_play(ARS_OPEN, 330, 170), fr0g_ar_snd_play(ARS_LOAD, 830, 200), fr0g_ar_snd_play(ARS_SHUT, 1150, 180); break;
+            case AGE_PLASMA: fr0g_ar_snd_play(ARS_PLASMA, 0, 150); break;
+            case AGE_ZAP: fr0g_ar_snd_play(ARS_ZAP, 0, 170); break;
+            case AGE_RAIL: fr0g_ar_snd_play(ARS_RAIL, 0, 230); break;
+            case AGE_CHARGE: fr0g_ar_snd_play(ARS_BFG, 0, 220); break;
+            case AGE_SIZZLE: fr0g_ar_snd_play(ARS_BOOM, 0, 80); break;
+            case AGE_BFGHIT: fr0g_ar_snd_play(ARS_BIG, 0, 250); break;
             case AGE_STAGGER: fr0g_ar_snd_play(ARS_HURT, 0, 210), fr0g_ar_snd_play(ARS_GUN, 140, 170); break;
             case AGE_RAM: fr0g_ar_snd_play(ARS_THUD, 0, 255), fr0g_ar_snd_play(ARS_BLAST, 20, 190), fr0g_ar_snd_play(ARS_BURST, 70, 240); break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;

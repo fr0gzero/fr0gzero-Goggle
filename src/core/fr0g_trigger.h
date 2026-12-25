@@ -11,10 +11,10 @@
 #include <stdint.h>
 typedef struct {
     bool fire;
-    int weapon;     // 0 shotgun, 1 minigun, 2 rocket launcher
+    int weapon;     // an ag_weapon
     int from;       // 0 = nothing is heard, 1 = radio, 2 = OSD
 } fr0g_trig_t;
 void fr0g_trig_row(uint16_t *line, int n, int row, uint32_t ms);      // every row of OSD text that comes in; the switches' numbers are blanked in it
-fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float weapon, const int ammo[3], int held);   // held: the gun in hand; then every move of the gun switch is one gun on. -1: each place of the switch is a gun
+fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float weapon, const bool can[8], int held);   // held: the gun in hand; then every move of the gun switch is one gun on. -1: each place of the switch is a gun
 bool fr0g_trig_lag(int *mean, int *worst, int *n);                    // ms the OSD comes after the radio, when both are there; false = nothing measured
 #endif

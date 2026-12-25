@@ -61,11 +61,11 @@ static void clear(cowl_box b) {
 static void well(int x, int y, int w, int h) {   // a sunk window, as in Doom's bar
     fill(x, y, w, h, C_BODY), fill(x, y, w, 2, 0xff05060bu), fill(x, y, 2, h, 0xff05060bu), fill(x, y + h - 2, w, 2, C_LINE), fill(x + w - 2, y, 2, h, C_LINE);
 }
-// where everything sits. The gun stands in front of the middle (510 to 770), so nothing is there
-enum { P_AMMO, P_ARMS, P_ARMS2, P_HP, P_KEYS, P_ALL };   // guns 1 to 4 to the left of the gun in hand, 5 to 8 to the right
-static const cowl_box AT[] = {[P_AMMO] = {166, 670, 274, 716}, [P_ARMS] = {280, 670, 508, 716}, [P_ARMS2] = {772, 670, 1000, 716}, [P_HP] = {1008, 670, 1114, 693}, [P_KEYS] = {1008, 693, 1114, 716}};
+// where everything sits. The name of the gun in hand is in the middle
+enum { P_AMMO, P_ARMS, P_NAME, P_ARMS2, P_HP, P_KEYS, P_ALL };   // guns 1 to 4 to the left of the name, 5 to 8 to the right
+static const cowl_box AT[] = {[P_AMMO] = {166, 670, 274, 716}, [P_ARMS] = {280, 670, 508, 716}, [P_NAME] = {514, 670, 640, 716}, [P_ARMS2] = {772, 670, 1000, 716}, [P_HP] = {1008, 670, 1114, 693}, [P_KEYS] = {1008, 693, 1114, 716}};
 #define SLOTS 8
-static const int8_t SLOT[SLOTS] = {AG_SHOTGUN, -1, AG_MINIGUN, AG_ROCKET, -1, -1, -1, -1};   // shotgun, super shotgun, minigun, rockets, plasma, lightning, railgun, BFG. -1: not in the game yet, only its shadow
+static const uint8_t POOL[AG_WEAPONS] = {AG_SHELL, AG_BULLET, AG_RKT, AG_SHELL, AG_CELL, AG_CELL, AG_CELL, AG_CELL};   // what each gun eats
 static uint32_t was[P_ALL];
 
 void cowl_init(void) {
@@ -85,7 +85,7 @@ void cowl_init(void) {
     memset(was, 0xff, sizeof was);
 }
 
-// lit: 2 as it is, 1 dim (no ammo), 0 only its shadow (you haven't got it)
+// lit: 2 as it is, 1 dim (no ammo)
 static void picture(const uint32_t *px, int w, int h, int x, int y, int lit) {
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) {
@@ -97,14 +97,14 @@ static void picture(const uint32_t *px, int w, int h, int x, int y, int lit) {
 
 int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
     int n = 0;
-    const int hp = g->hp < 0 ? 0 : g->hp, w = g->weapon, am = g->ammo[w];
+    const int hp = g->hp < 0 ? 0 : g->hp, w = g->weapon, am = g->ammo[POOL[w]];
     const bool hit = g->hurt_at && ms - g->hurt_at < 500 && ms % 160 < 80, dry = !am && ms % 400 < 200;
-    const bool low = w == AG_MINIGUN ? am <= 40 : am <= 2;
+    const bool low = POOL[w] == AG_BULLET || POOL[w] == AG_CELL ? am <= 40 : am <= 3;
     const uint32_t c = hp > 60 ? C_GREEN : hp > 30 ? C_AMBER : C_RED;
-    const uint32_t arms = (uint32_t)w | (uint32_t)g->ammo[0] << 4 | (uint32_t)g->ammo[1] << 12 | (uint32_t)g->ammo[2] << 20;   // every gun shows what it has left
+    const uint32_t arms = (uint32_t)w | (uint32_t)g->ammo[0] << 3 | (uint32_t)g->ammo[1] << 8 | (uint32_t)g->ammo[2] << 16 | (uint32_t)g->ammo[3] << 20;   // every gun shows what it has left
     const uint32_t now[P_ALL] = {
         [P_AMMO] = (uint32_t)am | (uint32_t)w << 8 | (uint32_t)dry << 12, [P_HP] = (uint32_t)hp | (uint32_t)hit << 8,
-        [P_ARMS] = arms, [P_ARMS2] = 0, [P_KEYS] = g->keys,
+        [P_ARMS] = arms, [P_NAME] = (uint32_t)w | (uint32_t)!ag_can(g, g->weapon) << 4, [P_ARMS2] = arms, [P_KEYS] = g->keys,
     };
     char t[12];
     for (int p = 0; p < P_ALL; p++) {
@@ -117,6 +117,15 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
         case P_AMMO: {
             snprintf(t, sizeof t, "%d", am);
             words(b.x0 + 56 - ((int)strlen(t) * 30 - 5) / 2, b.y0 + 6, 5, t, low ? 0xffff9a90u : C_WHITE, dry ? C_WHITE : low ? C_RED : C_AMBER);
+            break;
+        }
+        case P_NAME: {   // the gun in hand, in the middle
+            const cowl_box r = {640, b.y0, 766, b.y1};   // a box never crosses the middle of the screen
+            const bool none = !ag_can(g, g->weapon);
+            const int k = (int)strlen(AG_NAME[w]) > 9 ? 3 : 4, wide = (int)strlen(AG_NAME[w]) * 6 * k - k;
+            clear(r);
+            words(640 - wide / 2, b.y0 + (46 - 7 * k) / 2, k, AG_NAME[w], none ? 0xffff9a90u : C_WHITE, none ? C_RED : C_AMBER);
+            out[n++] = r;
             break;
         }
         case P_HP: {
@@ -132,17 +141,17 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
         case P_ARMS:
         case P_ARMS2:
             for (int i = 0; i < SLOTS / 2; i++) {
-                const int k = i + (p == P_ARMS2 ? SLOTS / 2 : 0), x = b.x0 + 1 + i * 57, y = b.y0 + 1, W = 55, Hh = 44, have = SLOT[k];
-                const bool on = have == w, none = have >= 0 && !g->ammo[have];
-                const uint32_t nc = on ? C_WHITE : have < 0 || none ? 0xff4a4f70u : C_LABEL;
+                const int k = i + (p == P_ARMS2 ? SLOTS / 2 : 0), x = b.x0 + 1 + i * 57, y = b.y0 + 1, W = 55, Hh = 44, have = AG_ORDER[k];
+                const bool on = have == w, none = !ag_can(g, (ag_weapon)have);
+                const uint32_t nc = on ? C_WHITE : none ? 0xff4a4f70u : C_LABEL;
                 well(x, y, W, Hh);
                 if (on)
                     fill(x, y, W, Hh, C_AMBER), fill(x + 3, y + 3, W - 6, Hh - 6, 0xff3a2f14u);
-                picture(BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x + (W - BAR_GUN[k].w) / 2 + (have < 0 ? 0 : 2), have < 0 ? y + 13 + (27 - BAR_GUN[k].h) / 2 : y + 3 + (22 - BAR_GUN[k].h) / 2, have < 0 ? 0 : none ? 1 : 2);
-                if (have >= 0) {   // what is left for it, under it
+                picture(BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x + (W - BAR_GUN[k].w) / 2 + 2, y + 3 + (22 - BAR_GUN[k].h) / 2, none ? 1 : 2);
+                {   // what is left for it, under it
                     char a[12];
-                    snprintf(a, sizeof a, "%d", g->ammo[have]);
-                    const bool few = have == AG_MINIGUN ? g->ammo[have] <= 40 : g->ammo[have] <= 2;
+                    snprintf(a, sizeof a, "%d", g->ammo[POOL[have]]);
+                    const bool few = POOL[have] == AG_BULLET || POOL[have] == AG_CELL ? g->ammo[POOL[have]] <= 40 : g->ammo[POOL[have]] <= 3;
                     words(x + (W - ((int)strlen(a) * 12 - 2)) / 2, y + 26, 2, a, none ? 0xff4a4f70u : few ? 0xffff9a90u : C_WHITE, none ? 0xff4a4f70u : few ? C_RED : C_AMBER);
                 }
                 t[0] = (char)('1' + k), t[1] = 0;
