@@ -218,6 +218,8 @@ if(NOT EMULATOR_BUILD)
 		COMMAND cp ${PROJECT_NAME} ${OS_APP_PATH}
 		COMMAND cp record ${RECORD_APP_PATH}
 		COMMAND cp rtspLive ${RECORD_APP_PATH}
+		# the flash image has an 8 MB ceiling: no names of functions in there. The ones in out/ keep them, crash.txt is read with those
+		COMMAND ${CMAKE_STRIP} ${OS_APP_PATH}/${PROJECT_NAME} ${RECORD_APP_PATH}/record ${RECORD_APP_PATH}/rtspLive
 		COMMAND cd ${CMAKE_CURRENT_BINARY_DIR} && ./mkapp/mkapp_ota.sh
 		DEPENDS MKAPP ${PROJECT_NAME} record rtspLive
 	)
