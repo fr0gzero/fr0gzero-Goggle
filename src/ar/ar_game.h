@@ -6,9 +6,9 @@
 #define AG_MAX 32
 #define AG_EVENTS 14
 #define AG_BOXES (2 * AG_MAX + 80)           /* the last 24 are for a cracked visor, and 24 more for what splashes on it */
-#define AG_SHELLS 8                          /* full loads: you start with them, and a pick-up fills that gun up again */
-#define AG_BULLETS 100
-#define AG_ROCKETS 5
+#define AG_SHELLS 16                         /* full loads: you start with them, and a pick-up fills that gun up again */
+#define AG_BULLETS 200
+#define AG_ROCKETS 10
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
 typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_WEAPONS, AG_HEALTH = AG_WEAPONS } ag_weapon;   /* what is dropped is for one of these, or a health pack */
@@ -108,7 +108,7 @@ typedef struct {
     int cowl_y, cowl_h;
 } ar_game;
 #define AG_BALL_HURTS 20
-#define AG_STAGGER 30                        /* percent of its health left: it staggers */
+#define AG_STAGGER 50                        /* percent of its health left: it staggers */
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
 #define AG_RAM_M .85f                        /* metres from the camera to its middle: you have hit it. Far enough out to pull up before the wall */
 #define AG_RAM_MS 1500                       /* the words stay up this long */

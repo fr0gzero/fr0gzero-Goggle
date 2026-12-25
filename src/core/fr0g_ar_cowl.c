@@ -99,9 +99,9 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
     int n = 0;
     const int hp = g->hp < 0 ? 0 : g->hp, w = g->weapon, am = g->ammo[w];
     const bool hit = g->hurt_at && ms - g->hurt_at < 500 && ms % 160 < 80, dry = !am && ms % 400 < 200;
-    const bool low = w == AG_MINIGUN ? am <= 20 : am <= 1;
+    const bool low = w == AG_MINIGUN ? am <= 40 : am <= 2;
     const uint32_t c = hp > 60 ? C_GREEN : hp > 30 ? C_AMBER : C_RED;
-    const uint32_t arms = (uint32_t)w | (uint32_t)!g->ammo[0] << 4 | (uint32_t)!g->ammo[1] << 5 | (uint32_t)!g->ammo[2] << 6;
+    const uint32_t arms = (uint32_t)w | (uint32_t)g->ammo[0] << 4 | (uint32_t)g->ammo[1] << 12 | (uint32_t)g->ammo[2] << 20;   // every gun shows what it has left
     const uint32_t now[P_ALL] = {
         [P_AMMO] = (uint32_t)am | (uint32_t)w << 8 | (uint32_t)dry << 12, [P_HP] = (uint32_t)hp | (uint32_t)hit << 8,
         [P_ARMS] = arms, [P_ARMS2] = 0, [P_KEYS] = g->keys,
@@ -138,7 +138,13 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
                 well(x, y, W, Hh);
                 if (on)
                     fill(x, y, W, Hh, C_AMBER), fill(x + 3, y + 3, W - 6, Hh - 6, 0xff3a2f14u);
-                picture(BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x + (W - BAR_GUN[k].w) / 2, y + 13 + (27 - BAR_GUN[k].h) / 2, have < 0 ? 0 : none ? 1 : 2);
+                picture(BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x + (W - BAR_GUN[k].w) / 2 + (have < 0 ? 0 : 2), have < 0 ? y + 13 + (27 - BAR_GUN[k].h) / 2 : y + 3 + (22 - BAR_GUN[k].h) / 2, have < 0 ? 0 : none ? 1 : 2);
+                if (have >= 0) {   // what is left for it, under it
+                    char a[12];
+                    snprintf(a, sizeof a, "%d", g->ammo[have]);
+                    const bool few = have == AG_MINIGUN ? g->ammo[have] <= 40 : g->ammo[have] <= 2;
+                    words(x + (W - ((int)strlen(a) * 12 - 2)) / 2, y + 26, 2, a, none ? 0xff4a4f70u : few ? 0xffff9a90u : C_WHITE, none ? 0xff4a4f70u : few ? C_RED : C_AMBER);
+                }
                 t[0] = (char)('1' + k), t[1] = 0;
                 words(x + 6, y + 6, 1, t, nc, nc);
             }

@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-25 17:25 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 8.6. Stagger at 50% in red, health x1.28, rocket 16 in the middle, double ammo, more drops, ammo on every gun of the bar, guns stepped through with any move of channel 10 (stepped in fr0g_trigger.c), less rocket smoke.
+Flown: hdz_0353 was still 8.4 (8.5 was never installed). The roof cube held. Markers 6, 8 and 9 drew nothing: not in that build's room file.
+Tested: on a PC only. The stepping against a model of the Pocket, which sends the last light used on channel 10 while the trigger is down: no false steps.
+Next / needs Tom: install and fly. 5-1's LEDs still pick their flash by the trim's place, so with stepping they no longer match the gun.
+
 ## 2026-12-25 17:10 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.5. Double health, stagger, ram kill (ram, ram_step, reels in ar_game.c; fx_splash in ar_fx.c), cubes lock on from two sides (box_together, partners in ar_live.c), markers read in green (ar_green, fr0g_ar_tap.c), "any" markers.
 Tested: on a PC only. hdz_0352, the pass round the cube, 1020 pictures: a place in 486 before, 707 with the box fix, 859 with green as well. Ram: straight in, marker lost at the last metre, hovering, passing by; address sanitizer clean. Not measured on the goggles: what the green costs the grab thread (tap.txt says).

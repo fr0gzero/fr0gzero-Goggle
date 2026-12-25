@@ -102,7 +102,36 @@ bool fr0g_trig_lag(int *mean, int *worst, int *n) {
 }
 
 static int by_switch(float w) { return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0; }   // left 2000 = minigun, 1500 = rocket launcher, anything else = shotgun. MK5-1's LEDs go by the very same rule
-fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int ammo[3]) {
+/* One gun on for every move of the switch: up, down, up... Two things must not count. The Pocket sends the last light used on this channel for as long as
+ * the trigger is down, so nothing is looked at then and just after; and the first second, while the channels are still coming in one by one */
+static int stepped(uint32_t ms, bool fire, float w, const int ammo[3], int held) {
+    static int gun;
+    static float at, cand;
+    static uint32_t first, still, since;
+    if (!first || ms - first < 1000) {
+        first = first ? first : ms ? ms : 1, at = cand = w, still = ms;
+        return gun;
+    }
+    if (fire)
+        still = ms;
+    if (fire || ms - still < 250 || (w - at < .1f && at - w < .1f)) {
+        cand = at, since = ms;
+        return gun;
+    }
+    if (w - cand >= .1f || cand - w >= .1f) {
+        cand = w, since = ms;
+        return gun;
+    }
+    if (ms - since < 70)
+        return gun;
+    at = w;
+    for (int i = 1; i <= 3; i++) {   // the next one with something in it; if all are empty, simply the next
+        const int g = (held + i) % 3;
+        if (ammo[g] || !(ammo[0] | ammo[1] | ammo[2])) { gun = g; break; }
+    }
+    return gun;
+}
+fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int ammo[3], int held) {
     static int gun;
     static bool was, wait;             // wait: that pull changed the gun, so it doesn't fire
     static uint32_t pull_at;
@@ -112,7 +141,7 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const int
         const bool fire = trigger > .3f;
         if (osd)
             measure(ms, fire, down);
-        gun = by_switch(w);
+        gun = held >= 0 ? stepped(ms, fire, w, ammo, held) : by_switch(w);
         was = down, wait = false, pull_at = 0;
         return (fr0g_trig_t){fire, gun, 1};
     }

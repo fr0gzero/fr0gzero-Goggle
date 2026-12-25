@@ -521,8 +521,8 @@ static void *show_proc(void *arg) {
         const float w3 = fr0g_radio_ch[room.weapon_ch - 1];
         game.next = w3 > .6f ? AG_MINIGUN : w3 > -.3f && w3 < .3f ? AG_ROCKET : AG_SHOTGUN;
         bool trig = fr0g_radio_ch[room.trigger_ch - 1] > 0.3f;
-        if (room.osd_trigger) {
-            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger == 1 && fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo);
+        if (room.osd_trigger || room.cycle) {
+            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger != 2 && fr0g_rs_age() < 1000, fr0g_radio_ch[room.trigger_ch - 1], w3, game.ammo, room.cycle ? (int)game.weapon : -1);
             game.next = (ag_weapon)pull.weapon, trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }

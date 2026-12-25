@@ -44,6 +44,7 @@ typedef struct {
     float mon_scale[AR_MONS];       /* 1 = full size */
     bool mon_turns[AR_MONS];        /* there is nothing behind it: it turns to look at you */
     bool mon_any[AR_MONS];          /* "any": another monster every time, or something for a gun */
+    bool cycle;                     /* every move of the gun switch is one gun on; else each place of it is a gun */
     bool green;                     /* markers are looked for in the picture's green, not its brightness: coloured ink */
     int wait_us;                    /* the drawing goes to the screen this long after the camera's picture came in, always */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */

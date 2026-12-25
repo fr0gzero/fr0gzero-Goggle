@@ -2,8 +2,17 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 8.5
+## 8.6
 Not flown yet: tested on a PC with the real tracker, game and drawing code over a recorded flight.
+- Live AR: monsters stagger at half health, and flash red.
+- Live AR: a bit more health for every monster, and rockets do less: three in the middle for an eye or a maw.
+- Live AR: 16 shells, 200 bullets and 10 rockets, twice as many as before. Ammo drops for any gun that is less than half full, and now and then for one that is not quite full.
+- Live AR: every gun on the bar shows what it has left.
+- Live AR: every move of the gun switch is one gun on: up, down, up... "weapon_cycle 0" in room.txt goes back to a place for each gun.
+- Live AR: rockets leave a short wisp of smoke instead of a cloud.
+
+## 8.5
+Never flown, all of it is in 8.6.
 - Live AR: every monster has twice the health.
 - Live AR: with 30% left a monster staggers: it reels, flashes yellow and stops shooting for 8 seconds. Fly into it for a ram kill: health, ammo and a score that grows with every one in a row.
 - Live AR: marker cubes hold. Two sides in one picture are enough to know where the cube is.
