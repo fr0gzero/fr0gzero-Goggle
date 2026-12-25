@@ -12,6 +12,10 @@ Format:
 
 ---
 
+## 2026-12-25 20:05 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 9.0. ram() in ar_game.c: pieces get 74% of the camera's speed (ram_v) plus a push to the side. No wall bounce for monsters with `through`. Guard 32 health.
+Tested: on a PC only, four fly-through monsters, both cube sizes, address sanitizer clean.
+
 ## 2026-12-25 19:05 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.9. Crosshair and aim 15% lower (AR_AIM_Y in ar_share.h: HUD, game, and the tracker's mask over the crosshair). New ram words.
 Flown (8.8, hdz_0355): no crash, game 60/s. HUD 33 to 49/s, stalls of 100 to 300 ms. Copying the picture is still 3.9 ms, so the two rows at once in ar_green did not help. 4171 full marker searches in 5 minutes.

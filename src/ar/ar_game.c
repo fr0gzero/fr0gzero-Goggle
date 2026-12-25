@@ -19,7 +19,7 @@ static const struct { const ad_sprite *art; float tall; int hp; uint32_t pts; in
     {AR_CENTIPEDE, .36f, 8, 200, 5, 110, 8, 3, 1700, 1, 0},
     /* floaters: the art hangs in a bigger square, so `tall` is more than the body */
     {AR_EYE, .85f, 46, 300, 6, 110, 0, 3, 1000, 1, 0}, {AR_MAW, .85f, 46, 400, 6, 100, 0, 3, 0, 1, 0},
-    {AR_SKULL, .75f, 32, 350, 6, 100, 0, 3, 0, 1, 0}, {AR_GUARD, 1, 78, 1000, 6, 100, 0, 3, 0, 1, 0}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
+    {AR_SKULL, .75f, 32, 350, 6, 100, 0, 3, 0, 1, 0}, {AR_GUARD, 1, 32, 1000, 6, 100, 0, 3, 0, 1, 0}};   /* lie_ms: the body stays this long, from the shot. reel: it flinches before it falls. bob: metres it floats up and down */
 enum { FIRE_MS = 140, HURT_MS = 110, BITE_EVERY = 3200, BITE_MS = 170, RAISE_MS = 300, LOWER_MS = 380, REEL_MS = 190, WIND_MS = 380 };   /* REEL_MS: it flinches this long before it falls, so the hits can be seen */
 #define MESSY_M 1.4f
 
@@ -1015,7 +1015,7 @@ static void chunks_step(ar_game *g, uint32_t ms, uint32_t dt) {
         float o[3], d = 0, v = 0;
         side_of(g, m, o);
         for (int k = 0; k < 3; k++) c->v[k] -= g->up[k] * 3.7f * m->mu * t, c->p[k] += c->v[k] * t, d += (c->p[k] - m->home[k]) * o[k], v += c->v[k] * o[k];
-        if (d < .09f * m->mu && v < 0)
+        if (!m->through && d < .09f * m->mu && v < 0)
             for (int k = 0; k < 3; k++) c->p[k] += o[k] * (.09f * m->mu - d), c->v[k] -= 1.4f * v * o[k];
         turn(c->R, c->spin, t);
         if (m->wall != g->wall) continue;
@@ -1084,7 +1084,7 @@ static void bits_step(ar_game *g, uint32_t ms, uint32_t dt) {
             const float a = (float)(ms - b->at) * .009f + (float)(b->c & 63), s = sinf(a) * 1.1f * mu * t;
             const ag_monster *m = &g->m[b->mon];
             for (int k = 0; k < 3; k++) b->v[k] += m->side[k] * s;
-        } else if (b->mon >= 0) {   /* off the wall */
+        } else if (b->mon >= 0 && !g->m[b->mon].through) {   /* off the wall. One in an opening has none behind it */
             const ag_monster *m = &g->m[b->mon];
             float o[3], d = 0, v = 0;
             side_of(g, m, o);
@@ -1329,10 +1329,31 @@ static void ram(ar_game *g, int i, uint32_t ms, const ad_plane *p) {
     int was[CHUNKS];
     for (int k = 0; k < CHUNKS; k++) was[k] = CHUNK[k].on && CHUNK[k].at != ms;
     kill_one(g, i, ms, 0, back);
-    for (int k = 0; k < CHUNKS; k++)   /* the big pieces: up, and past your ears */
-        if (CHUNK[k].on && !was[k])
-            for (int q = 0; q < 3; q++) CHUNK[k].v[q] = CHUNK[k].v[q] * .75f - m->ram_r[q] / l * 1.1f * m->mu;
-    if (solid_kind(m->kind)) gibs(g, i, ms, back, 3.2f, .30f, 0);
+    /* the big pieces: one past each ear, one over your head. Their speed goes by yours, not by how big it was */
+    float side[3] = {m->ram_r[1] * g->up[2] - m->ram_r[2] * g->up[1], m->ram_r[2] * g->up[0] - m->ram_r[0] * g->up[2], m->ram_r[0] * g->up[1] - m->ram_r[1] * g->up[0]};
+    const float sl = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]) + 1e-4f;
+    for (int q = 0; q < 3; q++) side[q] /= sl;
+    float carry[3], fast = 0;   /* you hit it: it all goes along with you, only slower, so that you fly through the middle of it for a while */
+    for (int q = 0; q < 3; q++) fast += m->ram_v[q] * m->ram_v[q];
+    fast = sqrtf(fast);
+    for (int q = 0; q < 3; q++) carry[q] = -m->ram_v[q] * .74f * (fast > 4 * g->unit ? 4 * g->unit / fast : 1);
+    int nth = 0;
+    for (int k = 0; k < CHUNKS; k++)
+        if (CHUNK[k].on && !was[k]) {
+            const float to = nth == 0 ? -.5f : nth == 1 ? .5f : .05f, high = nth == 2 ? .75f : .3f;
+            for (int q = 0; q < 3; q++) CHUNK[k].v[q] = CHUNK[k].v[q] * .4f * m->mu / g->unit + g->unit * (to * side[q] + high * g->up[q]) + carry[q], CHUNK[k].p[q] += side[q] * .08f * g->unit * to + m->ram_r[q] / l * .22f * g->unit;
+            nth++;
+        }
+    if (solid_kind(m->kind)) {
+        gibs(g, i, ms, back, 3.2f, .5f, 0);
+        for (int k = 0; k < BITS; k++)   /* and the small ones burst open to both sides, out of your way */
+            if (BIT[k].on && BIT[k].at == ms && BIT[k].kind == BIT_GIB) {
+                float off = 0;
+                for (int q = 0; q < 3; q++) off += (BIT[k].p[q] - X[q]) * side[q];
+                const float push = (off < 0 ? -1.f : 1.f) * (.15f + .6f * chance(g)) * g->unit;
+                for (int q = 0; q < 3; q++) BIT[k].v[q] += push * side[q] + carry[q];
+            }
+    }
     float mid[3];
     for (int k = 0; k < 3; k++) mid[k] = X[k] + g->up[k] * m->tall * .5f;
     fire(g, ms, mid, i);

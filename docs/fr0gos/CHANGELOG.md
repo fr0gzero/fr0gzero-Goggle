@@ -2,8 +2,14 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 8.9
+## 9.0
 Not flown yet: tested on a PC.
+- Live AR: fly through a monster and you take it with you: big pieces to both sides and over the top, small ones bursting open round you, for three times as long as before.
+- Live AR: pieces of a monster in an opening no longer bounce off a wall that is not there.
+- Live AR: the guard has less health, 32 instead of 78. Three good shotgun hits and it staggers.
+
+## 8.9
+Not flown on its own, all of it is in 9.0.
 - The crosshair sits 15% of the picture's height below the middle, and every gun shoots there (AR_AIM_DROP in ar_share.h).
 - Live AR: a gun's name comes up above the crosshair instead of on it.
 - Live AR: VEHICULAR MANSLAUGHTER, on two lines, instead of ROADKILL.
