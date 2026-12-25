@@ -25,6 +25,7 @@ typedef struct {
     ag_kind kind;
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
+    bool turns;                              /* you can get all the way round it: it turns to look at you */
     int hp;
     uint32_t born, hurt_at, dead_at;         /* ms, 0 = no */
     bool alive, awake;

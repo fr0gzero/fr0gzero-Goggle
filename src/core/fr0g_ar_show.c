@@ -15,7 +15,6 @@
 #include "fr0g_layer.h"
 #include "fr0g_ar_snd.h"
 #include "fr0g_ar_cowl.h"
-#include "fr0g_police.h"
 #include "fr0g_hud_int.h"
 
 #include <math.h>
@@ -77,8 +76,7 @@ static volatile bool ev_gun;
 static volatile int ev_weapon, ev_light;
 static ar_room room;
 static ar_game game;
-static volatile uint32_t pol_at;     // ms: since when the quad's front lights are on police; 0 = they aren't
-int fr0g_ar_police(void) { return on && pol_at ? pol_side((uint32_t)(ar_now_us() / 1000)) : 0; }
+static bool lights_off;   // the quad's front lights are on police: no monster game
 
 // the stretches of row y that these boxes cover, left to right, joined up
 static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_t (*s)[2]) {
@@ -363,16 +361,9 @@ static uint64_t cpu_us(void) {
 }
 /* The panels come up with the first monster and stay until the fight has been over for a while: what the gun does makes no difference to them */
 static int cowl_prep(void) {   // before the game draws: where they are this time
-    static bool dress;
     const int was = cowl_drop;
-    bool up;
-    if (dress != (pol_at != 0)) {   // the other pair: this one goes down first
-        up = false;
-        if (cowl_drop >= COWL_H || !cowl_on)
-            dress = pol_at != 0, cowl_dress(dress);
-    } else
-        up = dress || (room.panels && game.gun && (room.panels == 2 || fr0g_ar_fighting()));
-    cowl_on = dress || (room.panels && game.gun) || (pol_at && cowl_drop < COWL_H);
+    const bool up = room.panels && game.gun && (room.panels == 2 || fr0g_ar_fighting());
+    cowl_on = room.panels && game.gun;
     cowl_drop += up ? -(cowl_drop + 3) / 4 : (COWL_H - cowl_drop + 3) / 4;
     cowl_drop = cowl_on ? cowl_drop : COWL_H;
     game.cowl = room.panels ? cowl_x : NULL, game.cowl_y = COWL_Y0 + cowl_drop, game.cowl_h = cowl_on ? COWL_H - cowl_drop : 0;
@@ -380,8 +371,7 @@ static int cowl_prep(void) {   // before the game draws: where they are this tim
 }
 static int cowl_done(uint32_t ms, int was, cowl_box *cb) {   // after it has: what of them has to go to the screen again
     const int left = cowl_x[COWL_H - 1][0][1], right = cowl_x[COWL_H - 1][1][0];
-    const bool game_look = !cowl_police_on();
-    int n = cowl_drop >= COWL_H ? 0 : game_look ? pol_at ? 0 : cowl_step(&game, ms, cb) : pol_at ? cowl_police(D.name, ms, pol_at, cb) : 0;
+    int n = cowl_drop >= COWL_H ? 0 : cowl_step(&game, ms, cb);
     if (cowl_drop != was) {   // on their way up or down: all of both
         const int top = COWL_Y0 + (cowl_drop < was ? cowl_drop : was);
         cb[0] = (cowl_box){PX, top, left, H}, cb[1] = (cowl_box){right, top, PX + PW, H}, n = 2;
@@ -392,17 +382,17 @@ static int cowl_done(uint32_t ms, int was, cowl_box *cb) {   // after it has: wh
     }
     return n;
 }
-// The switch for the quad's lights (SC) on police: the monster game stops and the police HUD comes up. It has to stay there for a moment first, and a short
-// loss of the radio changes nothing
-static void police_step(uint32_t ms) {
+// The switch for the quad's lights (SC) on police: no monster game while it is there. It has to stay there for a moment first, and a short loss of the
+// radio changes nothing
+static void lights_step(uint32_t ms) {
     static uint32_t other;
     const bool want_it = fr0g_lights() == 2;
-    if (want_it == (pol_at != 0))
+    if (want_it == lights_off)
         other = 0;
     else if (!other)
         other = ms | 1;
     else if (ms - other > (want_it ? 150u : fr0g_rs_age() > 1000 ? 5000u : 150u))
-        pol_at = want_it ? ms | 1 : 0, other = 0;
+        lights_off = want_it, other = 0;
 }
 static void *show_proc(void *arg) {
     (void)arg;
@@ -449,8 +439,8 @@ static void *show_proc(void *arg) {
         const bool news = q != seen;
         seen = q;
         ar_se3 pose;
-        police_step((uint32_t)(now / 1000));
-        const bool ok = v && now - m.t < 90000 && !pol_at;   // stale: hide everything. Police: no monsters at all
+        lights_step((uint32_t)(now / 1000));
+        const bool ok = v && now - m.t < 90000 && !lights_off;   // stale: hide everything. Police lights: no monsters at all
         static ar_steady steady;   // follows the spot where this wall's monster hangs
         const uint64_t lead = (uint64_t)room.lead_us + (layer ? 8000 : 0);   // a finished picture waits for the next refresh, half of one on average
         if (ok) {
@@ -517,7 +507,7 @@ static void *show_proc(void *arg) {
                 game.ghost = false;
         }
         game.flat = room.flat;
-        game.gun = room.gun && !pol_at && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
+        game.gun = room.gun && !lights_off && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
         if (ok)
             game.wall = wall;
         fr0g_beat[ALIVE_GAME]++;
@@ -531,14 +521,7 @@ static void *show_proc(void *arg) {
             game.next = (ag_weapon)pull.weapon, trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }
-        trig &= !pol_at;
-        {   // the police HUD changes some twenty times a second: nothing to do in between
-            static uint32_t had;
-            const uint32_t ms = (uint32_t)(now / 1000), key = pol_at && cowl_police_on() && !cowl_drop ? (pol_key(ms, pol_at) ^ ms / 55 << 20) | 1 : 0;
-            if (key && key == had)
-                continue;
-            had = key;
-        }
+        trig &= !lights_off;
         const uint64_t c0 = ar_now_us();
         if (!layer) {
             want = true;
@@ -553,8 +536,6 @@ static void *show_proc(void *arg) {
         ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, GH / 2, &p);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
-        ad_box pb[4];
-        const int npb = pol_at ? pol_draw(plane, GW, GX0, GX1, GH, (uint32_t)(now / 1000), pol_at, pb) : 0;
         if (clock) {
             uint64_t t = ar_now_us();
             const uint32_t d = (uint32_t)(t - now);
@@ -574,8 +555,6 @@ static void *show_proc(void *arg) {
             glow_c = red ? 0xffff2a1cu : 0xffffd23fu;
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
-        for (int i = 0; i < npb; i++)
-            now_b[n_now++] = pb[i];
         fr0g_ar_snd_live(game.gun);
         if (game.gun && game.lift > 0)
             fight_at = (uint32_t)(now / 1000) | 1;
@@ -623,7 +602,7 @@ static void *show_proc(void *arg) {
             case AGE_AGAIN: fr0g_ar_snd_play(ARS_RACK, 0, 170); break;
             default: break;
             }
-        if (!pol_at && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
+        if (!lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
         if (layer) {
             const bool see = video && fr0g_hud_in_view();
@@ -737,7 +716,7 @@ void fr0g_ar_start(void) {
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6]))
-            game.m[game.n - 1].wall = room.mon_wall[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
+            game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)

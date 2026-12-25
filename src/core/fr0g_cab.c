@@ -556,8 +556,7 @@ static void r_port(cab_t *u, surf_t *s, item_t *it) {
 static void r_ban(cab_t *u, surf_t *s, item_t *it) {
     if (u->ban < 0 || !BAN_TXT[u->ban].t)
         return;
-    const bool pol = fr0g_ar_police() && (u->ban == CB_ARMED || u->ban == CB_READY || u->ban == CB_IDLE);   // 8.3: on police lights he's on the job
-    const char *t = pol ? u->ban == CB_ARMED ? "PURSUIT" : "ON DUTY" : BAN_TXT[u->ban].t;
+    const char *t = BAN_TXT[u->ban].t;
     const int room = it->x1 - it->x0 - S(12);
     int k = FK(u, 3);
     tsp = 1;
@@ -565,7 +564,7 @@ static void r_ban(cab_t *u, surf_t *s, item_t *it) {
         k = FK(u, 2);
     if (text_w(&FRC, t, k) > room)
         tsp = 0;
-    uint32_t c = pol ? fr0g_ar_police() == 1 ? C_R : 0x5C8CFF : BAN_TXT[u->ban].c;
+    uint32_t c = BAN_TXT[u->ban].c;
     const int f = ban_frame(u);
     if (f > 9)   // warnings breathe between full and a deeper red
         c = mixc(c, mixc(c, C_FILL, 100), (int)(127.5f * (1 + cosf((f - 9) * 6.2831853f / 12))));
@@ -824,7 +823,7 @@ static void render(cab_t *u, int id) {
     }
     case I_MSUB:
         if (u->lamp) {   // 7.4: the quad's front lights are on
-            text(s, &FUI, u->lamp == 1 ? "HIGH BEAMS" : "POLICE", (it->x0 + it->x1) / 2, it->y0 + S(2), FK(u, 3), u->lamp == 1 ? 0xFFF2C0 : fr0g_ar_police() ? fr0g_ar_police() == 1 ? C_R : 0x5C8CFF : now / 500 & 1 ? C_R : 0x5C8CFF, 1);
+            text(s, &FUI, u->lamp == 1 ? "HIGH BEAMS" : "POLICE", (it->x0 + it->x1) / 2, it->y0 + S(2), FK(u, 3), u->lamp == 1 ? 0xFFF2C0 : now / 500 & 1 ? C_R : 0x5C8CFF, 1);
             break;
         }
         if (in->armed && in->air)
@@ -1027,7 +1026,7 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         u->it[I_MOT].valid = u->it[I_QICO].valid = false;
     }
     KEY(I_PORT, u->scn, scnf, u->sprite, u->bob, u->shake, u->fx, fx_frame(u), 0);
-    KEY(I_BAN, u->ban, ban_frame(u), fr0g_ar_police(), 0, 0, 0, 0, 0);
+    KEY(I_BAN, u->ban, ban_frame(u), 0, 0, 0, 0, 0, 0);
     KEY(I_THR_M, in->thr, in->thr_pk, u->punch_t && ms - u->punch_t < 220, 0, 0, 0, 0, 0);
     KEY(I_THR_V, in->thr, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_G, in->g10, 0, 0, 0, 0, 0, 0, 0);
@@ -1078,6 +1077,6 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         KEY(I_LNK, (int)h, (int)g, 0, 0, 0, 0, 0, 0);
     }
     u->lamp = fr0g_lights();
-    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), u->lamp, u->lamp == 2 ? fr0g_ar_police() ? fr0g_ar_police() : (int)(ms / 500 & 1) + 3 : 0, 0, 0, 0);
+    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), u->lamp, u->lamp == 2 ? (int)(ms / 500 & 1) : 0, 0, 0, 0);
     composite(u);
 }

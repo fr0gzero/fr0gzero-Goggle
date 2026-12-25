@@ -1,15 +1,12 @@
 #include "fr0g_ar_cowl.h"
-#include "fr0g_police.h"
 
 #include <math.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 uint32_t cowl_px[COWL_H][1280];
 int16_t cowl_x[COWL_H][2][2];
-static uint32_t looks[2][COWL_H][1280];   // the empty panels: the game's, the police's
-static uint32_t (*base)[1280] = looks[0];
+static uint32_t base[COWL_H][1280];   // the empty panels
 static bool made;
 
 // the outline: a rounded dome. Left one, in the picture's own pixels; the right one is its mirror image
@@ -52,13 +49,10 @@ static int glyph(int x, int y, int k, const uint8_t *g, uint32_t hi, uint32_t lo
                 fill(x + i * k, y + j * k, k, k, j < 4 ? hi : lo);
     return x + 6 * k;
 }
-const uint8_t *cowl_glyph(char c) {
-    static const uint8_t DASH[7] = {0, 0, 0, 31, 0, 0, 0}, COLON[7] = {0, 4, 4, 0, 4, 4, 0};
-    return c >= 'A' && c <= 'Z' ? ABC[c - 'A'] : c >= '0' && c <= '9' ? NUM[c - '0'] : c == '-' ? DASH : c == ':' ? COLON : NULL;
-}
+static const uint8_t *letter(char c) { return c >= 'A' && c <= 'Z' ? ABC[c - 'A'] : c >= '0' && c <= '9' ? NUM[c - '0'] : NULL; }
 static int words(int x, int y, int k, const char *t, uint32_t hi, uint32_t lo) {
     for (; *t; t++) {
-        const uint8_t *g = cowl_glyph(*t);
+        const uint8_t *g = letter(*t);
         if (g)
             x = glyph(x, y, k, g, hi, lo);
         else
@@ -89,13 +83,6 @@ void cowl_init(void) {
     if (made)
         return;
     made = true;
-    // how far round the rim each direction is, so that the police's chequers are all the same size
-    static float arc[1025];
-    for (int k = 1; k <= 1024; k++) {
-        const float a0 = 3.1415927f * (float)(k - 1) / 1024, a1 = 3.1415927f * (float)k / 1024;
-        const float r0 = powf(powf(fabsf(cosf(a0)) / DOME_RX, DOME_N) + powf(sinf(a0) / DOME_RY, DOME_N), -1 / DOME_N), r1 = powf(powf(fabsf(cosf(a1)) / DOME_RX, DOME_N) + powf(fabsf(sinf(a1)) / DOME_RY, DOME_N), -1 / DOME_N);
-        arc[k] = arc[k - 1] + hypotf(r1 * cosf(a1) - r0 * cosf(a0), r1 * sinf(a1) - r0 * sinf(a0));
-    }
     for (int j = 0; j < COWL_H; j++) {
         cowl_x[j][0][0] = PIC_X0, cowl_x[j][0][1] = PIC_X0, cowl_x[j][1][0] = PIC_X1, cowl_x[j][1][1] = PIC_X1;
         for (int i = PIC_X0; i < 640; i++) {
@@ -105,28 +92,17 @@ void cowl_init(void) {
             // how many pixels in from the edge: the rim is drawn in steps of that
             const float gx = dome(x + 1, y) - d, gy = dome(x, y + 1) - d, in = (1 - d) / (hypotf(gx, gy) + 1e-6f);
             const uint32_t c = in < 2 ? 0xff05060bu : in < 5 ? C_EDGE : in < 8 ? C_LINE : in < 11 ? 0xff05060bu : ((i ^ (j + COWL_Y0)) & 7) == 0 && in > 14 ? 0xff12141fu : C_BODY2;
-            looks[0][j][i] = looks[0][j][1279 - i] = c;
-            float a = atan2f(DOME_Y - y, x - DOME_X);
-            a = a < 0 ? 0 : a;
-            const int col = (int)(arc[(int)(a / 3.1415927f * 1024)] / 9), row = (int)((in - 8) / 9);
-            looks[1][j][i] = looks[1][j][1279 - i] = in < 2 ? 0xff05060bu : in < 5 ? 0xffdfe8ffu : in < 8 ? 0xff05060bu : in < 26 ? ((col ^ row) & 1 ? 0xfff2f6ffu : 0xff1a3fc4u) : in < 28 ? 0xff05060bu : in < 30 ? 0xff4a6fd8u
-                : ((i ^ (j + COWL_Y0)) & 7) == 0 ? 0xff0a1430u : 0xff0c1a40u;
+            base[j][i] = base[j][1279 - i] = c;
             if (i + 1 > cowl_x[j][0][1])
                 cowl_x[j][0][1] = (int16_t)(i + 1), cowl_x[j][1][0] = (int16_t)(1279 - i);
         }
     }
-    pol_init();
-    memcpy(cowl_px, looks[1], sizeof cowl_px), base = looks[1];
-    words(290, 618, 5, "POLICE", 0xffffffffu, 0xffb8ccffu);
-    words(290, 700, 2, "FR0GZERO PD", 0xff7f9cf0u, 0xff7f9cf0u);
-    words(908, 606, 2, "PURSUIT", 0xff9fb6ffu, 0xff9fb6ffu);
-    memcpy(looks[1], cowl_px, sizeof cowl_px);
-    memcpy(cowl_px, looks[0], sizeof cowl_px), base = looks[0];
+    memcpy(cowl_px, base, sizeof base);
     // what never changes: the windows' names
     words(190, 594, 2, "HEALTH", C_LABEL, C_LABEL);
     words(390, 594, 2, "KILLS", C_LABEL, C_LABEL);
     words(828, 616, 2, "ARMS", C_LABEL, C_LABEL);
-    memcpy(looks[0], cowl_px, sizeof cowl_px);
+    memcpy(base, cowl_px, sizeof base);
     memset(was, 0xff, sizeof was);
 }
 
@@ -223,51 +199,3 @@ int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]) {
     }
     return n;
 }
-
-static bool police;
-static uint32_t pwas[4];
-void cowl_dress(bool p) {
-    if (p == police)
-        return;
-    police = p, base = looks[p];
-    memcpy(cowl_px, base, sizeof cowl_px);
-    memset(was, 0xff, sizeof was), memset(pwas, 0xff, sizeof pwas);
-}
-int cowl_police(const char *unit, uint32_t ms, uint32_t since, cowl_box out[COWL_PARTS]) {
-    static const cowl_box LEFT = {172, 604, 172 + 2 * POL_BW, 716}, RIGHT = {1108 - 2 * POL_BW, 604, 1108, 716}, UNIT = {290, 662, 480, 684}, TIME = {800, 628, 994, 672}, CODE = {860, 684, 994, 706};
-    const uint32_t turn = ms / 55 % POL_TURNS, s = (ms - since) / 1000, blink = ms / 480 & 1;
-    int n = 0;
-    char t[16];
-    if (pwas[0] != turn) {
-        pwas[0] = turn;
-        for (int side = 0; side < 2; side++) {
-            const cowl_box b = side ? RIGHT : LEFT;
-            clear(b);
-            const uint32_t *p = pol_beacon(side ? (int)(POL_TURNS + 5 - turn) : (int)turn, side);
-            for (int y = 0; y < POL_BH; y++)
-                for (int x = 0; x < POL_BW; x++)
-                    if (p[y * POL_BW + x])
-                        fill(b.x0 + 2 * x, b.y0 + 2 * y, 2, 2, p[y * POL_BW + x]);
-            out[n++] = b;
-        }
-    }
-    uint32_t h = 5381;
-    for (const char *c = unit; *c; c++)
-        h = h * 33 + (uint8_t)*c;
-    if (pwas[1] != h) {
-        pwas[1] = h, clear(UNIT);
-        snprintf(t, sizeof t, "UNIT %.4s", !strncmp(unit, "MK", 2) ? unit + 2 : unit);
-        words(UNIT.x0, UNIT.y0, 3, t, C_AMBER, C_AMBER), out[n++] = UNIT;
-    }
-    if (pwas[2] != s) {
-        pwas[2] = s, clear(TIME);
-        snprintf(t, sizeof t, "%u:%02u", s / 60 % 100, s % 60);
-        words(TIME.x1 - 4 - (int)strlen(t) * 36, TIME.y0 + 1, 6, t, 0xffffffffu, 0xffb8ccffu), out[n++] = TIME;
-    }
-    if (pwas[3] != blink) {
-        pwas[3] = blink, clear(CODE);
-        words(CODE.x1 - 4 - 104, CODE.y0, 3, "CODE 3", blink ? 0xffff4048u : 0xff5c8cffu, blink ? 0xffff4048u : 0xff5c8cffu), out[n++] = CODE;
-    }
-    return n;
-}
-bool cowl_police_on(void) { return police; }

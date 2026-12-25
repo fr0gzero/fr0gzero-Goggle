@@ -57,6 +57,7 @@ static int choose_wall(ar_live *a, ar_tag *t, int f) {
 }
 void ar_live_walls(ar_live *a, const int *group) {
     memset(a->wall, 0, sizeof a->wall);
+    bool box[AR_WALL] = {0};
     a->walls = true;
     for (int i = 0; i < a->n; i++) {
         ar_wall *w = &a->wall[a->group[i] = group[i]];
@@ -67,7 +68,10 @@ void ar_live_walls(ar_live *a, const int *group) {
             w->half = (X[1][0] - X[0][0]) * .5f;
         }
         w->m++;
+        for (int k = 1; k < 4; k++) box[a->group[i]] |= fabsf(X[k][2] - X[0][2]) > .01f;
     }
+    for (int g = 0; g < AR_WALL; g++)   /* the sides of a box are where they were measured: nothing to work out */
+        if (box[g]) a->wall[g].m = AR_WM + 1;
     for (int g = 0; g < AR_WALL; g++)
         if (a->wall[g].m > 1 && a->wall[g].m <= AR_WM) ar_wall_start(&a->wall[g]);
 }
@@ -182,7 +186,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     a->look = a->walls && nr ? a->look + 1 : 0;
 /* A wall with several sheets, and fewer read than should be in view: they may be right there, only not quite where they are expected. Once it
      * is well known where they hang, something is in the way instead: look less often. */
-    const ar_wall *wl = a->walls && a->at >= 0 && a->wall[a->at].m > 1 ? &a->wall[a->at] : NULL;
+    const ar_wall *wl = a->walls && a->at >= 0 && a->wall[a->at].m > 1 && a->wall[a->at].m <= AR_WM ? &a->wall[a->at] : NULL;
     const int gap = !wl || nr == 0 ? 24 : nr == 4 ? 6 : nr / 4 < expect ? (wl->seen < 150 ? 5 : 16) : 24;
     const bool others = a->look >= gap;
     const bool check = others || (a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0);
@@ -212,7 +216,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
                 }
         }
     }
-    if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && a->wall[a->at].m <= AR_WM && (a->pose.state == AR_LOST || a->pose.proven < 5)) nr = partners(a, pic, idx, ref, nr);
+    if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && (a->pose.state == AR_LOST || a->pose.proven < 5)) nr = partners(a, pic, idx, ref, nr);
     const bool put = together(a, idx, ref, nr, t_us);
     const ar_state st = ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */

@@ -113,6 +113,37 @@ bool ar_room_load(ar_room *r, const char *path) {
             const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));
+        } else if (strncmp(l, "cube ", 5) == 0 || strncmp(l, "box ", 4) == 0) {
+            // cube <monster> <black> <width> <height> <depth> <front> <right> <back> <left> [<bottom>]: a box hanging from the roof with a marker on each side, the
+            // monster right under it. Millimetres: the black square, then the box itself. Each marker is round the corner to the right of the one before.
+            // box: the same, standing on the floor with the monster on it; the fifth marker is the one on top
+            const bool hangs = l[0] == 'c';
+            int m[5];
+            const int n = sscanf(l, "%*s %15s %f %f %f %f %d %d %d %d %d", k, v, v + 1, v + 2, v + 3, m, m + 1, m + 2, m + 3, m + 4) - 5;
+            bool ok = n >= 4 && v[0] >= 50 && v[0] <= 1000 && r->ntag + n <= AR_TAGS && r->nmon < AR_MONS;
+            for (int i = 1; i < 4 && ok; i++) ok = v[i] >= v[0] && v[i] <= 1500;
+            for (int i = 0; i < n && ok; i++) ok = m[i] >= 0 && m[i] < 100;
+            if (!ok)
+                continue;
+            const float h = v[0] * .0005f, W = v[1] * .0005f, H = v[2] * .0005f, D = v[3] * .0005f;   // halves, in metres
+            for (int i = 0; i < n; i++) {
+                static const float RI[4][2] = {{1, 0}, {0, -1}, {-1, 0}, {0, 1}};   // which way is right, x and z, when you look at that side
+                float (*c)[3] = r->tag[r->ntag];
+                for (int q = 0; q < 4; q++) {
+                    const float a = q == 1 || q == 2 ? h : -h, b = q < 2 ? h : -h;
+                    if (i < 4) {
+                        const float out = i & 1 ? W : D;
+                        c[q][0] = RI[i][0] * a - RI[i][1] * out, c[q][1] = b, c[q][2] = RI[i][1] * a + RI[i][0] * out;
+                    } else   // its top edge is the one nearest to you when you come from the front and look up; on a box on the floor, the far one
+                        c[q][0] = a, c[q][1] = hangs ? -H : H, c[q][2] = hangs ? b : -b;
+                }
+                r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag++] = m[i];
+            }
+            const int kd = kind_of(k);
+            const float row = BODY[kd].tall / 48;
+            const float at[7] = {0, hangs ? -H - .04f - row * (float)(48 - BODY[kd].top) : H + .04f - row * (float)(47 - BODY[kd].low), 0, 1, 0, 0, 0};
+            r->walls = true, r->mon_turns[r->nmon] = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kd;
+            memcpy(r->mon[r->nmon++], at, sizeof(at));
         } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
             r->reach = v[0];
         else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 5 && v[0] <= 16)

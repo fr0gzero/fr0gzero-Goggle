@@ -2903,7 +2903,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (li == 1)
                 chip_set(&u->lamp, "HIGH BEAMS", lv_color_hex(0xFFF2C0), AX_BG, ms);
             else if (li == 2)   // red, blue, twice a second
-                chip_set(&u->lamp, "POLICE", lv_color_hex((fr0g_ar_police() ? fr0g_ar_police() == 1 : ms / 500 & 1) ? 0xE0182C : 0x2050FF), lv_color_hex(0xFFFFFF), ms);
+                chip_set(&u->lamp, "POLICE", lv_color_hex(ms / 500 & 1 ? 0xE0182C : 0x2050FF), lv_color_hex(0xFFFFFF), ms);
         }
         // state skins. Crash mode: amber hazard stripes crawl round both bars (bands, inner and outer edges)
         // and the section labels go amber. Disarmed: the same frame in a calm green, drifting slowly.
@@ -3218,7 +3218,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        subcard_tick(&u->card, rc || bt_on || fight || fr0g_ar_police() ? -1 : card_t);
+        subcard_tick(&u->card, rc || bt_on || fight ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
             const bool on = false;   // 5.6: the cell readout replaces BAT LOW

@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-25 12:55 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): the police HUD is gone (Tom). New in the room file: "cube" and "box", markers on the sides of a box, one monster under or on it that turns to look at you (ar_share.c, ar_live_walls, look_at_you in ar_game.c).
+Tested: on a PC only, with a made-up room and MK5-1's lens, blur and noise, through the real loader, tracker and drawing.
+Next / needs Tom: build a 300 mm cube, hang it, fly round it.
+
 ## 2026-12-24 22:20 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 8.3. Two round panels (fr0g_ar_cowl.c), sticks always on, red muzzle flash, police HUD (fr0g_police.c), two search levels in the tracker.
 Tested: on a PC only. Partial drawing gives the same picture as full drawing in 2400 of 2400 frames, both themes, going in and out of police. Address sanitizer clean. 600,000 random frames of the game without a broken rule. Tracker replay: hdz_0334 2.5% to 39.1% of frames, hdz_0345 and hdz_0347 unchanged.

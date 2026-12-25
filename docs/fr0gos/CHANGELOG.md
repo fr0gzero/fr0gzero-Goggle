@@ -8,7 +8,8 @@ Not flown yet: tested on a PC with the real drawing code over a recorded flight.
 - The stick displays are always drawn, in a fight too. The motors and the log go dark there instead.
 - Live AR: the muzzle flash is red.
 - Live AR: the marker search tries two contrast levels in turn. More markers found in one dark recording, no change in two others.
-- MK5-1: a police HUD. With the quad's lights on police the monster game stops, and the goggles show a light bar in step with the quad's own flashes, two turning beacons, a tape at the start, and the frog in red and blue light. Back off police, the game carries on where it was.
+- Live AR: a monster on a box you can fly round. "cube" in room.txt is a box hanging from the roof with a marker on each side and one underneath, its monster right below it; "box" is the same standing on the floor, with the monster above. The monster turns to look at you. Tested with a simulated camera only (MK5-1's lens, blur and noise). Print sheets: 300 mm, the size that did best there.
+- MK5-1: with the quad's lights on police there is no monster game. Nothing else changes on the screen.
 - MK5-1's own firmware is 4.7: a gun's light is red, and on police the trigger does nothing to the lights.
 
 ## 8.2

@@ -13,9 +13,4 @@ void cowl_init(void);
 /* brings the panels up to date with the game; returns how many boxes changed (at most 2 x COWL_PARTS) */
 #define COWL_PARTS 12
 int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]);
-/* 8.3: the same two panels as a police car's: navy with a chequered band, a beacon turning in each. cowl_dress() only while they are out of sight */
-void cowl_dress(bool police);
-bool cowl_police_on(void);           /* which of the two they wear */
-int cowl_police(const char *unit, uint32_t ms, uint32_t since, cowl_box out[COWL_PARTS]);
-const uint8_t *cowl_glyph(char c);          /* 5 x 7, a byte a row; NULL = a space */
 #endif

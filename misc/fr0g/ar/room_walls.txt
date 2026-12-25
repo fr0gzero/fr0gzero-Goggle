@@ -28,6 +28,10 @@ panels 1
 fireballs 1
 # ring <monster> <width> <height> <markers>   steadier: the monster sits between its markers, four round it (top left, top right, bottom left,
 # bottom right) or two either side (left, right). Metres between the middles of the sheets, give or take 5 cm: the game works out the rest
+# cube <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <underside>   a box hanging from the roof, the monster under it. Millimetres
+# box  <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <top>         the same on the floor, the monster above it
+cube maw 240 300 300 300 48 49 50 51 52
+box eye 240 300 300 300 53 54 55 56 57
 wall 0 eye
 wall 1 maw
 wall 2 eye

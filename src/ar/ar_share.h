@@ -42,6 +42,7 @@ typedef struct {
     int nmon, mon_kind[AR_MONS], mon_wall[AR_MONS];
     float mon[AR_MONS][7];          /* feet xyz, walking direction xyz, metres to wander */
     float mon_scale[AR_MONS];       /* 1 = full size */
+    bool mon_turns[AR_MONS];        /* there is nothing behind it: it turns to look at you */
     int wait_us;                    /* the drawing goes to the screen this long after the camera's picture came in, always */
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];

@@ -1336,6 +1336,21 @@ static ad_box draw_ghosts(ar_game *g, uint32_t ms, const ad_plane *p, ad_box use
 static void eye_at(const ar_se3 *p, float c[3]) {
     for (int k = 0; k < 3; k++) c[k] = -(p->R[k] * p->t[0] + p->R[3 + k] * p->t[1] + p->R[6 + k] * p->t[2]);
 }
+/* on a box you can fly round, it keeps its front to you, a bit slower than a quick orbit: 200 degrees a second at the most */
+static void look_at_you(const ar_game *g, ag_monster *m, const ar_se3 *pose, const float X[3], uint32_t dt) {
+    float c[3], *s = m->side, up = 0;
+    const float *u = g->up;
+    eye_at(pose, c);
+    for (int k = 0; k < 3; k++) c[k] -= X[k], up += c[k] * u[k];
+    for (int k = 0; k < 3; k++) c[k] -= up * u[k];
+    const float l = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+    if (l < .15f * g->unit) return;   /* right under or over it: no way to tell */
+    const float r[3] = {(u[1] * c[2] - u[2] * c[1]) / l, (u[2] * c[0] - u[0] * c[2]) / l, (u[0] * c[1] - u[1] * c[0]) / l};
+    const float co = r[0] * s[0] + r[1] * s[1] + r[2] * s[2], si = (c[0] * s[0] + c[1] * s[1] + c[2] * s[2]) / l;   /* how far it still has to turn */
+    const float a = atan2f(si, co), most = 3.5f * (float)(dt < 100 ? dt : 100) * .001f;
+    const float left = m->shown_at && dt < 100 ? (a > most ? a - most : a < -most ? a + most : 0) : 0, cs = cosf(left), sn = sinf(left);
+    for (int k = 0; k < 3; k++) s[k] = r[k] * cs + c[k] / l * sn;
+}
 /* they rear up, and throw it at where you are at that moment: keep moving and it misses */
 static void throw_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const int *ord, int n) {
     float c[3];
@@ -1525,6 +1540,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (m->sight < 3) continue;
         float X[3];
         where(g, i, ms, X);
+        if (m->turns && m->alive) look_at_you(g, m, pose, X, dt);
         at[i] = ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, m->tall);
         if (!at[i].ok) continue;
         fl[i].ok = false;

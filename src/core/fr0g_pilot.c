@@ -38,17 +38,6 @@ void pilot_faces(const uint8_t *art, const uint32_t *pal) {   // 3 faces x 3 lig
     lit_art = art;
 }
 int pilot_kick(void) { return kick_x; }
-// 8.3: his own frames in the light of a police car: the same pictures, red for half a round and blue for the other half
-#define POL_SPR 1000   // frame + 1000 = red, + 2000 = blue
-static lv_color_t pol_pal[2][256];
-static void pol_colours(void) {
-    for (int i = 0; i < 256; i++) {
-        const int r = (portrait_rgb[i] >> 16) & 255, g = (portrait_rgb[i] >> 8) & 255, b = portrait_rgb[i] & 255, l = (r * 3 + g * 5 + b * 2) / 10;
-        const int R[3] = {l * 115 / 100 + r * 25 / 100, g * 30 / 100 + l * 8 / 100, b * 35 / 100 + l * 10 / 100}, B[3] = {r * 25 / 100 + l * 10 / 100, g * 45 / 100 + l * 12 / 100, l * 125 / 100 + b * 25 / 100 + 6};
-#define TOP(v) (uint8_t)((v) > 255 ? 255 : (v))
-        pol_pal[0][i] = lv_color_make(TOP(R[0]), TOP(R[1]), TOP(R[2])), pol_pal[1][i] = lv_color_make(TOP(B[0]), TOP(B[1]), TOP(B[2]));
-    }
-}
 
 static uint32_t clen(int c) { return PILOT_CLIP[c].k[PILOT_CLIP[c].n - 1].end; }
 static int sprite_at(int c, uint32_t age, bool loop) {
@@ -105,7 +94,6 @@ lv_obj_t *pilot_create(int f, lv_obj_t *parent, int x, int y, int w, int h, lv_c
     if (!pal_ok) {
         for (int i = 0; i < 256; i++)
             PAL[i] = lv_color_make((portrait_rgb[i] >> 16) & 255, (portrait_rgb[i] >> 8) & 255, portrait_rgb[i] & 255);
-        pol_colours();
         pal_ok = true;
     }
     u->w = w, u->h = h, u->bg = bg, u->drawn = -1, u->a = -1, u->b = PC_REST;
@@ -151,14 +139,14 @@ static void idle(pilot_t *u, uint32_t now, int base, const int *fill, int nf) {
 
 static void paint(pilot_t *u) {
     kick_x = 0;
-    const int g = u->plays ? game_face() : -1, pol = u->plays ? fr0g_ar_police() : 0, spr = pol ? u->own + pol * POL_SPR : g >= 0 ? g : u->own;
+    const int g = u->plays ? game_face() : -1, spr = g >= 0 ? g : u->own;
     u->spr = spr;
     if (u->headless || spr == u->drawn)
         return;
     u->drawn = spr;
     // nearest-neighbour into the canvas, his feet on the bottom edge
     const uint8_t *src = pilot_art(spr);
-    const lv_color_t *pal = pilot_pal(spr) ? pilot_pal(spr) : PAL;
+    const lv_color_t *pal = spr >= FRAMES ? pilot_pal(spr) : PAL;
     for (int y = 0; y < u->h; y++) {
         const uint8_t *row = src + (y * 150 / u->h) * 144;
         lv_color_t *d = &u->buf[y * u->w];
@@ -274,11 +262,10 @@ int pilot_frame(int f, bool *wind) {
     return P[f].spr;
 }
 const uint8_t *pilot_art(int sprite) {
-    sprite %= POL_SPR;
     if (lit_art && sprite >= FRAMES && sprite < FRAMES + 9)
         return lit_art + (sprite - FRAMES) * 144 * 150;
     return portraits[sprite >= 0 && sprite < FRAMES ? sprite : 0];
 }
-const lv_color_t *pilot_pal(int sprite) { return sprite >= POL_SPR ? pol_pal[sprite / POL_SPR - 1] : lit_art && sprite >= FRAMES && sprite < FRAMES + 9 ? lit_pal[(sprite - FRAMES) % 3] : NULL; }
+const lv_color_t *pilot_pal(int sprite) { return lit_art && sprite >= FRAMES && sprite < FRAMES + 9 ? lit_pal[(sprite - FRAMES) % 3] : NULL; }
 const uint32_t *pilot_rgb(void) { return portrait_rgb; }
 void pilot_headless(int f, bool on) { P[f].headless = on; }
