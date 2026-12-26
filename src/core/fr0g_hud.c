@@ -338,6 +338,7 @@ static void still(lv_obj_t *o) {
         still(lv_obj_get_child(o, (int32_t)i));
 }
 void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
+    fhd = FR0G_ONLY_720 ? 0 : fhd;
     hud_t *u = &U[fhd];
     const float s = fhd ? 1.5f : 1.0f;
     u->s = s;

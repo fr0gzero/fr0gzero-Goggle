@@ -300,6 +300,7 @@ static void label(cab_t *u, int side, const face_t *f, const char *t, int x, int
 }
 
 void cab_create(int f, lv_obj_t *root) {
+    f = FR0G_ONLY_720 ? 0 : f;
     cab_t *u = &CB[f];
     memset(u, 0, sizeof(*u));
     u->s = f ? 1.0f : 2 / 3.0f, u->BAR = f ? 240 : 160, u->SH = f ? 1080 : 720;

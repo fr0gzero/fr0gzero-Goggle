@@ -2,6 +2,7 @@
 #include "ui/ui_porting.h"
 
 #include <stdio.h>
+#include <sys/ioctl.h>
 
 #include <log/log.h>
 
@@ -75,6 +76,22 @@ static void hand_over(const lv_color_t *pic, const lv_area_t *a, int w) {   // p
 }
 #endif
 
+#ifndef EMULATOR_BUILD
+// The BoxPro's screen memory may turn out to be cached. Then only the rows that were written are pushed out, not the whole screen every time
+static void push_rows(const lv_area_t *a) {
+#if FR0G_LCD
+    if (fb_cached(&fbdev)) {
+        const int y0 = a->y1 < 0 ? 0 : a->y1, y1 = a->y2 + 1 > disp_drv.ver_res ? disp_drv.ver_res : a->y2 + 1, w = disp_drv.hor_res;
+        void *at[2] = {(uint32_t *)fbdev.fb_mem + y0 * w, (uint32_t *)fbdev.fb_mem + y1 * w};
+        if (y1 > y0)
+            ioctl(fbdev.fb, 0x4630 /* FBIO_CACHE_SYNC */, at);
+        return;
+    }
+#endif
+    (void)a;
+    __sync_synchronize();
+}
+#endif
 static void step_orbit(void);
 // on: draw only what changed, in pieces. For the HUD, called before every picture; the goggles' own menus keep redrawing everything
 void lvgl_partial_refresh(bool on) {
@@ -101,9 +118,10 @@ bool lvgl_is_partial(void) { return tiles; }
 // sure that nothing lies on top. False = not now, invalidate it the usual way
 bool lvgl_direct(const lv_color_t *pic, const lv_area_t *a, int w) {
 #ifndef EMULATOR_BUILD
-    if (!tiles || show_all || fb_cached(&fbdev))
+    if (!tiles || show_all || (fb_cached(&fbdev) && !FR0G_LCD))
         return false;
     hand_over(pic, a, w);
+    push_rows(a);
     __sync_synchronize();
     return true;
 #else
@@ -123,7 +141,9 @@ static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
 
 #ifndef EMULATOR_BUILD
     hand_over(color_p, area, area->x2 - area->x1 + 1);
-    if (!tiles || fb_cached(&fbdev)) {
+    if (tiles && FR0G_LCD)
+        push_rows(area);
+    else if (!tiles || fb_cached(&fbdev)) {
         if (lv_disp_flush_is_last(drv))
             fb_sync(&fbdev);
     } else
@@ -159,6 +179,8 @@ static void hdz_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
 
 // the picture moves a pixel now and then, to spare the OLEDs
 static void step_orbit(void) {
+    if (FR0G_LCD)
+        return;
     static uint32_t orbit_ms;
     if (time_ms() - orbit_ms <= 16000)
         return;
@@ -276,7 +298,7 @@ int lvgl_switch_to_1080p() {
 
 void lvgl_screen_orbit(bool enable) {
     show_all = true;
-    if (enable) {
+    if (enable && !FR0G_LCD) {
         disp_orbit_state = ORBIT_D;
     } else {
         disp_orbit_state = ORBIT_NONE;

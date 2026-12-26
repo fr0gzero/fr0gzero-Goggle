@@ -5,10 +5,15 @@ extern "C" {
 #endif
 
 #include "../conf/ui.h"
+#include "core/fr0g_target.h"
 #include <stdbool.h>
 #include <stdint.h>
 
+#if FR0G_LCD
+#define DISP_OVERSCAN    0   // only there for the picture to shift in
+#else
 #define DISP_OVERSCAN    8
+#endif
 #define DISP_HOR_RES_HD  1280
 #define DISP_VER_RES_HD  720
 #define DRAW_HOR_RES_HD  (DISP_HOR_RES_HD + DISP_OVERSCAN)

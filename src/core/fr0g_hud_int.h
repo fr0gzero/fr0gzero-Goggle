@@ -1,4 +1,5 @@
 #pragma once
+#include "core/fr0g_target.h"
 // fr0gOS HUD internals shared between the themes (fr0g_hud.c = Science Teal LCARS, fr0g_gouache.c = gouache almanac)
 #include <stdbool.h>
 #include <stddef.h>
