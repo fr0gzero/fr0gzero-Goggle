@@ -1857,8 +1857,8 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
         }
         b = ad_join(b, ad_draw_solid(p, &body, &so, light));
         if (f.here >= 1) b = draw_hits(p, m, at, fl, &body, &so, ms, b);
-        if (m->alive && m->stag_at && f.here >= 1 && ms - m->stag_at > 250 && ms % 420 < 280 && b.x1 > b.x0) {   /* under it: over it is its marker */
-            const int k = at->size > 90 ? 2 : 1, x = (int)at->fx - text_w("RAM IT", k) / 2, y0 = (int)fminf(at->fy + 6, 252), y = y0 > 200 && y0 < 252 ? 252 : y0;   /* clear of the gun, and of the crosshair at 234 */
+        if (m->alive && m->stag_at && f.here >= 1 && ms - m->stag_at > 250 && ms % 420 < 280 && b.x1 > b.x0) {   /* under it: over it is its marker. The boss has his below him */
+            const int k = at->size > 90 ? 2 : 1, over = boss(m), x = (int)(over ? (at->fx + at->hx) * .5f : at->fx) - text_w("RAM IT", k) / 2 - (!over && g->weapon == AG_ZAP && at->size > 90 ? 62 : 0), y0 = (int)fminf(at->fy + 6, 252), y = over ? (int)fmaxf(at->hy - 8 * k - 8, 8) : y0 > 200 && y0 < 252 ? 252 : y0;   /* clear of the gun, and of the crosshair at 234 */
             b = ad_join(b, text(p, "RAM IT", x, y, k, 0xffff4630u));
         }
         if (m->alive && boss(m) && f.here >= 1 && f.in >= 1 && at->size > 60) {   /* what it has left before it staggers, over its head */
