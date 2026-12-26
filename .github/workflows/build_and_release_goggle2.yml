@@ -1,6 +1,10 @@
 name: Build Google2 Firmware
 
-on: [push, pull_request]
+on:
+  push:
+    branches-ignore: [boxpro]   # that one has its own workflow and its own output branch
+    tags: ['**']
+  pull_request:
 
 jobs:
   build:

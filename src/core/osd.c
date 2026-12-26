@@ -1027,6 +1027,10 @@ static void fc_osd_init(uint8_t fhd, uint16_t OFFSET_X, uint16_t OFFSET_Y) {
         osd_analog_rssi_create();
     }
 #endif
+#if defined(HDZBOXPRO)
+    if (fhd)
+        return;   // its screen is 720p and never shows the large layout (see fhd_change): don't build a second HUD for nothing
+#endif
     pthread_mutex_lock(&lvgl_mutex);
     fr0g_hud_create(fhd, scr_osd[fhd]);   // fr0gOS: goggle-drawn HUD in the black bars + like & subscribe card
     pthread_mutex_unlock(&lvgl_mutex);

@@ -1,0 +1,40 @@
+name: Build BoxPro (card only)
+
+# The HDZero BoxPro version of fr0gOS live AR. Only makes the two programs that run from the SD card, no flash image.
+# Publishes to fr0g-ar-boxpro-builds, never to the Goggle 2's fr0g-ar-builds.
+on:
+  push:
+    branches: [boxpro]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Build
+        run: |
+          bash setup.sh automated_build
+          make -C build_boxpro -j4 HDZGOGGLE record
+
+      - name: Publish to fr0g-ar-boxpro-builds
+        run: |
+          mkdir -p pub/AR
+          cp build_boxpro/HDZGOGGLE pub/HDZGOGGLE
+          cp build_boxpro/record pub/AR/record
+          cp misc/fr0g/ar/art.bin misc/fr0g/ar/sounds.bin misc/fr0g/ar/faces.bin misc/fr0g/ar/libawmd.so misc/fr0g/ar/swap.sh pub/AR/
+          cp misc/fr0g/ar/room_walls.txt pub/AR/room.txt
+          cp misc/fr0g/boxpro/develop.sh misc/fr0g/boxpro/README.txt pub/
+          cd pub
+          git init -q -b fr0g-ar-boxpro-builds
+          git config user.name "fr0g-builds"
+          git config user.email "builds@users.noreply.github.com"
+          echo "${GITHUB_SHA}" > SOURCE_COMMIT
+          git add -A
+          git commit -qm "boxpro build of ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-ar-boxpro-builds
