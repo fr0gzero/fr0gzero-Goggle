@@ -10,8 +10,8 @@
 #define AG_BULLETS 200
 #define AG_ROCKETS 10
 #define AG_CELLS 200                         /* for the last four guns */
-typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_ZOMBIE, AG_IMP, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
+typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_ZOMBIE, AG_IMP, AG_BOSS, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT, AGE_ROAR, AGE_FALL, AGE_GATE, AGE_LAP, AGE_BEST } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_SUPER, AG_PLASMA, AG_ZAP, AG_RAIL, AG_BFG, AG_WEAPONS } ag_weapon;
 typedef enum { AG_SHELL, AG_BULLET, AG_RKT, AG_CELL, AG_POOLS, AG_HEALTH = AG_POOLS } ag_pool;   /* what the guns eat, and what is dropped: one of these, or a health pack */
 extern const uint8_t AG_ORDER[AG_WEAPONS];   /* the guns as they stand on the bar and on the radio's wheel, 1 to 8 */
@@ -19,7 +19,7 @@ extern const char *const AG_NAME[AG_WEAPONS];
 #define AG_BOLTS 10
 typedef struct { bool on; ag_weapon w; int wall; float b[3]; uint32_t at; } ag_bolt;   /* on its way from the gun to b; wall -99: nowhere, it is only seen. Also what is left of one: a splash */
 typedef struct {                             /* a fireball on its way */
-    bool on, missed, shot;                   /* shot: a zombie's bullet, small and quick */
+    bool on, missed, shot, big;              /* shot: a zombie's bullet, small and quick; big: the boss threw it */
     uint8_t colour;                          /* fire, plasma, acid */
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
     uint32_t burst_at;                       /* it has hit something; 0 = still flying */
@@ -60,6 +60,8 @@ typedef struct {
     uint32_t stag_at;                        /* staggering since: fly into it. 0 = no */
     uint32_t ram_ms;                         /* while it does: when it was last seen, where from the camera, and how fast that changes a second */
     float ram_r[3], ram_v[3];
+    uint32_t gate_ms, gate_at;               /* the opening it hangs in, for the lap times: when it was last in view; flown through, waiting to be sure */
+    float gate_r[3], gate_v[3];              /* from there to the camera: right, up, out. And how fast that changes a second */
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef struct {
@@ -111,7 +113,10 @@ typedef struct {
     ag_pool ram_gun;                         /* what that filled up; AG_HEALTH = nothing was needed */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
-    ad_box hud_box[4];                       /* ammo counter, message, health, the warning: they sit still on the screen, so the tracker has to know */
+    /* lap times: the openings are the gates. It starts by itself with the second one flown through, counted from the first; a lap is done when you are through
+     * the first again and have been through another since. AG_RACE_MS without a gate: it is over */
+    struct { bool off, on; int cand, first, last_gate, others, laps; uint32_t cand_at, from, last_at, lap, best, lap_ms; } race;
+    ad_box hud_box[5];                       /* ammo counter, message, health, the warning, lap times: they sit still on the screen, so the tracker has to know */
     uint32_t cubes;                          /* loose cubes in the air, for the logs */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
     ad_box box[AG_BOXES];             /* what each monster, and the gun, covered in the last frame */
@@ -124,6 +129,8 @@ typedef struct {
 } ar_game;
 #define AG_BALL_HURTS 20
 #define AG_STAGGER 50                        /* percent of its health left: it staggers */
+#define AG_BOSS_STAGGER 25                   /* the boss: a lot less, and only flying into it finishes it */
+#define AG_RACE_MS 45000
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
 #define AG_RAM_M .35f                        /* metres from the camera to its middle: you have hit it */
 #define AG_RAM_MS 1500                       /* the words stay up this long */

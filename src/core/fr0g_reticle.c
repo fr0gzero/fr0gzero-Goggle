@@ -165,19 +165,19 @@ static void paint(ret_t *r,int fuel,int strain,int alarm,int pop)
     int morph=r->centre.value;
     int t=LV_MIN(256,LV_MAX(0,fuel*256/10000));
     bool red=r->cb==3;
-    int len=red?u(r,6):u(r,mix(4,14,t));
-    int gap=u(r,mix(2,32,strain));
-    len=mix(len,0,LV_MIN(256,2*morph));             /* arms fold away as the skull grows */
-    int w=r->large?2:1;                             /* 1080p arms are 2 px thick */
+    (void)t; (void)red;
+    /* 9.2: as in Doom: a small plus of fat square pixels with a dot in the middle, black round it. Its colour is still the battery, and at 3.30 V the
+       skull still grows out of it. On a hard punch it only opens by one fat pixel */
+    const int w=r->large?3:2, o=(w-1)/2;
+    const int gap=2+(strain>=150), len=mix(3,0,LV_MIN(256,2*morph));
     for(int i=gap;i<gap+len;i++){
-        int d=i*pop/256;
-        if(!d) continue;
-        for(int k=0;k<w;k++){
-            dot(r,k,-d,GAUGE); dot(r,k,d+w-1,GAUGE); dot(r,-d,k,GAUGE); dot(r,d+w-1,k,GAUGE);
+        const int d=i*w*pop/256;
+        for(int a=0;a<w;a++) for(int b=0;b<w;b++){
+            dot(r,a-o,-d+b-o,GAUGE); dot(r,a-o,d+b-o,GAUGE); dot(r,-d+b-o,a-o,GAUGE); dot(r,d+b-o,a-o,GAUGE);
         }
     }
     if(morph) skull(r,morph);
-    for(int y=0;y<w;y++) for(int x=0;x<w;x++) dot(r,x,y,GAUGE);
+    else for(int y=0;y<w;y++) for(int x=0;x<w;x++) dot(r,x-o,y-o,GAUGE);
 }
 static const uint32_t CB_RGB[4]={0x3ceb6e,0xffde28,0xff8014,0xff2028};
 static __attribute__((unused)) uint32_t tint(int a)

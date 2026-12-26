@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fr0gOS live AR: what is under the monsters' skin (drawn here from nothing: bone, meat, eye sockets), and the pieces they come apart in.
 Both lie on the 48 x 48 grid of cubes. Written behind the art that art5.py and pack_rest.py put in art.bin:
-"FRU3", uint32 sum of the bytes that follow, then for the eye, the maw, the skull, the guard, the zombie and the serpent 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
+"FRU4", uint32 sum of the bytes that follow, then for the eye, the maw, the skull, the guard, the zombie, the serpent and the boss 48 x 48 colours (247..255: see GORE in ar_game.c; 0 = the monster's own
 colour shows, like its teeth) and 48 x 48 piece numbers (1..11; up to 7 are limbs, which come off altogether). Run after pack_rest.py and art6.py; running it again
 replaces what it wrote.
 
@@ -15,7 +15,7 @@ blob = open(sys.argv[1], "rb").read()
 inc = open(sys.argv[2]).read() + open(sys.argv[3]).read()
 n = struct.unpack("<I", blob[4:8])[0]
 art = np.frombuffer(blob, np.uint8, n, 12)
-for tag, kinds in ((b"FRU1", 2), (b"FRU2", 4), (b"FRU3", 6)):   # the guns of guns.py come after this: run that again as well
+for tag, kinds in ((b"FRU1", 2), (b"FRU2", 4), (b"FRU3", 6), (b"FRU4", 7)):   # the guns of guns.py come after this: run that again as well
     i = blob.rfind(tag)
     if i > 0:
         blob = blob[:i]
@@ -317,12 +317,54 @@ def serpent():   # a long spine with ribs all the way down, two feelers a side, 
     return px, c, o, nearest(z)
 
 
+def boss():   # a skull in a hood of bone, a barrel of ribs, a spike for a tail, and four legs with a bone in each joint
+    px, c = sprite("AR_BOSS")
+    on = px > 0
+    top, low = np.argwhere(on)[:, 0].min(), np.argwhere(on)[:, 0].max() + 1
+    h = low - top
+    y = lambda f: top + f * h
+    head = np.argwhere(on & (Y < y(.12)))[:, 1]
+    mid = (head.min() + head.max() + 1) / 2
+    x0, x1 = np.argwhere(on)[:, 1].min() - mid, np.argwhere(on)[:, 1].max() + 1 - mid
+    z = np.zeros((N, N), int)
+    dx = X + .5 - mid
+    leg = on & (Y >= y(.40)) & (abs(dx) > 9.5)
+    z[leg & (dx < 0) & (Y < y(.66))] = 1
+    z[leg & (dx > 0) & (Y < y(.66))] = 2
+    z[leg & (dx < 0) & (Y >= y(.66))] = 3
+    z[leg & (dx > 0) & (Y >= y(.66))] = 4
+    z[on & (z == 0) & (Y < y(.16))] = 5                                        # the spike on its hood
+    z[on & (z == 0) & (Y >= y(.74))] = 6                                       # the tail
+    z[on & (z == 0) & (abs(dx) > 8) & (Y < y(.46))] = 7                        # the small arms
+    z[on & (z == 0) & (Y < y(.52)) & (dx < 0)] = 8
+    z[on & (z == 0) & (Y < y(.52))] = 9
+    z[on & (z == 0) & (dx < 0)] = 10
+    z[on & (z == 0)] = 11
+    o = meat(mid, y(.4))
+    limbs(o, z * 0, on, mid, y, [(0, (-7, .50), (x0 * .72, .46), 1.6), (0, (x0 * .72, .46), (x0 + 1.5, .95), 1.4), (0, (7, .50), (x1 * .72, .46), 1.6), (0, (x1 * .72, .46), (x1 - 1.5, .95), 1.4),
+                                 (0, (-5, .33), (-11, .42), 1), (0, (5, .33), (11, .42), 1)])
+    e = ell(mid, y(.30), 6.4, h * .15)
+    bone(o, e < 1, .95 - 1.3 * e ** .5)
+    for s in (-1, 1):
+        o[ell(mid + s * 2.6, y(.27), 1.5, 1.6) < 1] = HOLE
+        o[ell(mid + s * 2.6, y(.27), .6, .6) < 1] = WET
+    j = (abs(dx) < 4) & (Y >= y(.38)) & (Y < y(.44))
+    bone(o, j, .6)
+    o[j & (X.astype(int) % 2 == 1)] = HOLE
+    for k in range(4):
+        a = ell(mid, y(.50 + .06 * k), 7.2 - 1.1 * k, 2.2)
+        bone(o, (abs(a - 1) < .34) & (Y + .5 > y(.50 + .06 * k)), .7 - .07 * abs(dx))
+    bone(o, (abs(dx) < 1.4) & (Y >= y(.46)) & (Y < y(.99)), .3 + .5 * (Y.astype(int) % 2))
+    crack(o, mid - 2, y(.18), 6, .3, 1)
+    return px, c, o, nearest(z)
+
+
 data, shots = b"", []
-for px, c, o, z in (eye(), maw(), skull(), guard(), zombie(), serpent()):
+for px, c, o, z in (eye(), maw(), skull(), guard(), zombie(), serpent(), boss()):
     assert z.min() > 0 and set(np.unique(o)) <= {0, *range(247, 256)}
     data += o.astype(np.uint8).tobytes() + z.astype(np.uint8).tobytes()
     shots.append((px, c, o, z))
-open(sys.argv[1], "wb").write(blob + b"FRU3" + struct.pack("<I", sum(data) & 0xffffffff) + data)
+open(sys.argv[1], "wb").write(blob + b"FRU4" + struct.pack("<I", sum(data) & 0xffffffff) + data)
 print("under the skin:", len(data), "bytes")
 if len(sys.argv) > 4:
     import cv2

@@ -1,7 +1,7 @@
 # fr0gOS live AR: spread the markers out anywhere, a floating monster under each. Nothing to measure.
 # Black square 170 mm, flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
 # wall <marker> any    a different monster every time, and now and then a weapon pick-up instead
-# wall <marker> <monster>    eye, maw, skull, guard, zombie or imp. A dead one leaves ammo for a gun that is empty, or a health pack if you are badly hurt
+# wall <marker> <monster>    eye, maw, skull, guard, zombie, imp or boss. A dead one leaves ammo for a gun that is empty, or a health pack if you are badly hurt
 # wall <marker> <monster> <height> <gap> <right> <out>    the same, but this tall and this far under the black square, and if you like moved to the
 #      right and out from the wall (less than 0: behind it, as in a doorway). Metres: wall 0 guard 0.25 0.2 0 -0.03
 lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
@@ -39,6 +39,8 @@ fireballs 1
 # monsters you can fly right through, for openings only (fr0gOS_fly_through_sheets.pdf). At half health they flash red: ram them. So do the ones on a box
 # gate <monster> <width> <height> <markers>   like ring, one sheet either side of the opening
 # over <marker> <monster>                     like wall, the sheet over the opening
+# lap times: fly through two different openings (gate, over, door) within 45 seconds and the clock runs. race 0 = off. Every lap is in AR/laps.txt
+race 1
 # door <monster> <height> <gap> <left> <right>   as big as life, over a doorway: it stands on the floor under two sheets, and you can fly through it.
 # stand: the same in front of a wall. Height: metres from the floor to the middle of the sheets. Gap: from the middle of one sheet to the middle of the other
 door any 2.05 1.0 58 59
@@ -51,7 +53,8 @@ over 67 any
 over 68 any
 over 69 any
 cube maw 240 300 300 300 48 49 50 51 52
-box eye 240 300 300 300 53 54 55 56 57
+# the boss stands on its box: shots only make it stagger, flying into it finishes it
+box boss 240 300 300 300 53 54 55 56 57
 wall 0 eye
 wall 1 maw
 wall 2 eye

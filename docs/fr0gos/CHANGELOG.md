@@ -2,8 +2,17 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 9.1
+## 9.2
 Not flown yet: tested on a PC.
+- Live AR: lap times. Every opening you can fly through is a gate. Go through two different ones and the clock starts, counted from the first; back through the first is a lap. Top right on the screen, and every lap is added to AR/laps.txt on the card. 45 seconds without a gate ends it. `race 0` in the room file turns it off.
+- Live AR: a boss, Freedoom's cyberdemon, for the box on the floor (`box boss ...`). A bar over its head shows what is left. Shots only make it stagger; flying into it finishes it.
+- Live AR: new lightning gun. Xonotic's Arc, held at your side, with one thick steady stream of light (Xonotic's lightning picture) into whatever it has got. New sound.
+- The crosshair is a small plus of fat pixels with a dot, as in Doom. Its colour is still the battery.
+- Live AR: the railgun sits lower, the shotgun's smoke stays lower, and a gun's name is only on the bar: nothing covers the crosshair or what is above it.
+- Live AR: sounds for the boss, a gate, a lap and a best lap.
+
+## 9.1
+Not flown on its own, all of it is in 9.2.
 - Live AR: monsters as big as life. `door` and `stand` in the room file: two sheets above its head, 2 m up, and it stands on the floor under them. `door` ones you can fly through.
 - Live AR: two new monsters from Freedoom (BSD), a zombie that shoots back and an imp, with bones under the skin and arms and legs that come off. The big floaters hang at head height.
 - Live AR: something big keeps its wounds and its depth right up to the smash; it used to turn into a flat picture under a metre away.

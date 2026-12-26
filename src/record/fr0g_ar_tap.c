@@ -168,7 +168,7 @@ static void *track_proc(void *arg) {
             int n = 0;
             // Only the gun and the words are masked, because they sit still on the screen. Monsters stand still in the room, so corners on them do no
             // harm; one box around all of them covered most of the picture and kept the tracker starting again.
-            for (int i = 0; i < 5; i++) {   // the gun, the ammo counter, the message, the health and the warning
+            for (int i = 0; i < 6; i++) {   // the gun, the ammo counter, the message, the health, the warning and the lap time
                 const int16_t *q = (const int16_t *)T.sh->box[i];
                 if (q[2] <= q[0])
                     continue;

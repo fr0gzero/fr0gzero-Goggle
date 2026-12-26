@@ -12,6 +12,10 @@ Format:
 
 ---
 
+## 2026-12-26 11:50 AEDT - Claude - STATUS: working
+Changed (branch fr0g-ar): 9.2. AG_BOSS (art "FRU4", 7 kinds), lightning() and the Arc gun (guns.py takes other files now, FRG2 has 37 pictures), race_step() and AR/laps.txt through fr0g_note, five more sounds, a new plus in fr0g_reticle.c. art.bin and sounds.bin must go with the program.
+Tested: on a PC only, 552 runs with address sanitizer, clean. The sounds have never been heard on the goggles.
+
 ## 2026-12-25 20:35 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 9.1. Kinds AG_ZOMBIE and AG_IMP (art6.py, under.py: now "FRU3", so art.bin must go with the program). ag_life(), room lines `door` and `stand`. ad_place_flat goes by the part in front of the camera when something is close and big. fr0g_ar_tap.c: nap, pictures not copied while lost.
 Tested: on a PC only, 252 runs with address sanitizer, clean.

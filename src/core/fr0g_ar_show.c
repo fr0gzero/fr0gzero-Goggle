@@ -396,6 +396,15 @@ static void lights_step(uint32_t ms) {
     else if (ms - other > (want_it ? 150u : fr0g_rs_age() > 1000 ? 5000u : 150u))
         lights_off = want_it, other = 0;
 }
+static void lap_note(void) {   // every lap goes on the card, in AR/laps.txt. fr0g_note writes on a thread of its own
+    char when[24] = "";
+    const time_t t = time(NULL);
+    struct tm tm;
+    if (localtime_r(&t, &tm))
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+    const uint32_t l = game.race.lap, b = game.race.best;
+    fr0g_note(AR_DIR "/laps.txt", "%s  lap %d  %u:%02u.%02u  best %u:%02u.%02u\n", when, game.race.laps, (unsigned)(l / 60000), (unsigned)(l / 1000 % 60), (unsigned)(l / 10 % 100), (unsigned)(b / 60000), (unsigned)(b / 1000 % 60), (unsigned)(b / 10 % 100));
+}
 static void *show_proc(void *arg) {
     (void)arg;
     ar_share *sh = ar_share_open();
@@ -607,6 +616,16 @@ static void *show_proc(void *arg) {
             case AGE_BFGHIT: fr0g_ar_snd_play(ARS_BIG, 0, 250); break;
             case AGE_STAGGER: fr0g_ar_snd_play(ARS_HURT, 0, 210), fr0g_ar_snd_play(ARS_GUN, 140, 170); break;
             case AGE_RAM: fr0g_ar_snd_play(ARS_THUD, 0, 255), fr0g_ar_snd_play(ARS_BLAST, 20, 190), fr0g_ar_snd_play(ARS_BURST, 70, 240); break;
+            case AGE_ROAR: fr0g_ar_snd_play(ARS_ROAR, 200, 230); break;
+            case AGE_FALL: fr0g_ar_snd_play(ARS_FALL, 150, 230); break;
+            case AGE_GATE: fr0g_ar_snd_play(ARS_GATE, 0, 200); break;
+            case AGE_LAP:
+            case AGE_BEST:
+                fr0g_ar_snd_play(ARS_LAP, 0, 220);
+                if (game.ev[i] == AGE_BEST)
+                    fr0g_ar_snd_play(ARS_BEST, 350, 190);
+                lap_note();
+                break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
             case AGE_BOX:
@@ -665,9 +684,9 @@ static void *show_proc(void *arg) {
             all = ad_join(all, guns[i]);
         int16_t *o = (int16_t *)sh->box[0];
         o[0] = (int16_t)(2 * all.x0), o[1] = (int16_t)(2 * all.y0), o[2] = (int16_t)(2 * all.x1), o[3] = (int16_t)(2 * all.y1);
-        for (int k = 0; k < 4; k++) {   // the ammo counter, the message, the health and the warning don't move about: a box each, held a little longer than they show
-            static ad_box last[4];
-            static uint64_t at[4];
+        for (int k = 0; k < 5; k++) {   // the ammo counter, the message, the health, the warning and the lap time don't move about: a box each, held a little longer than they show
+            static ad_box last[5];
+            static uint64_t at[5];
             if (game.hud_box[k].x1 > game.hud_box[k].x0)
                 last[k] = game.hud_box[k], at[k] = now;
             const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
@@ -725,7 +744,7 @@ void fr0g_ar_start(void) {
     ag_init(&game, &room.lens, GX0, 0, room.up, room.unit);   // the tracker's picture and the game's have the same pixels
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
-    game.hostile = room.hostile;
+    game.hostile = room.hostile, game.race.off = room.no_race;
     cowl_init();
     game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
     for (int i = 0; i < room.nmon; i++)

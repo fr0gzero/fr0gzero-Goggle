@@ -34,8 +34,8 @@ ar_share *ar_share_open(void) {
     return s;
 }
 // the monsters' pictures, 48 rows each: how tall the whole picture is in metres, and the first and the last row with something in it. As in ar_game.c
-static const struct { float tall; int top, low; } BODY[7] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}, {1.9f, 3, 47}, {2.1f, 3, 47}};
-static int kind_of(const char *k) { return k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : k[0] == 'z' ? 5 : k[0] == 'i' ? 6 : 1; }   // centipede, eye, maw, skull, guard, zombie, imp (Freedoom's serpent)
+static const struct { float tall; int top, low; } BODY[8] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}, {1.9f, 3, 47}, {2.1f, 3, 47}, {1.75f, 2, 46}};
+static int kind_of(const char *k) { return k[0] == 'b' || !strncmp(k, "cy", 2) ? 7 : k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : k[0] == 'z' ? 5 : k[0] == 'i' ? 6 : 1; }   // centipede, eye, maw, skull, guard, zombie, imp (Freedoom's serpent), boss (or cyber)
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
@@ -73,6 +73,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->cubes = id < 36 ? 24 : 48;
         else if (sscanf(l, "shade %d", &id) == 1)
             r->shade = id != 0;
+        else if (sscanf(l, "race %d", &id) == 1)
+            r->no_race = id == 0;
         else if (sscanf(l, "skin %d", &id) == 1)
             r->skin = id != 0;
         else if (sscanf(l, "osd_trigger %d", &id) == 1)
