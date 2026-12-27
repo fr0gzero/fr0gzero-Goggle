@@ -39,7 +39,7 @@ static int kind_of(const char *k) { return k[0] == 'b' || !strncmp(k, "cy", 2) ?
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->panels = 1, r->green = true, r->wait_us = 13500;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -73,6 +73,35 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->cubes = id < 36 ? 24 : 48;
         else if (sscanf(l, "shade %d", &id) == 1)
             r->shade = id != 0;
+        else if (!strncmp(l,"buddy ",6)) {
+            /* One smaller 70 mm tag on the same sheet as an existing 170 mm
+             * tag. Centre offset measured in mm, positive right and down. */
+            int parent, small, x, y, j = -1;
+            if (sscanf(l,"buddy %d %d %d %d",&parent,&small,&x,&y)!=4 ||
+                r->ntag>=AR_TAGS || small<0 || small>=100 || x<-200 || x>200 || y<-200 || y>200 ||
+                x*x+y*y<125*125) continue;
+            for (int t=0;t<r->ntag;t++) {
+                if (r->tag_id[t]==small) { j=-1; break; }
+                if (r->tag_id[t]==parent) j=t;
+            }
+            if (j<0 || !r->walls) continue;
+            const float (*q)[3]=r->tag[j];
+            if (fabsf(q[1][0]-q[0][0]-.17f)>.001f || fabsf(q[0][1]-q[3][1]-.17f)>.001f) continue;
+            int n=r->ntag++;
+            r->tag_id[n]=small;
+            r->tag_wall[n]=r->tag_wall[j];
+            for (int a=0;a<4;a++) {
+                r->tag[n][a][0]=(q[0][0]+q[2][0])*.5f+x*.001f+((a==0||a==3)?-.035f:.035f);
+                r->tag[n][a][1]=(q[0][1]+q[2][1])*.5f-y*.001f+(a<2?.035f:-.035f);
+                r->tag[n][a][2]=q[a][2];
+            }
+        }
+        else if (sscanf(l, "sky %d %d", &r->roof_id, &r->exit_id) == 2)
+            r->sky = true;
+        else if (sscanf(l, "start_guns %d", &id) == 1)
+            r->start_guns = id < 2 ? 2 : id > 9 ? 9 : id;
+        else if (sscanf(l, "wheel %d", &id) == 1)
+            r->wheel = id != 0;
         else if (sscanf(l, "race %d", &id) == 1)
             r->no_race = id == 0;
         else if (sscanf(l, "skin %d", &id) == 1)

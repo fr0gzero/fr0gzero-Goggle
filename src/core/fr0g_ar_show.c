@@ -426,6 +426,8 @@ static void *show_proc(void *arg) {
     float delay = 2.4f;   // pictures from the camera to the screen and back, as measured
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
+    uint64_t last_tag=0;
+    float wheel_min=2,wheel_max=-2;
     uint64_t cpu0 = cpu_us();
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     while (on) {
@@ -438,13 +440,16 @@ static void *show_proc(void *arg) {
         const uint32_t tick = sh->tick, since = (uint32_t)now - tick, start = (uint32_t)wait_us > took + 4300 ? (uint32_t)wait_us - took - 300 : 4000;
         const bool clock = since < 100000;
         const bool due = clock ? tick != ticked && since >= start : now - t_draw >= 20000;   // no camera: carry on alone
-        if ((q & 1) || (q == seen && !due)) {
+        // A stopped recorder can leave the sequence odd. Still run the HUD timeout.
+        const bool stalled = room.sky && (q & 1) && now - t_live >= 700000;
+        if (((q & 1) && !stalled) || ((stalled || q == seen) && !due)) {
             usleep(500);
             continue;
         }
-        ar_motion m = sh->motion;
-        const bool v = sh->valid;
-        const int wall = sh->wall;
+        ar_motion m = {0};
+        if (!stalled) m=sh->motion;
+        const bool v = !stalled && sh->valid, detected=!stalled && sh->tags>0;
+        const int wall = stalled ? -1 : sh->wall;
         __sync_synchronize();
         if (sh->seq != q)
             continue;
@@ -452,7 +457,9 @@ static void *show_proc(void *arg) {
         seen = q;
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
-        const bool ok = v && now - m.t < 90000 && !lights_off;   // stale: hide everything. Police lights: no monsters at all
+        const bool fresh=v && now-m.t<90000 && !lights_off;
+        const bool active=!room.sky || ag_visible(&last_tag,now,news && detected && fresh);
+        const bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
         static ar_steady steady;   // follows the spot where this wall's monster hangs
         const uint64_t lead = (uint64_t)room.lead_us + (layer ? 8000 : 0);   // a finished picture waits for the next refresh, half of one on average
         if (ok) {
@@ -497,7 +504,7 @@ static void *show_proc(void *arg) {
             if (!ar_steady_next(&steady, old + (delay < 2 ? 2 : (int)(delay + .5f)), &pose))
                 ar_motion_at(&m, now + lead, &pose);
         }
-        if (sh->frames != live_n)
+        if (!stalled && sh->frames != live_n)
             live_n = sh->frames, t_live = now;
         // the wall in view has gone or changed: what stood there thins out where it was, instead of blinking off
         static ar_steady last, gone;
@@ -519,7 +526,9 @@ static void *show_proc(void *arg) {
                 game.ghost = false;
         }
         game.flat = room.flat;
-        game.gun = room.gun && !lights_off && now - t_live < 700000;   // only while the DVR records: nothing owns the camera otherwise
+        const bool was_playing=game.gun;
+        const bool ready=room.gun && !lights_off && t_live && now-t_live<700000;
+        const uint32_t game_ms=(uint32_t)(now/1000);
         if (ok)
             game.wall = wall;
         fr0g_beat[ALIVE_GAME]++;
@@ -531,11 +540,28 @@ static void *show_proc(void *arg) {
             bool can[AG_WEAPONS];
             for (int i = 0; i < AG_WEAPONS; i++)
                 can[i] = ag_can(&game, (ag_weapon)i);
-            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger != 2 && (fr0g_rs_age() < 1000 || !room.osd_trigger), fr0g_radio_ch[room.trigger_ch - 1], w3, can, room.cycle ? (int)game.weapon : -1);
-            game.next = (ag_weapon)pull.weapon, trig = pull.fire;
+            const fr0g_trig_t pull = fr0g_trig(time_ms(), room.osd_trigger != 2 && (fr0g_rs_age() < 1000 || !room.osd_trigger), fr0g_radio_ch[room.trigger_ch - 1], w3, can, room.wheel ? -2 : room.cycle ? (int)game.weapon : -1);
+            if(room.sky && room.wheel) {
+                const int source=ready && pull.has_dial ? pull.from : 0;
+                if(source) {
+                    if(pull.dial_value<wheel_min) wheel_min=pull.dial_value;
+                    if(pull.dial_value>wheel_max) wheel_max=pull.dial_value;
+                }
+                ag_scroll(&game,game_ms,source,pull.dial_value);
+                if(!ready || !ag_wheel_open(&game,game_ms)) game.dial.at=0;
+                // Single-switch OSD users can still step with a double tap.
+                if(ready && pull.from && !pull.has_dial) {
+                    ag_weapon old=game.next;
+                    ag_select(&game,pull.weapon);
+                    if(old!=game.next) game.dial.at=game_ms;
+                }
+            } else if (pull.from) ag_select(&game, pull.weapon);
+            trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }
-        trig &= !lights_off;
+        game.gun=ready && (active || (room.wheel && ag_wheel_open(&game,game_ms)));
+        trig &= active && !lights_off;
+        if(!active) game.want=false, game.charge_at=0;
         const uint64_t c0 = ar_now_us();
         if (!layer) {
             want = true;
@@ -547,7 +573,11 @@ static void *show_proc(void *arg) {
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         const int drop_was = cowl_prep();
-        ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, AR_AIM_Y(GH), &p);
+        if(room.sky && !game.gun) {
+            ag_hide(&game);
+            fight_at=ev_shot=ev_kill=ev_got=ev_hurt=ev_light=0;
+            ev_gun=false;
+        } else ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, AR_AIM_Y(GH), &p);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
         if (clock) {
@@ -564,7 +594,7 @@ static void *show_proc(void *arg) {
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
         bool red;
-        glow_now = ag_flash(&game, (uint32_t)(now / 1000), &red);
+        glow_now = game.gun ? ag_flash(&game, (uint32_t)(now / 1000), &red) : 0;
         if (glow_now)
             glow_c = red ? 0xffff2a1cu : 0xffffd23fu;
         for (int i = 0; i < game.nbox; i++)
@@ -586,7 +616,7 @@ static void *show_proc(void *arg) {
         }
         {   // the gun's fire on his face: up at once, down a step at a time, each long enough for the HUD to draw it
             static uint64_t step_at;
-            const int l = ag_light(&game, (uint32_t)(now / 1000));
+            const int l = game.gun ? ag_light(&game, (uint32_t)(now / 1000)) : 0;
             if (l >= ev_light)
                 ev_light = l, step_at = now;
             else if (now - step_at >= 34000)
@@ -624,7 +654,7 @@ static void *show_proc(void *arg) {
                 fr0g_ar_snd_play(ARS_LAP, 0, 220);
                 if (game.ev[i] == AGE_BEST)
                     fr0g_ar_snd_play(ARS_BEST, 350, 190);
-                lap_note();
+                if (!game.sky.on) lap_note();
                 break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
@@ -635,7 +665,7 @@ static void *show_proc(void *arg) {
             case AGE_AGAIN: fr0g_ar_snd_play(ARS_RACK, 0, 170); break;
             default: break;
             }
-        if (!lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
+        if (active && (!room.sky || game.gun) && !lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
         if (layer) {
             const bool see = video && fr0g_hud_in_view();
@@ -668,7 +698,21 @@ static void *show_proc(void *arg) {
                 if (from >= 0)
                     sync_rows(2 * from, 2 * to + 2), c3 = ar_now_us();
             }
+            static uint32_t saved_code[AR_CODE_N][8*AR_CODE_N];
+            static bool code_drawn;
+            if(video && was_playing && !game.gun && code_drawn) {
+                code_drawn=false;
+                for(int y=AR_CODE_Y;y<AR_CODE_Y+AR_CODE_N;y++)
+                    if(fb_row[y]) memcpy((uint32_t *)fbdev.fb_mem+y*W+AR_CODE_X,
+                        saved_code[y-AR_CODE_Y],sizeof saved_code[0]);
+                sync_rows(AR_CODE_Y,AR_CODE_Y+AR_CODE_N);
+            }
             if (video && game.gun && clock && fb_row[AR_CODE_Y] && fb_row[AR_CODE_Y + AR_CODE_N - 1]) {   // its number, always at the same place on the glass, wherever the screen shift has put the HUD
+                if(!code_drawn) {
+                    for(int y=0;y<AR_CODE_N;y++)
+                        memcpy(saved_code[y],(uint32_t *)fbdev.fb_mem+(y+AR_CODE_Y)*W+AR_CODE_X,sizeof saved_code[0]);
+                    code_drawn=true;
+                }
                 serial = (serial + 1) & 15, tick_of[serial] = tick;
                 const uint32_t bits = serial | (~serial & 15) << 4;
                 for (int y = AR_CODE_Y; y < AR_CODE_Y + AR_CODE_N; y++)
@@ -702,6 +746,17 @@ static void *show_proc(void *arg) {
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
                       n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
+            if(room.sky && room.wheel) {
+                if(wheel_min<=wheel_max)
+                    fr0g_note(AR_DIR "/show.txt","wheel CH%d %s %.3f..%.3f moves %u unlocked %d selected %s\n",
+                              room.weapon_ch,game.dial.source==1?"radio":game.dial.source==2?"OSD":"lost",
+                              wheel_min,wheel_max,game.dial.moves,game.sky.unlocked,AG_NAME[game.next]);
+                else fr0g_note(AR_DIR "/show.txt","wheel CH%d no live dial input\n",room.weapon_ch);
+                wheel_min=2; wheel_max=-2;
+            }
+            if(room.sky && game.dropped)
+                fr0g_note(AR_DIR "/show.txt","ammo totals: drops %u, taken %u, expired %u, reach %.2f m\n",
+                          game.dropped,game.collected,game.expired,game.reach);
             int lm, lw, ln;
             if (fr0g_trig_lag(&lm, &lw, &ln))
                 fr0g_note(AR_DIR "/show.txt", "trigger: from the radio; the OSD is %d ms behind it, worst %d, %d pulls and releases\n", lm, lw, ln);
@@ -752,12 +807,26 @@ void fr0g_ar_start(void) {
             game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], game.m[game.n - 1].through = room.mon_through[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
             if (room.mon_life[i] > 0) ag_life(&game, game.n - 1, room.mon_life[i]);
         }
+    if (room.sky) {
+        game.sky.start = room.start_guns;
+        int roof = -1, door = -1;
+        for (int i = 0; i < game.n; i++)
+            for (int j = 0; j < room.ntag; j++) {
+                if (room.tag_wall[j] != game.m[i].wall) continue;
+                ag_cast(&game,i,room.tag_id[j]);
+                if (room.tag_id[j] == room.roof_id) roof = i;
+                if (room.tag_id[j] == room.exit_id) door = i;
+            }
+        if (!ag_sky_start(&game, roof, door)) LOGE("Sky: check the cube and exit IDs in room.txt");
+    }
     if (!ag_art_load(AR_DIR "/art.bin")) {
         FILE *f = fopen(AR_DIR "/show.txt", "a");
         if (f)
             fprintf(f, "art.bin is missing or doesn't match this build: no monsters\n"), fclose(f);
         return;
     }
+    if (ag_voxels_load(AR_DIR "/voxels.bin")) LOGI("fr0g AR: voxel pack ready");
+    if (room.sky) ag_looks(&game);
     fr0g_ar_snd_start();
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;

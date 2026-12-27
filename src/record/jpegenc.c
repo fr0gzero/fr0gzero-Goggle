@@ -33,8 +33,7 @@ typedef struct
 
 void jpegenc_init(JpegEnc_t* jenc)
 {
-    VENC_PACK_S *pEncPack = (VENC_PACK_S*)malloc(sizeof(VENC_PACK_S));
-    memset(pEncPack, 0, sizeof(VENC_PACK_S));
+    VENC_PACK_S *pEncPack = calloc(1, sizeof *pEncPack);
 
     jenc->mChn = MM_INVALID_CHN;
     jenc->mCurFrameId = -1;
@@ -65,6 +64,7 @@ static JpegEnc_t* jpegenc_new(void)
     if( jenc != NULL ) {
         memset(jenc, 0, sizeof(JpegEnc_t));
         jpegenc_init(jenc);
+        if (!jenc->mOutStream.mpPack) { free(jenc); return NULL; }
     }
     else {
         LOGE("out of memory");
@@ -379,11 +379,12 @@ void getCurrentDateTime(char *buf, int bufsize)
 int jpegenc_encodeFrame(VIDEO_FRAME_INFO_S* frame, JpegEncConfig_t* config, CB_onJpegFrame cbOnFrame, void* context)
 {
     ERRORTYPE ret = SUCCESS;
-    JpegEnc_t jenc;
+    JpegEnc_t jenc = {0};
     off_t     thumbOffset = 0;
     size_t    thumbLen = 0;
 
     jpegenc_init(&jenc);
+    if (!jenc.mOutStream.mpPack) return -1;
     ret = jpegenc_initialize(&jenc, frame, config);
     if (ret != SUCCESS)
     {

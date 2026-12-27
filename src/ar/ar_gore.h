@@ -11,7 +11,7 @@ typedef struct {
     uint8_t cut[GO_N * GO_N];   /* how much has been taken off, of the 255 it is thick at most */
     uint8_t hurt[GO_ZONES];
     uint16_t off;               /* pieces that are gone, a bit each */
-    bool any;
+    bool any, pierced;
 } go_wounds;
 bool go_load(const uint8_t *file, uint32_t n);      /* what is under the skin, from the end of art.bin */
 bool go_ready(void);

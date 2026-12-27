@@ -59,6 +59,9 @@ typedef struct {
     bool shade, skin;          /* the monsters throw a shadow on the wall; the sprite's own fine picture on the cubes */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
+    bool sky, wheel;
+    int start_guns;                          // how many of the nine guns you have at the start, 2 to 9. Below 9, marker 08 gives you the next one
+    int roof_id, exit_id;
     bool no_race;              /* no lap times */
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     float reach;               /* metres: how close to fly to pick shells up */

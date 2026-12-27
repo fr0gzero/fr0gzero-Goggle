@@ -74,7 +74,8 @@ uint32_t bs_pop_ue(sps_bit_stream* bs)
         zeroNum++;
     }
 
-    return (uint32_t)((1 << zeroNum) - 1 + bs_pop_u(bs, zeroNum));
+    if (zeroNum >= 32) return 0;
+    return (1u << zeroNum) - 1u + bs_pop_u(bs, zeroNum);
 }
 
 // pop signed Exponential-Golomb coding data from bs

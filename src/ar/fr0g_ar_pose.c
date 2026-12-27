@@ -631,6 +631,7 @@ static bool chol_f(float *A, float *b, int n, int st) {   /* rows are st apart, 
 }
 static void refine(ar_pose *a, int iters, bool loose) {
     const float f = (a->lens.fx + a->lens.fy) * .5f;
+    if (a->nkf <= 0 || a->nkf > AR_KF) return;
     const int K = a->nkf, D = 6 * K, ST = (D + 3) & ~3;
     /* one tracker, one thread */
     static v6 B[AR_KF][AR_KF][6];              /* block (k, l), l >= k: rows of six */
@@ -736,7 +737,7 @@ static void refine(ar_pose *a, int iters, bool loose) {
             for (int r = 0; r < 6; r++) {
                 float *row = S + (6 * k + r) * ST;
                 memset(row, 0, sizeof(float) * (size_t)ST);
-                for (int l = k; l < K; l++) memcpy(row + 6 * l, B[k][l][r].a, 24);
+                for (int l = k; l < K; l++) memcpy(row + 6 * l, &B[k][l][r], 6 * sizeof *row);
                 row[6 * k + r] = row[6 * k + r] * 1.0003f + 1e-6f;
             }
         if (!chol_f(S, g, D, ST)) return;
@@ -786,6 +787,7 @@ static void refine(ar_pose *a, int iters, bool loose) {
 #define MINPAR .02f               /* radians of real sideways view change before a crossing means anything */
 #endif
 static void cross(ar_pose *a) {
+    if (a->nkf <= 0 || a->nkf > AR_KF) return;
     const int K = a->nkf;
     float c[AR_KF][3];
     for (int k = 0; k < K; k++) centre(&a->kf[k].p, c[k]);
@@ -1019,6 +1021,7 @@ void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err) {
     a->depth = sqrtf(dot3(c, c)) + .1f;
 }
 float ar_refs_fit(const ar_lens *lens, const ar_ref *r, int n, ar_se3 *p) {
+    if(n<1) return -1;
     obs o[32];
     n = n < 32 ? n : 32;
     for (int i = 0; i < n; i++) lens_ray(lens, r[i].u, r[i].v, o[i].b), memcpy(o[i].X, r[i].X, 12), o[i].w = 1, o[i].src = -1;

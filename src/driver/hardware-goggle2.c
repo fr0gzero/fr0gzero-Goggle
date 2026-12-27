@@ -105,7 +105,7 @@ uint8_t vclk_phase_read_file(char *file_path) {
         return 1;
     } else {
         while (fgets(line, sizeof(line), file)) {
-            sscanf(line, "%s %s", type_str, value_str);
+            if (sscanf(line, "%127s %15s", type_str, value_str) != 2) continue;
             value = strtoul(value_str, &endptr, 0);
             if (*endptr != '\0') {
                 LOGI("vclk parse error: %s, %s", type_str, value_str);
@@ -166,7 +166,7 @@ uint8_t pclk_phase_read_file(char *file_path) {
         return 1;
     } else {
         while (fgets(line, sizeof(line), file)) {
-            sscanf(line, "%s %s", type_str, value_str);
+            if (sscanf(line, "%127s %15s", type_str, value_str) != 2) continue;
             value = strtoul(value_str, &endptr, 0);
             if (*endptr != '\0') {
                 LOGI("pclk parse error: %s, %s", type_str, value_str);
@@ -225,7 +225,7 @@ uint8_t vclk_phase_inv_read_file(char *file_path) {
         return 1;
     } else {
         while (fgets(line, sizeof(line), file)) {
-            sscanf(line, "%s %s", type_str, value_str);
+            if (sscanf(line, "%127s %15s", type_str, value_str) != 2) continue;
             value = strtoul(value_str, &endptr, 0);
             if (*endptr != '\0') {
                 LOGI("vclk parse inv error: %s, %s", type_str, value_str);
@@ -302,7 +302,8 @@ uint8_t vclk_phase_write_file(char *file_path, uint32_t phase_p[]) {
     fprintf(file, "VIDEO_SOURCE_HDMI_IN_720P100 0x%08x\r\n", phase_p[VIDEO_SOURCE_HDMI_IN_720P100]);
     fprintf(file, "VIDEO_SOURCE_TP2825_EX 0x%08x\r\n", phase_p[VIDEO_SOURCE_TP2825_EX]);
 
-    fclose(file);
+    const int failed = ferror(file);
+    return fclose(file) != 0 || failed;
 }
 uint8_t pclk_phase_write_file(char *file_path, uint32_t phase_p[]) {
     FILE *file;
@@ -329,7 +330,8 @@ uint8_t pclk_phase_write_file(char *file_path, uint32_t phase_p[]) {
     fprintf(file, "VIDEO_SOURCE_HDMI_IN_720P100 0x%08x\r\n", phase_p[VIDEO_SOURCE_HDMI_IN_720P100]);
     fprintf(file, "VIDEO_SOURCE_TP2825_EX 0x%08x\r\n", phase_p[VIDEO_SOURCE_TP2825_EX]);
 
-    fclose(file);
+    const int failed = ferror(file);
+    return fclose(file) != 0 || failed;
 }
 
 void vclk_phase_load_system() {

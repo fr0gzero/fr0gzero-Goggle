@@ -338,6 +338,7 @@ static void still(lv_obj_t *o) {
         still(lv_obj_get_child(o, (int32_t)i));
 }
 void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent) {
+    fhd = FR0G_ONLY_720 ? 0 : fhd;
     hud_t *u = &U[fhd];
     const float s = fhd ? 1.5f : 1.0f;
     u->s = s;
@@ -1223,7 +1224,7 @@ static void hud_tick(lv_timer_t *tm) {
     fr0g_gimbal_tick(ms);
     fr0g_otxt_tick(ms);
     // hold the HUD through short video/OSD dropouts instead of blinking it off
-    const bool live = (int32_t)(ms - seen_ms) < 3000;
+    const bool live = seen_ms && (int32_t)(ms - seen_ms) < 3000;
     set_view(live && g_app_state == APP_STATE_VIDEO);
     static uint32_t prev_seen = 0;
     static bool hist_init = false;

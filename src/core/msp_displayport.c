@@ -7,6 +7,8 @@
 #include "fr0g_alive.h"
 #include "fr0g_ar_show.h"
 #include "fr0g_trigger.h"
+#include "fr0g_hud.h"
+#include "fr0g_packet.h"
 #include "osd.h"
 #include "util/time.h"
 
@@ -479,9 +481,17 @@ void clear_screen() {
 }
 
 void update_osd(uint16_t *line_buf, uint8_t row) {
+    if(row>=HD_VMAX) return;
     fr0g_beat[ALIVE_OSD]++;
     if (fr0g_ar_osd_trigger)   // live AR: the switches' numbers in the OSD can be the trigger ("osd_trigger 1" in room.txt)
         fr0g_trig_row(line_buf, HD_HMAX, row, time_ms());
-    memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
+    /* A redraw of another row must never renew a previous quad's HUD. */
+    if(fr0g_packet(row,line_buf,HD_HMAX)) {
+        if(row==17) fr0g_beat[ALIVE_PACKET]++;
+        uint16_t clean[HD_HMAX];
+        for(int col=0;col<HD_HMAX;col++)
+            clean[col]=fr0g_hud_filter(row,col,line_buf[col],line_buf);
+        memcpy(fc_osd[row],clean,sizeof clean);
+    } else memcpy(fc_osd[row],line_buf,sizeof fc_osd[row]);
     osd_signal_update();
 }

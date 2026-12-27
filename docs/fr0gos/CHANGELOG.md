@@ -2,6 +2,22 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 9.8
+Not flown yet: tested on a PC.
+- Live AR: all nine guns from the start. `start_guns 2` in room.txt goes back to earning them at marker 08.
+- Live AR: works with or without a monster pack (`AR/voxels.bin`). Without one, the game's own monsters stand in for the whole cast.
+- Live AR: the boss's health bar stays up for 15 seconds after you look away, then the screen tells you where the boss is.
+- First version for the original HDZero Goggle. Never run on real ones. The BoxPro version is as new as the Goggle 2's again, and also untested.
+- One build makes all three.
+
+## 9.3 to 9.7
+Not flown on their own as far as this log knows, all of it is in 9.8.
+- Live AR: the Sky Cube game. Kill something with every gun, and the boss comes out under the roof cube. Shoot its blue orbs back at it, ram it, finish it, take the blue key, open the locked door, fly home.
+- Live AR: a chainsaw. Fly in close and it cuts by itself. Berserk drops now and then: 12 seconds of one-hit saw.
+- Live AR: 16 kinds of enemy, each with its own health, speed and attack.
+- Live AR: a dial on the radio picks the gun, with a wheel on the screen. A marker doesn't have to be in view.
+- Live AR: reads a trigger and a dial from a stock Betaflight OSD. The ordinary OSD stays on the screen.
+
 ## 9.2
 Not flown yet: tested on a PC.
 - Live AR: lap times. Every opening you can fly through is a gate. Go through two different ones and the clock starts, counted from the first; back through the first is a lap. Top right on the screen, and every lap is added to AR/laps.txt on the card. 45 seconds without a gate ends it. `race 0` in the room file turns it off.

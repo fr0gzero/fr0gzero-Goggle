@@ -1,4 +1,5 @@
 #include "core/fr0g_alive.h"
+#include "core/fr0g_packet.h"
 
 volatile uint32_t fr0g_beat[ALIVE_N];
 
@@ -88,9 +89,12 @@ static void *alive(void *arg) {
             if (!n)
                 fprintf(f, "---- fr0gOS " FR0G_VERSION " started\n");
             const uint32_t age = fr0g_rs_age();
-            fprintf(f, "%ld s | main %u, watch %u, HUD %u, game %u, OSD rows %u | screen %d, source %d, signal %d %d, recording %d, card %d | radio %d ms ago, trigger %.2f, %s\n", (long)t.tv_sec,
+            const unsigned packets = fr0g_beat[ALIVE_PACKET]-was[ALIVE_PACKET];
+            const bool signal=rx_status[0].rx_valid || rx_status[1].rx_valid;
+            const char *feed=fr0g_feed_name(signal,fr0g_beat[ALIVE_OSD]-was[ALIVE_OSD],packets);
+            fprintf(f, "%ld s | main %u, watch %u, HUD %u, game %u, OSD rows %u | screen %d, source %d, signal %d %d, recording %d, card %d | radio %d ms ago, trigger %.2f, %s | HD feed %s, packets %u\n", (long)t.tv_sec,
                     fr0g_beat[0] - was[0], fr0g_beat[1] - was[1], fr0g_beat[2] - was[2], fr0g_beat[3] - was[3], fr0g_beat[4] - was[4], (int)g_app_state, (int)g_source_info.source,
-                    rx_status[0].rx_valid, rx_status[1].rx_valid, (int)dvr_is_recording, (int)g_sdcard_enable, age > 999999 ? -1 : (int)age, (double)fr0g_radio_ch[8], D.flags & 1 ? "armed" : "not armed");
+                    rx_status[0].rx_valid, rx_status[1].rx_valid, (int)dvr_is_recording, (int)g_sdcard_enable, age > 999999 ? -1 : (int)age, (double)fr0g_radio_ch[8], !signal || !packets ? "HD arm state unknown" : D.flags & 1 ? "armed" : "not armed", feed, packets);
             fclose(f);
         }
         for (int i = 0; i < ALIVE_N; i++)

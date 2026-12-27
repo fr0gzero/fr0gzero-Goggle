@@ -1,0 +1,64 @@
+/* Doom II spawn health and speed in virtual metres/sec. Windup, burst spacing and
+ * recovery in ms. Long-range attacks have visible travel time in AR. */
+typedef struct {
+    int hp;
+    float speed;
+    unsigned wind, count, gap, rest, damage;
+} ag_profile;
+static const ag_profile enemy[A_ITEMS] = {
+    [A_CACO]     = {400,.38f,430,1,0,2040,16},
+    [A_SHOT]     = {30,.32f,460,1,0,2500,5},
+    [A_ZOMBIE]   = {20,.28f,430,1,0,2400,7},
+    [A_IMP]      = {60,.46f,400,1,0,2000,12},
+    [A_SPIDER]   = {3000,0,360,6,115,1100,4},
+    [A_HEAVY]    = {70,.35f,420,5,130,1850,4},
+    [A_KNIGHT]   = {500,.42f,440,1,0,1950,18},
+    [A_BARON]    = {1000,.45f,390,1,0,1700,22},
+    [A_DEMON]    = {150,.98f,280,1,0,780,17},
+    [A_SPECTRE]  = {150,.98f,280,1,0,780,17},
+    [A_ARACH]    = {500,.48f,420,5,165,1430,9},
+    [A_REVENANT] = {300,.72f,410,1,0,1890,18},
+    [A_MANCUBUS] = {600,.26f,540,3,330,2100,13},
+    [A_VILE]     = {700,.86f,1480,1,0,2800,28},
+    [A_CYBER]    = {4000,.42f,530,3,410,2450,24},
+    [A_SS]       = {50,.35f,390,2,160,1700,6}
+};
+static int full_hp(const ag_monster *m) {
+    return m->actor ? enemy[m->actor].hp : KIND[m->kind].hp;
+}
+static const uint8_t rotation[]={
+    A_SHOT,A_IMP,A_ZOMBIE,A_DEMON,A_HEAVY,A_CACO,A_SS,A_SPECTRE,
+    A_REVENANT,A_KNIGHT,A_ARACH,A_MANCUBUS,A_VILE,A_BARON,A_CYBER
+};
+static void next_actor(ag_monster *m) {
+    for(unsigned i=0;i<sizeof rotation;i++) if(rotation[i]==m->actor) {
+        m->actor=rotation[(i+1)%sizeof rotation];
+        return;
+    }
+}
+static ag_pool ammo_for(int actor) {
+    switch(actor) {
+    case A_ZOMBIE: case A_SPIDER: case A_HEAVY: case A_SS: return AG_BULLET;
+    case A_CYBER: case A_REVENANT: case A_MANCUBUS: return AG_RKT;
+    case A_CACO: case A_KNIGHT: case A_BARON: case A_ARACH: case A_VILE: return AG_CELL;
+    default: return AG_SHELL;
+    }
+}
+void ag_cast(ar_game *g,int i,int tag) {
+    static const unsigned char by_tag[70] = {
+        [4]=A_ZOMBIE,[5]=A_IMP,[6]=A_CACO,[7]=A_SHOT,[8]=A_DEMON,[9]=A_IMP,
+        [12]=A_CACO,[14]=A_ARACH,[16]=A_IMP,[20]=A_MANCUBUS,[24]=A_VILE,
+        [28]=A_CYBER,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
+        [66]=A_DEMON,[67]=A_SPECTRE,[68]=A_REVENANT,[69]=A_SS
+    };
+    if(tag==8 && i>=0 && i<g->n && g->sky.start<AG_WEAPONS) {   /* with every gun there from the start, 08 is a monster like the others */
+        g->sky.supply=i+1;
+        g->m[i].any=false;
+        return;
+    }
+    if ((unsigned)tag>=sizeof by_tag || !by_tag[tag] || i<0 || i>=g->n) return;
+    ag_monster *m=&g->m[i];
+    m->actor=by_tag[tag];
+    m->any=false;
+    m->hp=full_hp(m);
+}

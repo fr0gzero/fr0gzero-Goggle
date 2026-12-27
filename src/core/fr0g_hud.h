@@ -7,5 +7,5 @@
 
 bool fr0g_hud_in_view(void);   // the HUD is up over live video: the goggles' own icons and menus are out of sight
 void fr0g_hud_create(uint8_t fhd, lv_obj_t *parent);
-// called by the OSD thread for every FC cell; returns the char to draw (0x20 for the hidden data cells)
+// called once per incoming telemetry cell; returns the char to draw (0x20 for the hidden data cells)
 uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *row_buf);

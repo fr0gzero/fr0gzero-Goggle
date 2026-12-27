@@ -12,6 +12,6 @@ extern uint32_t cowl_px[COWL_H][1280];     /* 0 = nothing here. Always at rest, 
 extern int16_t cowl_x[COWL_H][2][2];       /* row, left/right half: from where to where */
 void cowl_init(void);
 /* brings it up to date with the game; returns how many boxes changed (at most 2 x COWL_PARTS) */
-#define COWL_PARTS 7
+#define COWL_PARTS 8
 int cowl_step(const ar_game *g, uint32_t ms, cowl_box out[COWL_PARTS]);
 #endif

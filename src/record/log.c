@@ -128,7 +128,7 @@ static uint8_t log_getconfig(char *path)
 		return -1;
 
 	memset(value,0,sizeof(value));
-	fscanf(fpath,"path=%s\n",value);
+	fscanf(fpath,"path=%200s\n",value);
 	if(strlen(value) <= 0)
     {
         strcpy(value, LOG_defPATH);
@@ -140,14 +140,14 @@ static uint8_t log_getconfig(char *path)
 	strcat(data,".log");
 	strcat(value,data);
 	if(strcmp(value,logsetting.filepath)!=0)
-		memcpy(logsetting.filepath,value,strlen(value));
+		memcpy(logsetting.filepath,value,strlen(value)+1);
 
 	memset(value,0,sizeof(value));
-	fscanf(fpath,"level=%s\n",value);
+	fscanf(fpath,"level=%255s\n",value);
 	logsetting.loglevel=log_getcode(value);
 
 	logsetting.period = LOG_defPERIOD;
-	fscanf(fpath,"period=%d\n", &logsetting.period);
+	fscanf(fpath,"period=%u\n", &logsetting.period);
 
 	fclose(fpath);
 	return 0;
@@ -268,7 +268,7 @@ int log_open(void)
 
     //char *path=getenv("HOME");
     char* path = LOG_defPATH;
-    memcpy(setting->filepath,path,strlen(path));
+    memcpy(setting->filepath,path,strlen(path)+1);
 
     log_getdate(strdate);
     strcat(strdate,".log");

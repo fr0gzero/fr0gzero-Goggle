@@ -399,9 +399,9 @@ void conf_loadRecordParams(char* confFile, RecordParams_t* para)
 {
     char sTemp[MAX_pathLEN];
 
-    long lValue = ini_gets(SEC_RECORD, KEY_DISK, REC_diskPATH, sTemp, sizearray(sTemp), confFile);
+    long lValue = ini_gets(SEC_RECORD, KEY_DISK, REC_diskPATH, sTemp, sizearray(para->diskPath), confFile);
     if( lValue > 0 ) {
-        memset(para->diskPath, 0, sizeof(para->packPath));
+        memset(para->diskPath, 0, sizeof(para->diskPath));
         strcpy(para->diskPath, sTemp);
         memset(para->packPath, 0, sizeof(para->packPath));
         snprintf(para->packPath, MAX_pathLEN, "%s%s", para->diskPath, REC_packPATH);

@@ -1,6 +1,10 @@
-name: Build Google2 Firmware
+name: Build fr0gOS (all goggles)
 
-on: [push, pull_request]
+# Makes the two programs that run from the SD card, for the Goggle 2, the BoxPro and the original HDZero Goggle. Nothing here is flashed.
+on:
+  push:
+    branches: ['**']
+  pull_request:
 
 jobs:
   build:
@@ -13,47 +17,36 @@ jobs:
         with:
           submodules: true
 
-      - name: Build Firmware
+      - name: Build
         run: |
           bash setup.sh automated_build
-          make -C build_goggle2
+          for t in goggle2 boxpro goggle; do make -C build_$t -j4 HDZGOGGLE record; done
 
-      - name: Get Firmware Name
-        id: vars
-        run: echo "firmware_name=$(basename build_goggle2/out/*bin)" >> $GITHUB_ENV
-
-      - name: Upload Firmware Package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.firmware_name }}
-          path: build_goggle2/out/${{ env.firmware_name }}
-
-      - name: Upload Firmware Binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: HDZGOGGLE
-          path: build_goggle2/out/HDZGOGGLE
-
-      - name: Publish to fr0g-ar-builds (fr0gOS live AR)
-        if: github.event_name == 'push'
+      - name: Put the cards together
         run: |
-          mkdir -p pub && cp build_goggle2/out/HDZGOGGLE pub/ && cp misc/fr0g/develop.sh pub/
-          mkdir -p pub/AR && find build_goggle2 -type f -name record -perm -u+x | head -1 | xargs -I{} cp {} pub/AR/record
-          cp misc/fr0g/ar/* pub/AR/ 2>/dev/null || true
+          mkdir pub
+          for t in goggle2 boxpro goggle; do
+            [ $t = goggle2 ] && d=pub || d=pub/$t
+            mkdir -p $d/AR
+            cp build_$t/HDZGOGGLE $d/HDZGOGGLE
+            cp build_$t/record $d/AR/record
+            toolchain/bin/arm-linux-strip $d/HDZGOGGLE $d/AR/record
+            cp misc/fr0g/ar/{art.bin,sounds.bin,faces.bin,libawmd.so,swap.sh,room.txt} $d/AR/
+          done
           cp misc/fr0g/ar_develop.sh pub/develop.sh
+          cp misc/fr0g/boxpro/develop.sh pub/boxpro/
+          cp misc/fr0g/goggle/develop.sh pub/goggle/
           mkdir -p pub/licences && cp misc/fr0g/art/*_LICENCE.txt misc/fr0g/art/FREEDOOM_CREDITS.txt pub/licences/ && cp LICENSE pub/licences/HDZERO_GOGGLE_LICENCE.txt
+          echo "${GITHUB_SHA}" > pub/SOURCE_COMMIT
+          ls -lR pub
+
+      - name: Publish to fr0g-ar-builds
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fr0g-ar'
+        run: |
           cd pub
           git init -q -b fr0g-ar-builds
           git config user.name "fr0g-builds"
           git config user.email "builds@users.noreply.github.com"
-          echo "${GITHUB_SHA}" > SOURCE_COMMIT
           git add -A
-          git commit -qm "goggle2 build of ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
+          git commit -qm "build of ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" fr0g-ar-builds
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v0.1.15
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          files: build_goggle2/out/${{ env.firmware_name }}
-          draft: true

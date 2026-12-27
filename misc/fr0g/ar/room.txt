@@ -1,0 +1,60 @@
+# fr0gOS Live AR. This is the room: which marker is what. Only put up the ones you want, the rest do no harm.
+# Every black square is 170 mm wide, except on the cube. Change a line, save, restart the goggles.
+
+# the camera's lens. This one is the HDZero Nano 90 V2 (540p90, 4:3). Another camera works, but monsters may drift or look the wrong size
+lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
+up 0 1 0
+unit 1
+lead_ms 45
+
+# ONE SHEET ON A WALL: a monster hangs or stands under it
+wall 6 maw
+wall 7 guard 0.60 0.20 0 0
+wall 8 guard 0.52 0.12 0 0
+wall 9 eye
+
+# TWO SHEETS, full size against a wall. Metres: floor to the middle of the sheets, then middle to middle
+stand imp 1.60 1.5 16 17
+stand zombie 1.60 1.5 20 21
+
+# TWO SHEETS, full size in a real doorway. You can fly through these, so never on a wall, window or glass
+door zombie 1.60 1.5 58 59
+door imp 1.60 1.5 60 61
+
+# TWO SHEETS either side of a gap, 1 metre apart: a monster floats in it
+gate eye 1.0 0 12 13
+
+# ONE SHEET OVER A SMALL OPENING. Marker 4 is also the locked door at the end of the game
+over 4 guard 0.34 0.07 0 -0.03
+over 5 guard
+
+# THE CUBE hanging from the roof: guns, the boss and the key. Millimetres: black square, then the box's width, height and depth
+# The big one, 240 mm squares on a 300 mm box:   cube maw 240 300 300 300 48 49 50 51 52
+cube maw 160 200 200 200 48 49 50 51 52
+
+# the full game: the cube is marker 48, the locked door is marker 4
+sky 48 4
+# how many of the nine guns you start with. 2 = earn them one at a time at marker 08
+start_guns 9
+
+# the radio. trigger 9 = AUX 5, weapons 10 = AUX 6. wheel 1 = a dial goes through all the guns
+trigger 9
+weapons 10
+wheel 1
+weapon_cycle 0
+# shoot with normal ELRS and Betaflight, read from the OSD. 0 = off, 2 = only the OSD
+osd_trigger 1
+
+# 48 = small cubes, 24 = big ones (easier on the goggles)
+cubes 48
+# 0 = they don't shoot back
+fireballs 1
+respawn_ms 5000
+reach 0.5
+gun 1
+flat 1
+shade 0
+skin 1
+panels 1
+green 1
+race 0

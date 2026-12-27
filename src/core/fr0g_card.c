@@ -66,7 +66,7 @@ void subcard_make(subcard_t *c, lv_obj_t *p, uint8_t fhd, int x, int sh) {
     c->ty = tb - (ft->line_height - ft->base_line), c->uy = ub - (fu->line_height - fu->base_line);
     c->gy = gb - (fu->line_height - fu->base_line);
     int xx = tx;
-    for (int i = 0; TITLE[i] && i < 24; i++) {
+    for (int i = 0; i < 24 && i + 1 < (int)sizeof TITLE; i++) {
         c->tx[i] = (int16_t)xx;
         c->t[i] = letter(p, ft, TITLE[i], xx, c->ty);
         xx += lv_font_get_glyph_width(ft, (uint8_t)TITLE[i], (uint8_t)TITLE[i + 1]);

@@ -128,10 +128,7 @@ bool disk_isMounted(char* sPath)
         continue;
     }
 
-    if(fp) {
-        fclose(fp);
-    }
-
+    fclose(fp);
     return false;
 }
 
@@ -210,12 +207,12 @@ void disk_dump(char* sPath)
 #define GB 1073741824.0 // 2^30
     struct statfs diskInfo;
 
-    statfs(sPath, &diskInfo);	// 设备挂载的节点
+    if (statfs(sPath, &diskInfo) != 0) return;	// 设备挂载的节点
     uint64_t blocksize = diskInfo.f_bsize;                   // 每一个block里包含的字节数
     uint64_t totalsize = blocksize * diskInfo.f_blocks;      // 总的字节数，f_blocks为block的数目
-    printf("blocks= %lld\n",diskInfo.f_blocks);
-    printf("total = %lld B = %f KB = %f MB = %f GB\n",
-            totalsize,
+    printf("blocks= %llu\n", (unsigned long long)diskInfo.f_blocks);
+    printf("total = %llu B = %f KB = %f MB = %f GB\n",
+            (unsigned long long)totalsize,
             totalsize / KB,
             totalsize / MB,
             totalsize / GB);

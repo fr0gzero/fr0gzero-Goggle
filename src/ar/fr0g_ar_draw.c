@@ -259,11 +259,11 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
 /* the part of a picture that has anything in it, with a pixel to spare: the art sits in a much bigger empty square. Looked up once per picture */
 struct ad_fresh ad_fresh[2];
 const uint8_t *ad_filled(const ad_art *a) {
-    static struct { const uint8_t *px; uint8_t b[4]; } seen[128];   /* one caller, one thread */
+    static struct { const uint8_t *px; uint8_t b[4]; } seen[1024];   /* one caller, one thread */
     for (int k = 0; k < 2; k++)
         if (a->px == ad_fresh[k].px) return ad_fresh[k].box;
-    unsigned h = (unsigned)((uintptr_t)a->px >> 6) * 2654435761u >> 25;
-    for (int tries = 0; tries < 128 && seen[h].px && seen[h].px != a->px; tries++) h = (h + 1) & 127;
+    unsigned h = (unsigned)((uintptr_t)a->px >> 6) * 2654435761u >> 22;
+    for (int tries = 0; tries < 8 && seen[h].px && seen[h].px != a->px; tries++) h = (h + 1) & 1023;
     if (seen[h].px == a->px) return seen[h].b;
     const int n = a->n;
     int x0 = n, y0 = n, x1 = 0, y1 = 0;
@@ -418,13 +418,24 @@ void ad_half_body(const ad_art *big, const ad_art *small, const uint8_t *D, cons
 }
 /* Straight through the body from near to far, on the picture: s, t and their steps in 16.16. Where does it meet the surface? -1 = it doesn't */
 enum { FRONT, SIDE, TOP, UNDER };
-static inline int meet(const ad_body *b, uint32_t lim, int32_t s, int32_t t, int32_t ds, int32_t dt, int steps, int fall, int *side, int32_t *hs, int32_t *ht) {   /* side: which face of the cube; hs, ht: where on it */
+static inline int meet(const ad_body *b, uint32_t lim, int32_t s, int32_t t, int32_t ds, int32_t dt, int steps, int fall, int *side, int32_t *hs, int32_t *ht, uint8_t *colour) {   /* side: which face of the cube; hs, ht: where on it */
     const int n = b->art->n;
     const uint8_t *px = b->art->px, *deep = b->deep;
     for (int k = steps, at = 255; k >= 0; k--, s += ds, t += dt, at -= fall) {
         if ((uint32_t)s >= lim || (uint32_t)t >= lim) continue;
         const int i = (t >> 16) * n + (s >> 16);
-        if (!px[i] || (deep[i] < at && k)) continue;   /* on the wall itself anything in the picture counts: glows and sparks have no depth */
+        if (b->volume) {
+            /* Trace through actual occupied cells. The same samples drive hit tests.
+             * A wound clips the outer layers and replaces the cut surface colour. */
+            static const uint8_t depth[14]={18,36,54,72,91,109,127,145,163,182,200,218,236,255};
+            if(!px[i] || deep[i]<depth[steps==13?k:2*k+1]) continue;
+            uint8_t cell=b->volume[k*n*n+i];
+            if(!cell && px[i]<AD_GLOWS) continue;
+            *colour=px[i]>=AD_GLOWS ? px[i] : cell;
+        } else {
+            if (!px[i] || (deep[i] < at && k)) continue;
+            *colour=px[i];
+        }   /* on the wall itself anything in the picture counts: glows and sparks have no depth */
         *side = FRONT, *hs = s, *ht = t;
         if (deep[i] - at > fall && k < steps) {   /* came in below its top, so through a wall: the one between this cube and the one the ray was over before */
             const int32_t os = s - ds, ot = t - dt;
@@ -489,7 +500,7 @@ known:;
             pal[k][i] = 0xff000000u | (uint32_t)R << 16 | (uint32_t)G << 8 | (uint32_t)B;
         }
     }
-    const int steps = steps_for(f, n), fall = 254 / steps;
+    const int steps = s->volume ? (n==48?13:6) : steps_for(f, n), fall = 254 / steps;
     const uint32_t lim = (uint32_t)n << 16;
     const float N = (float)n * 65536.0f, per = 1 / (float)steps;
     static uint32_t line[4][2048];   /* one for each row that shares a look into the body: the picture on a cube's face is finer than that */
@@ -534,10 +545,11 @@ known:;
             for (int i = 0; i < 8 && x < e; i++, x += st, g[0] += j[0], g[1] += j[1], g[2] += j[2], g[3] += j[3]) {
                 int face;
                 int32_t hs, ht;
-                const int at = meet(s, lim, g[0], g[1], (int32_t)((float)(g[2] - g[0]) * per), (int32_t)((float)(g[3] - g[1]) * per), steps, fall, &face, &hs, &ht);
+                uint8_t v;
+                const int at = meet(s, lim, g[0], g[1], (int32_t)((float)(g[2] - g[0]) * per), (int32_t)((float)(g[3] - g[1]) * per), steps, fall, &face, &hs, &ht, &v);
                 if (at < 0) continue;
                 static const int8_t TURN[4] = {0, -5, 3, -7};   /* the light comes from above */
-                const uint8_t v = s->art->px[at];
+
                 int l = v >= AD_GLOWS && v < AD_GORE ? 11 : s->lit[at] + TURN[face];   /* light and embers shine by themselves */
                 l = l < 0 ? 0 : l > SIDES - 1 ? SIDES - 1 : l;
                 const int w = x + st > b.x1 ? b.x1 - x : st;
@@ -576,14 +588,15 @@ known:;
     return b;
 }
 bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v) {
-    const int n = s->art->n, steps = steps_for(f, n);
+    const int n = s->art->n, steps = s->volume ? (n==48?13:6) : steps_for(f, n);
     float a, b, c, d;
     ad_flat_map(f->near.to, x, y, &a, &b), ad_flat_map(f->far.to, x, y, &c, &d);
     if (fabsf(a) > 4 || fabsf(b) > 4 || fabsf(c) > 4 || fabsf(d) > 4) return false;
     const float N = (float)n * 65536.0f, per = 1 / (float)steps;
     int side;
     int32_t hs, ht;
-    const int i = meet(s, (uint32_t)n << 16, (int32_t)(a * N), (int32_t)(b * N), (int32_t)((c - a) * per * N), (int32_t)((d - b) * per * N), steps, 254 / steps, &side, &hs, &ht);
+    uint8_t cell;
+    const int i = meet(s, (uint32_t)n << 16, (int32_t)(a * N), (int32_t)(b * N), (int32_t)((c - a) * per * N), (int32_t)((d - b) * per * N), steps, 254 / steps, &side, &hs, &ht, &cell);
     if (i < 0) return false;
     *u = ((float)(i % n) + .5f) / (float)n, *v = ((float)(i / n) + .5f) / (float)n;
     return true;

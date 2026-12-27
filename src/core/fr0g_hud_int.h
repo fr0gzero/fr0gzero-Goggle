@@ -1,4 +1,5 @@
 #pragma once
+#include "core/fr0g_target.h"
 // fr0gOS HUD internals shared between the themes (fr0g_hud.c = Science Teal LCARS, fr0g_gouache.c = gouache almanac)
 #include <stdbool.h>
 #include <stddef.h>
@@ -43,7 +44,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "9.2"
+#define FR0G_VERSION "9.8"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log

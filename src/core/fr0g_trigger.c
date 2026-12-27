@@ -1,3 +1,4 @@
+#include "ar/ar_game.h"
 #include "fr0g_trigger.h"
 
 #define OSD_GONE_MS 1000    // no OSD text at all for this long: let go
@@ -12,6 +13,7 @@ static int at_row = -1, at_end;                         // where the four number
 static volatile int osd_trig, osd_gun;                  // -1000 to 1000, about
 static volatile bool found, two;                        // two: the gun has a switch of its own
 static volatile uint32_t row_ms, bad_ms;
+static uint32_t stamps[ROWS];
 static uint32_t apart;                                  // since when the two differ. For a moment they always do, while one half has come in and the other hasn't
 
 // "%5d" ending at column e. -1000 to 1000 is 1000 to 2000 us, but ELRS goes from 988 to 2012, and Betaflight prints that as it is
@@ -33,7 +35,7 @@ static bool near(int a, int b) { return a - b <= 8 && b - a <= 8; }   // a chann
 static bool four(int r, int e, uint32_t ms) {   // the trigger twice, the gun switch twice
     int v[4];
     for (int i = 0; i < 4; i++)
-        if (!number(text[r + i], e, &v[i]))
+        if (!stamps[r+i] || ms-stamps[r+i]>=OSD_GONE_MS || !number(text[r + i], e, &v[i]))
             return false;
     if (!near(v[0], v[1]) || !near(v[2], v[3]))
         return false;
@@ -46,12 +48,18 @@ static bool four(int r, int e, uint32_t ms) {   // the trigger twice, the gun sw
     else if (ms - apart > APART_MS)
         two = true;
     osd_trig = v[0], osd_gun = v[2];
+    row_ms=stamps[r];
+    for(int i=1;i<4;i++) if(ms-stamps[r+i]>ms-row_ms) row_ms=stamps[r+i];
     return true;
 }
 void fr0g_trig_row(uint16_t *l, int n, int row, uint32_t ms) {
-    ms = ms ? ms : 1, row_ms = ms;
+    ms = ms ? ms : 1;
     if (row < 0 || row >= ROWS)
         return;
+    if(at_row>=0 && ms-row_ms>=OSD_GONE_MS) {
+        at_row=-1; found=two=false; apart=bad_ms=0;
+    }
+    stamps[row]=ms;
     for (int i = 0; i < COLS; i++)
         text[row][i] = i < n ? l[i] : ' ';
     if (at_row >= 0 && row >= at_row && row < at_row + 4) {
@@ -101,33 +109,40 @@ bool fr0g_trig_lag(int *mean, int *worst, int *n) {
     return true;
 }
 
-// The guns in the order of the bar and of the radio's wheel: shotgun, super shotgun, minigun, rockets, plasma, lightning, railgun, BFG (as numbered in ar_game.h)
-static const uint8_t ORDER[8] = {0, 3, 1, 2, 4, 5, 6, 7};
 // Where each of them is on the gun channel, -1..1. MK5-1's LEDs know three kinds of flash and go by the same channel: over .6 a strobe, round the middle a
 // rocket, anything else one burst. So the guns that hammer away are at the top, the ones that go boom in the middle and the ones with one bang at the bottom
 static const float PLACE[8] = {-1, 1, 0, -.88f, .92f, .84f, -.76f, .12f};
+/* Pocket S1 on an ordinary proportional channel, low to high. Hysteresis
+ * keeps a stationary dial from oscillating on a slot boundary. */
+static int dial(float w) {
+    static int slot = -1;
+    float x = (w + 1.f) * 4.5f;
+    if (slot < 0 || x < slot - .09f || x >= slot + 1.09f)
+        slot = x < 0 ? 0 : x >= AG_WEAPONS ? AG_WEAPONS-1 : (int)x;
+    return AG_ORDER[slot];
+}
 static int by_switch(float w) {
     for (int i = 0; i < 8; i++)
         if (w - PLACE[i] < .04f && PLACE[i] - w < .04f)
             return i;
     return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0;   // a plain switch with three places
 }
-static int after(int gun, const bool can[8]) {   // the next one that can shoot; if none can, simply the next
+static int after(int gun, const bool *can) {   // the next one that can shoot; if none can, simply the next
     int at = 0;
     bool any = false;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < AG_WEAPONS; i++) {
         any |= can[i];
-        if (ORDER[i] == gun)
+        if (AG_ORDER[i] == gun)
             at = i;
     }
-    for (int i = 1; i <= 8; i++)
-        if (can[ORDER[(at + i) % 8]] || !any)
-            return ORDER[(at + i) % 8];
+    for (int i = 1; i <= AG_WEAPONS; i++)
+        if (can[AG_ORDER[(at + i) % AG_WEAPONS]] || !any)
+            return AG_ORDER[(at + i) % AG_WEAPONS];
     return gun;
 }
 /* One gun on for every move of the switch: up, down, up... Two things must not count. The Pocket sends the last light used on this channel for as long as
  * the trigger is down, so nothing is looked at then and just after; and the first second, while the channels are still coming in one by one */
-static int stepped(uint32_t ms, bool fire, float w, const bool can[8], int held) {
+static int stepped(uint32_t ms, bool fire, float w, const bool *can, int held) {
     static int gun;
     static float at, cand;
     static uint32_t first, still, since;
@@ -150,7 +165,7 @@ static int stepped(uint32_t ms, bool fire, float w, const bool can[8], int held)
     at = w;
     return gun = after(held, can);
 }
-fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const bool can[8], int held) {
+fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const bool *can, int held) {
     static int gun;
     static bool was, wait;             // wait: that pull changed the gun, so it doesn't fire
     static uint32_t pull_at;
@@ -160,17 +175,17 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const boo
         const bool fire = trigger > .3f;
         if (osd)
             measure(ms, fire, down);
-        gun = held >= 0 ? stepped(ms, fire, w, can, held) : by_switch(w);
+        gun = held == -2 ? dial(w) : held >= 0 ? stepped(ms, fire, w, can, held) : by_switch(w);
         was = down, wait = false, pull_at = 0;
-        return (fr0g_trig_t){fire, gun, 1};
+        return (fr0g_trig_t){fire,w,held==-2,gun,1};
     }
     if (!osd) {
         was = wait = false, pull_at = 0;
-        return (fr0g_trig_t){false, gun, 0};
+        return (fr0g_trig_t){false,0,false,gun,0};
     }
     if (two) {
-        gun = by_switch((float)osd_gun / 1000), was = down, wait = false, pull_at = 0;
-        return (fr0g_trig_t){down, gun, 2};
+        gun = held == -2 ? dial((float)osd_gun / 1000) : by_switch((float)osd_gun / 1000), was = down, wait = false, pull_at = 0;
+        return (fr0g_trig_t){down,(float)osd_gun/1000,held==-2,gun,2};
     }
     if (down && !was) {
         wait = pull_at && ms - pull_at < TAP_MS, pull_at = wait ? 0 : ms ? ms : 1;
@@ -180,5 +195,5 @@ fr0g_trig_t fr0g_trig(uint32_t ms, bool radio, float trigger, float w, const boo
     was = down;
     if (!down)
         wait = false;
-    return (fr0g_trig_t){down && !wait, gun, 2};
+    return (fr0g_trig_t){down && !wait,0,false,gun,2};
 }

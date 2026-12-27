@@ -1,0 +1,42 @@
+lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
+up 0 1 0
+unit 1
+lead_ms 45
+osd_trigger 1
+trigger 9
+weapon_cycle 0
+weapons 10
+cubes 48
+shade 0
+skin 1
+gun 1
+flat 1
+reach 0.5
+respawn_ms 5000
+panels 1
+green 1
+fireballs 1
+wheel 1
+sky 48 4
+wall 7 guard 0.60 0.20 0 0
+wall 6 eye
+wall 8 guard 0.52 0.12 0 0
+wall 9 guard
+ring maw 1.0 0 14 15
+over 4 guard 0.34 0.07 0 -0.03
+over 5 guard
+gate eye 1.0 0 12 13
+over 66 guard
+over 67 guard
+over 68 guard
+over 69 guard
+door zombie 1.60 1.5 58 59
+door zombie 1.60 1.5 60 61
+door imp 1.60 1.5 62 63
+door imp 1.60 1.5 64 65
+stand imp 1.60 1.5 16 17
+stand imp 1.60 1.5 20 21
+stand imp 1.60 1.5 24 25
+stand imp 1.60 1.5 28 29
+cube maw 240 300 300 300 48 49 50 51 52
+race 0

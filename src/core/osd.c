@@ -71,13 +71,11 @@ extern int gif_cnt;
 // Use SDCARD for Embedded Glyph if the glyph exists otherwise use goggle FS
 void osd_resource_path(char *buf, const char *fmt, osd_resource_t osd_resource_type, ...) {
     char filename[128];
-    char buf2[128];
 
     va_list args;
     va_start(args, osd_resource_type);
     vsnprintf(filename, sizeof(filename), fmt, args);
     va_end(args);
-    strcpy(buf2, buf);
     strcpy(buf, RESOURCE_PATH_SDCARD);
 
     if (osd_resource_type == OSD_RESOURCE_1080) {
@@ -86,7 +84,6 @@ void osd_resource_path(char *buf, const char *fmt, osd_resource_t osd_resource_t
     strcat(buf, filename);
 
     if (access(buf, F_OK) != 0) {
-        strcpy(buf, buf2);
         strcpy(buf, RESOURCE_PATH);
         if (osd_resource_type == OSD_RESOURCE_1080) {
             strcat(buf, "FHD/");
@@ -94,7 +91,7 @@ void osd_resource_path(char *buf, const char *fmt, osd_resource_t osd_resource_t
         strcat(buf, filename);
     }
 
-    memmove(buf + 2, buf, strlen(buf) + 2);
+    memmove(buf + 2, buf, strlen(buf) + 1);
     buf[0] = 'A';
     buf[1] = ':';
 }
@@ -1065,11 +1062,8 @@ int osd_init(void) {
 
 #if defined(HDZGOGGLE) || defined(HDZGOGGLE2)
     fc_osd_init(1, OFFSET_X + (OFFSET_X >> 1), OFFSET_Y + (OFFSET_Y >> 1));
-#elif defined(HDZBOXPRO)
-    fc_osd_init(1, OFFSET_X, OFFSET_Y);
-#endif
-
     embedded_osd_init(1);
+#endif   // the BoxPro never shows the second set (see fhd_change): 900 objects, a 4 MB font and another HUD for nothing
 
     sem_init(&osd_semaphore, 0, 1);
 
@@ -1269,7 +1263,7 @@ void *thread_osd(void *ptr) {
         // display osd
         for (int i = 0; i < HD_VMAX; i++) {
             for (int j = 0; j < HD_HMAX; j++) {
-                uint16_t ch = fr0g_hud_filter(i, j, fc_osd[i][j], fc_osd[i]);
+                uint16_t ch = fc_osd[i][j];
                 if (ch == 0x20)
                     ch = elrs_osd[i][j];
                 if (ch != osd_buf_shadow[i][j]) {

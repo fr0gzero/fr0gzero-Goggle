@@ -1901,6 +1901,7 @@ static void report_tick(ax_t *u, uint32_t ms, bool rc, const char *craft, const 
 static float spr_thr_pk;      // 6.6: the throttle peak-hold, for the cabinet's throttle segments
 
 void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
+    fhd = FR0G_ONLY_720 ? 0 : fhd;
     ax_t *u = &A[fhd];
     const float s = fhd ? 1.5f : 1.0f;
 #define S(v) ((int)lrintf((v) * s))

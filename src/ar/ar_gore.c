@@ -45,7 +45,8 @@ const uint32_t *go_pal(int kind, const uint32_t *pal) {
     static uint32_t p[GO_KINDS][256];
     static const uint32_t GORE[9] = {0xff3a0404, 0xff6e0a0a, 0xffa31414, 0xffd8362a, 0xff5a4030, 0xff9a7a56, 0xffd2b88c, 0xfff2e4c0, 0xff120808};
     static const uint32_t HEAT[12] = {0xff2a100a, 0xff3a0702, 0xff6a1004, 0xff9a1d05, 0xffc93409, 0xffee5a10, 0xffff8a1e, 0xffffb63a, 0xffffdb6a, 0xfffff3b0, 0xffffffff, 0xff160a08};
-    if (!p[kind][AD_GORE]) memcpy(p[kind], pal, sizeof p[kind]), memcpy(p[kind] + AD_GORE, GORE, sizeof GORE), memcpy(p[kind] + ASH, HEAT, sizeof HEAT);
+    static const uint32_t *last[GO_KINDS];
+    if (last[kind]!=pal) last[kind]=pal, memcpy(p[kind], pal, sizeof p[kind]), memcpy(p[kind] + AD_GORE, GORE, sizeof GORE), memcpy(p[kind] + ASH, HEAT, sizeof HEAT);
     return p[kind];
 }
 void go_clear(go_wounds *w) {
@@ -144,6 +145,10 @@ void go_dress(const go_wounds *w, int kind, const ad_body *a, const uint8_t *in,
             int c = w->cut[j], d = a->deep[i];
             uint8_t v = a->art->px[i];
             if (z == 2) c = (c + w->cut[j + 1] + w->cut[j + GO_N] + w->cut[j + GO_N + 1] + 2) >> 2;
+            if (w->pierced) {
+                const int dx=x*z-24, dy=y*z-25;
+                if (dx*dx+dy*dy < 40) { px[i]=deep[i]=0; continue; }
+            }
             if (!v || c < SKIN / 2) { px[i] = v, deep[i] = (uint8_t)d; continue; }
             const bool limb = PIECE[kind][j] <= GO_LIMBS;
             if (limb && c > 90 && c >= d) { px[i] = deep[i] = 0; continue; }   /* through and through */

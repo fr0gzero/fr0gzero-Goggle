@@ -14,12 +14,18 @@ endif()
 option(HDZ_GOGGLE "Target Goggles" OFF)
 if (HDZ_GOGGLE)
 	set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -DHDZGOGGLE=1")
+	if(NOT EMULATOR_BUILD)   # fr0gOS: the same processor as in the Goggle 2
+		set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -mcpu=cortex-a7 -mfpu=neon-vfpv4 -fno-math-errno -Wno-psabi")
+	endif()
 	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/mkapp/app/platform "HDZGOGGLE")
 endif()
 
 option(HDZ_BOXPRO "Target BoxPRO" OFF)
 if (HDZ_BOXPRO)
 	set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -DHDZBOXPRO=1")
+	if(NOT EMULATOR_BUILD)   # fr0gOS: the same processor as in the Goggle 2
+		set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -mcpu=cortex-a7 -mfpu=neon-vfpv4 -fno-math-errno -Wno-psabi")
+	endif()
 	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/mkapp/app/platform "HDZBOXPRO")
 endif()
 

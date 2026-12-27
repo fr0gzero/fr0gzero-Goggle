@@ -164,7 +164,7 @@ static void roll_set(roll_t *r, const char *t) {
     if (!strcmp(r->cur, t))
         return;
     const bool same = strlen(t) == strlen(r->cur);
-    for (int i = 0; t[i] && i < 11; i++) {
+    for (int i = 0; i < 11 && t[i]; i++) {
         const char o = same ? r->cur[i] : 0, n = t[i];
         if (o >= '0' && o <= '9' && n >= '0' && n <= '9' && n == '0' + (o - '0' + 1) % 10)
             r->from[i] = o, r->t0[i] = now | 1;
@@ -300,6 +300,7 @@ static void label(cab_t *u, int side, const face_t *f, const char *t, int x, int
 }
 
 void cab_create(int f, lv_obj_t *root) {
+    f = FR0G_ONLY_720 ? 0 : f;
     cab_t *u = &CB[f];
     memset(u, 0, sizeof(*u));
     u->s = f ? 1.0f : 2 / 3.0f, u->BAR = f ? 240 : 160, u->SH = f ? 1080 : 720;

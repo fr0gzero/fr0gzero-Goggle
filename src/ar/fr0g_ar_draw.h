@@ -37,6 +37,7 @@ typedef struct {
     const uint8_t *deep, *lit;
     const uint8_t *skin, *under;    /* finer pictures for the cubes' faces, or NULL: the sprite itself, and what is under it where it is torn open */
     int skin_z, under_z;            /* so many of their pixels to a cube, each way */
+    const uint8_t *volume;          /* optional 7 or 14 slices, back to front */
 } ad_body;
 void ad_make_body(const ad_art *a, const uint32_t *pal, float round, uint8_t *deep, uint8_t *lit);   /* from the picture alone. round: art pixels from the rim to the top */
 void ad_half_body(const ad_art *big, const ad_art *small, const uint8_t *D, const uint8_t *L, uint8_t *deep, uint8_t *lit);

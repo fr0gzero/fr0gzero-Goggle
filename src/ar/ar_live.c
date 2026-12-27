@@ -95,7 +95,11 @@ void ar_live_walls(ar_live *a, const int *group) {
         a->slot[i] = w->m;
         if (w->m < AR_WM) {
             for (int k = 0; k < 4; k++) w->l[w->m][0] += X[k][0] * .25f, w->l[w->m][1] += X[k][1] * .25f;
-            w->half = (X[1][0] - X[0][0]) * .5f;
+            const float half = (X[1][0] - X[0][0]) * .5f;
+            /* The wall learner assumes one common size. Use the fixed geometry
+             * solver for mixed-size groups, just like a calibrated box. */
+            if (w->m && fabsf(half-w->half) > .001f) box[a->group[i]]=true;
+            w->half = half;
         }
         w->m++;
         for (int k = 1; k < 4; k++) box[a->group[i]] |= fabsf(X[k][2] - X[0][2]) > .01f;
