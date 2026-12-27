@@ -41,6 +41,7 @@ jobs:
           mkdir -p pub/AR && find build_goggle2 -type f -name record -perm -u+x | head -1 | xargs -I{} cp {} pub/AR/record
           cp misc/fr0g/ar/* pub/AR/ 2>/dev/null || true
           cp misc/fr0g/ar_develop.sh pub/develop.sh
+          mkdir -p pub/licences && cp misc/fr0g/art/*_LICENCE.txt misc/fr0g/art/FREEDOOM_CREDITS.txt pub/licences/ && cp LICENSE pub/licences/HDZERO_GOGGLE_LICENCE.txt
           cd pub
           git init -q -b fr0g-ar-builds
           git config user.name "fr0g-builds"

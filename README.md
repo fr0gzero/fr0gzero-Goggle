@@ -2,62 +2,45 @@
 
 **FR0GZERO FPV** · *Fly it, break it, fix it, send it again.*
 
-fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live, animated flight HUD in the black side bars beside the 4:3 picture, so nothing sits over the video. Each quad in the fleet gets its own look, picked from the craft name Betaflight sends.
+fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle) for the **HDZero Goggle 2**. It draws a live flight display in the black side bars beside the 4:3 picture, and it runs **fr0gOS Live AR**: monsters on your real walls, live in the goggles, while you fly.
 
-**Current version: 6.7**. The latest build is always on the [`fr0g-builds`](../../tree/fr0g-builds) branch. See the [changelog](docs/fr0gos/CHANGELOG.md) for what changed.
+It's free and open source. **Start at the [fr0gOS project page](https://github.com/fr0gzero/fr0gOS)** for the current release, the instructions and how to help. This repository holds the goggle source and the test builds.
 
-![4-2 Telemetry and 5-1 Max](docs/fr0gos/mockups/both_bars_FR0GZERO.jpg)
+![The Apex and Retro flight displays](https://raw.githubusercontent.com/fr0gzero/fr0gOS/main/live-ar/release-8.2/media/theme.webp)
 
-## Install (SD card, nothing is flashed)
+## Which branch is which
 
-1. Get **`HDZGOGGLE`** and **`develop.sh`** from the [`fr0g-builds`](../../tree/fr0g-builds) branch.
-2. Copy both to the **root** of the goggle SD card.
-3. Power on. The boot console should read **POST 6.2**.
-
-To go back to stock, delete those two files. The goggle then boots its flashed firmware as normal.
-
-## The HUD, quad by quad
-
-| Quad | Look | What's in the bars |
-|---|---|---|
-| **4-2** Mobula 6 HDZero | **Apex** (6.5; the Telemetry livery is out of rotation) | FRØGZERO brand and handles, compact THROTTLE, G with trace and peak, THR/YAW and ROLL/PITCH sticks with trails, motor kRPM, specs and goggle status, timer, climbing CELL readout with trend, DRAW and mAh, LQ / VID / FC rows, combat log, flight mode |
-| **Every quad** | **Apex** (black, F1-style telemetry) with the FR0GZERO pilot | Throttle and G gauges, motor bars, sticks, power cluster, link, temps; the pilot reacts to the flight (blown back on the throttle and under G, launch, crash, warnings, PB) |
-
-### On every quad
-
-- **Power cluster (6.4):** the quad's cell is the big readout, with draw and mAh on its label row. The radio's and the goggle's own packs sit under it as five pips each, and a low one turns red and beats. The radio battery needs `misc/fr0g/edgetx/SCRIPTS/FUNCTIONS/fr0gbt.lua` on the Pocket (run from a Global Function) and the fr0g ELRS build.
-- **Goggles follow the radio (6.3):** picking a model on the Pocket switches the goggle to that quad's video system. Set each model's receiver number to the Mark name without the dash (41, 42, 51, 61, 62, 7) and keep Model Match off.
-
-- **Glyph-decode pops** for AIR MODE, ACRO MODE ON (when angle or horizon switches off), ANGLE / HORIZON, tricks and records.
-- **Hazard frames (6.5):** a sharp striped frame round both bars: green/black while disarmed, amber/black crawling in crash (turtle) mode. Nothing washes over the bars or the picture.
-- **Low-cell heartbeat:** under about 3.7 V the cell readout beats red, lub-dub, and gets quicker and harder as the cell drops. Nothing pops up over the video.
-- **Combat log:** air mode, flips, rolls, spins, PBs and crashes, with the flight time of each.
-- **Trick detector** with named tricks and spin rates, plus per-quad records.
-- **Boot console (POST)** and a **session report** after disarm, with a three-lane flight graph and total airtime.
-- **STILL I RISE** after a real recovery from a crash.
-- **Goggle status:** VLQ, DVR (REC / NO SD), goggle battery, clock, VTX temperature and channel.
-- **Analog quads** get the HUD from ELRS telemetry through the backpack.
-
-### Screenshots (desktop sim)
-
-| 4-2 Telemetry | 5-1 Max |
+| Branch | What it is |
 |---|---|
-| ![](docs/fr0gos/img/4-2_telemetry_flying_punch.png) | ![](docs/fr0gos/img/5-1_max_flying_punch.png) |
-| ![](docs/fr0gos/img/4-2_telemetry_crash_mode.png) | ![](docs/fr0gos/img/5-1_max_crash_mode.png) |
-| ![](docs/fr0gos/img/4-2_telemetry_battery_low.png) | ![](docs/fr0gos/img/5-1_max_battery_low.png) |
-| ![](docs/fr0gos/img/4-2_telemetry_disarmed.png) | ![](docs/fr0gos/img/5-1_max_disarmed.png) |
+| [`fr0g-ar`](../../tree/fr0g-ar) | The game and the flight display. The main work happens here. |
+| [`fr0g-ar-builds`](../../tree/fr0g-ar-builds) | Test builds of `fr0g-ar`, made automatically. They can go up before anyone has flown them. |
+| [`boxpro`](../../tree/boxpro) | The HDZero BoxPro version. Experimental and never run on a real BoxPro. |
+| [`fr0g-ar-boxpro-builds`](../../tree/fr0g-ar-boxpro-builds) | Test builds of `boxpro`. |
+| [`fr0gos2`](../../tree/fr0gos2) | The flight display without the game, up to 7.0. |
+| [`fr0g-elrs-tx`](../../tree/fr0g-elrs-tx), [`fr0g-backpack`](../../tree/fr0g-backpack) | Modified ExpressLRS for the radio and the goggles' backpack. |
+| `main` | HDZero's own code, unchanged apart from a note in the readme. |
 
-Apex (4-1): ![](docs/fr0gos/img/4-1_apex_flying_punch.png)
+**The last version released for everyone is [Live AR 8.2](https://github.com/fr0gzero/fr0gOS/releases/tag/live-ar-8.2).** Use that unless you want to test. The [changelog](docs/fr0gos/CHANGELOG.md) lists every version and says which ones have flown.
 
-Session report: ![](docs/fr0gos/img/4-2_telemetry_session_report.png)
+## Install
 
-The approved mock-ups and the earlier A/B/C option sheets are in [`docs/fr0gos/mockups`](docs/fr0gos/mockups).
+It runs from the SD card and doesn't flash the goggles. Follow the steps on the [release page](https://github.com/fr0gzero/fr0gOS/blob/main/live-ar/release-8.2/README.md#install). Back up your card first and do your first try with the props off.
+
+To go back to stock, take `HDZGOGGLE`, `develop.sh` and the `AR` folder off the card and restart.
+
+## The flight display
+
+- **Two themes:** Apex, the clean racing look, and Retro, the arcade one with the FR0GZERO frog. Pick one with your sticks after start-up.
+- **In the bars:** throttle, G, stick positions, motor speed, cell voltage, link quality, temperatures and flight mode.
+- **Pop-ups** for real events only, like air mode, mode changes, flips and rolls.
+- **Boot console** at start-up and a **session report** after you disarm.
+- **Analog quads** get the display from ELRS telemetry through the goggles' backpack, which needs the modified ExpressLRS builds.
+
+It's only a picture. Nothing here flies, steers or aims the quad.
 
 ## Building
 
-- **CI:** every push to `fr0gos2` builds the Goggle 2 app (`.github/workflows/build_and_release_goggle2.yml`). The result, `HDZGOGGLE` plus `develop.sh`, is published to the [`fr0g-builds`](../../tree/fr0g-builds) branch as "goggle2 build of fr0gos2 @ <sha>".
-- **Size limit:** the app image has to fit mkapp's 8 MB jffs2 partition. That's why the older themes are parked (`FR0G_PARKED 0` in `src/core/fr0g_hud.c`) and not built.
-- **Local:** use the upstream build steps below and build `goggle2`.
+Every push to `fr0g-ar` builds the Goggle 2 app with GitHub Actions (`.github/workflows/build_and_release_goggle2.yml`) and publishes it to `fr0g-ar-builds`, with the exact commit in `SOURCE_COMMIT`. To build it yourself, use HDZero's steps further down and build `goggle2`.
 
 ## Where things live
 
@@ -75,11 +58,20 @@ The approved mock-ups and the earlier A/B/C option sheets are in [`docs/fr0gos/m
 | `misc/fr0g/mockups/` | Python mock-up generators for the Telemetry and Max layouts |
 | `misc/fr0g/develop.sh` | SD-card launcher |
 
-## Credits
+## Licences and credits
 
-- Upstream firmware: [hd-zero/hdzero-goggle](https://github.com/hd-zero/hdzero-goggle), under its licence (see `LICENSE`).
-- The FrogZero Arcade kit (pixel frog, panels, 5×7 font) and the livery design are by Tom / FR0GZERO FPV.
-- Livery mock-up type: Exo 2 (Google Fonts, OFL). The in-goggle glyphs are drawn by `livfont.py`.
+The code is **MIT**, the same as HDZero's firmware (see [LICENSE](LICENSE)). The art and sounds keep their own licences:
+
+| From | Used for | Licence |
+|---|---|---|
+| [HDZero](https://github.com/hd-zero/hdzero-goggle) | The firmware this is built on | MIT |
+| [Freedoom](https://freedoom.github.io/) | Monsters, most guns, pickups and sounds | [BSD](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/FREEDOOM_LICENCE.txt), [credits](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/FREEDOOM_CREDITS.txt) |
+| [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) | Lightning gun picture on the weapon bar | [BSD](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/LIBREQUAKE_LICENCE.txt) |
+| [Xonotic](https://xonotic.org/) | Lightning gun, its beam and sound, and the railgun and its sound (test builds from 8.4) | [GPL v2 or later](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/XONOTIC_LICENCE.txt) |
+
+The FR0GZERO frog, the arcade panels and the livery design are by FR0GZERO FPV. Livery mock-up type is Exo 2 (OFL). Wall markers are AprilTag 36h11.
+
+Not affiliated with HDZero, ExpressLRS, id Software, or any of the projects above.
 
 ---
 
