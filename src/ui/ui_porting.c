@@ -50,6 +50,10 @@ static lv_color_t tile[TILE_PX] __attribute__((aligned(64)));
 static lv_disp_draw_buf_t tile_buf;
 static bool tiles;
 static bool show_all = true;    // everything has to be drawn again: first picture, new resolution, the screen shift has moved, or live AR has just started
+#ifndef ROLL_ROWS
+#define ROLL_ROWS 24
+#endif
+static int roll_y = -1;          // the screen shift has moved: the next strip to draw again, -1 = none
 static uint32_t hand_px;        // pixels sent to the screen since the last time somebody asked
 
 #ifndef EMULATOR_BUILD
@@ -111,7 +115,14 @@ void lvgl_partial_refresh(bool on) {
         ar_was = ar, show_all = true;
 #endif
     if (show_all && disp)
-        show_all = false, lv_obj_invalidate(lv_scr_act());
+        show_all = false, roll_y = -1, lv_obj_invalidate(lv_scr_act());
+    else if (on && roll_y >= 0 && disp) {   // the shifted picture goes out a strip at a time: all of it at once held the HUD up for 100 ms and more, every 16 seconds
+        const lv_area_t strip = {0, (lv_coord_t)roll_y, (lv_coord_t)(disp_drv.hor_res - 1), (lv_coord_t)(roll_y + ROLL_ROWS - 1)};
+        lv_obj_invalidate_area(lv_scr_act(), &strip);
+        roll_y += ROLL_ROWS;
+        if (roll_y >= disp_drv.ver_res)
+            roll_y = -1;
+    }
 }
 bool lvgl_is_partial(void) { return tiles; }
 // a finished piece of picture, past LVGL: no looking through all the objects for it. a: where on the screen; w: pixels in a row of pic. The caller makes
@@ -219,8 +230,12 @@ static void step_orbit(void) {
         }
     }
 
-    if (orbit_x != disp_orbit_x || orbit_y != disp_orbit_y)
-        show_all = true;
+    if (orbit_x != disp_orbit_x || orbit_y != disp_orbit_y) {
+        if (tiles)
+            roll_y = 0;
+        else
+            show_all = true;
+    }
 }
 
 int lvgl_init_porting() {

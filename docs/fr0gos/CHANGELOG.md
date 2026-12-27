@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 9.8.1 (test build)
+
+Not flown yet, and not a release.
+
+- The picture moves by a pixel every 16 seconds to look after the screens. The HUD used to draw the whole screen again in one go each time, and froze for about 100 ms. It now does it in thin strips over about half a second.
+
 ## 9.8
 Not flown yet: tested on a PC.
 - Live AR: all nine guns from the start. `start_guns 2` in room.txt goes back to earning them at marker 08.
