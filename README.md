@@ -1,3 +1,15 @@
+# fr0gOS goggle firmware
+
+This is FR0GZERO's fork of HDZero's goggle firmware. It adds a custom flight display and **fr0gOS Live AR**, a monster game you play in the goggles while you fly. Free and open source.
+
+- **[Get the current release and the instructions](https://github.com/fr0gzero/fr0gOS)**
+- **[Source for the game and the display](https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar)** (`fr0g-ar` branch)
+- **[BoxPro version](https://github.com/fr0gzero/fr0gzero-Goggle/tree/boxpro)** (experimental)
+
+This `main` branch is HDZero's own code, unchanged. Their readme follows.
+
+---
+
 # HDZero Goggle/BoxPro Firmware
 
 ## Environment Setup
