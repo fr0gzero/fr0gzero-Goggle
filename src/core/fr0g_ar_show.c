@@ -34,6 +34,7 @@
 
 #include "ar/ar_fx.h"
 #include "ar/ar_game.h"
+#include "ar/ar_import.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
 #include "core/fr0g_alive.h"
@@ -405,6 +406,27 @@ static void lap_note(void) {   // every lap goes on the card, in AR/laps.txt. fr
     const uint32_t l = game.race.lap, b = game.race.best;
     fr0g_note(AR_DIR "/laps.txt", "%s  lap %d  %u:%02u.%02u  best %u:%02u.%02u\n", when, game.race.laps, (unsigned)(l / 60000), (unsigned)(l / 1000 % 60), (unsigned)(l / 10 % 100), (unsigned)(b / 60000), (unsigned)(b / 1000 % 60), (unsigned)(b / 10 % 100));
 }
+enum { PACK_OK, PACK_BUSY, PACK_MADE, PACK_NONE, PACK_BAD };
+static volatile int pack, pack_done;   // the monster pack; and how far making it has got, in percent
+static const char *volatile pack_bad;
+static char pack_path[300];
+static ad_box pack_note(const ad_plane *p, uint64_t now) {   // what he has to know about it. Nothing once it is there, and never for long: he may be flying
+    static uint64_t from;
+    static int was = PACK_OK;
+    char a[48], b[64] = "";
+    if (pack != was) was = pack, from = now;
+    if (was == PACK_BUSY)
+        snprintf(a, sizeof a, "LOADING VOXEL DOOM %d%%", pack_done), snprintf(b, sizeof b, "ONLY THE FIRST TIME");
+    else if (was == PACK_OK || now - from > 12000000)
+        return (ad_box){0, 0, 0, 0};
+    else if (was == PACK_NONE)
+        snprintf(a, sizeof a, "NO MONSTERS YET"), snprintf(b, sizeof b, "COPY VOXEL DOOM INTO AR ON THE CARD");
+    else
+        snprintf(a, sizeof a, "VOXEL DOOM FAILED TO LOAD"), snprintf(b, sizeof b, "%s", pack_bad ? pack_bad : "");
+    for (char *c = b; *c; c++)
+        if (*c >= 'a' && *c <= 'z') *c -= 32;
+    return ag_notice(p, a, b);
+}
 static void *show_proc(void *arg) {
     (void)arg;
     ar_share *sh = ar_share_open();
@@ -527,7 +549,13 @@ static void *show_proc(void *arg) {
         }
         game.flat = room.flat;
         const bool was_playing=game.gun;
-        const bool ready=room.gun && !lights_off && t_live && now-t_live<700000;
+        if (pack == PACK_MADE) {   // here, between two pictures, where nobody is drawing them
+            const bool in = ag_voxels_load(AR_DIR "/voxels.bin");
+            if (in && room.sky) ag_looks(&game);
+            pack_bad = in ? NULL : "the pack is damaged";
+            pack = in ? PACK_OK : PACK_BAD;
+        }
+        const bool ready=pack == PACK_OK && room.gun && !lights_off && t_live && now-t_live<700000;
         const uint32_t game_ms=(uint32_t)(now/1000);
         if (ok)
             game.wall = wall;
@@ -573,7 +601,7 @@ static void *show_proc(void *arg) {
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         const int drop_was = cowl_prep();
-        if(room.sky && !game.gun) {
+        if(pack != PACK_OK || (room.sky && !game.gun)) {
             ag_hide(&game);
             fight_at=ev_shot=ev_kill=ev_got=ev_hurt=ev_light=0;
             ev_gun=false;
@@ -667,6 +695,10 @@ static void *show_proc(void *arg) {
             }
         if (active && (!room.sky || game.gun) && !lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
+        if (pack != PACK_OK && video) {
+            const ad_box b = pack_note(&p, now);
+            if (b.x1 > b.x0) now_b[n_now++] = b;
+        }
         if (layer) {
             const bool see = video && fr0g_hud_in_view();
             quiet = n_now || glow_now ? 0 : quiet ? quiet : now;
@@ -769,6 +801,17 @@ static void *show_proc(void *arg) {
     return NULL;
 }
 void pilot_faces(const uint8_t *art, const uint32_t *pal);   // fr0g_pilot.c
+// The monsters are Cheello's Voxel Doom. It isn't in the build: he copies the download into AR on the card, and the first start makes voxels.bin of it
+static void *pack_proc(void *arg) {
+    (void)arg;
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);   // behind everything: he may be flying
+    const char *bad = ai_import(pack_path, AR_DIR "/voxels.bin", &pack_done);
+    fr0g_note(AR_DIR "/show.txt", "voxel doom: %s, from %s\n", bad ? bad : "ready", pack_path);
+    pack_bad = bad;
+    __sync_synchronize();
+    pack = bad ? PACK_BAD : PACK_MADE;
+    return NULL;
+}
 static void load_faces(void) {   // the frog in the light of the muzzle flash, from the card: the app has no room for him
     FILE *f = fopen(AR_DIR "/faces.bin", "rb");
     if (!f)
@@ -825,7 +868,7 @@ void fr0g_ar_start(void) {
             fprintf(f, "art.bin is missing or doesn't match this build: no monsters\n"), fclose(f);
         return;
     }
-    if (ag_voxels_load(AR_DIR "/voxels.bin")) LOGI("fr0g AR: voxel pack ready");
+    pack = ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
     if (room.sky) ag_looks(&game);
     fr0g_ar_snd_start();
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
@@ -833,5 +876,7 @@ void fr0g_ar_start(void) {
     fr0g_alive_start();
     pthread_t t;
     pthread_create(&t, NULL, show_proc, NULL);
+    if (pack == PACK_BUSY && !pthread_create(&t, NULL, pack_proc, NULL))
+        pthread_detach(t);
     LOGI("fr0g AR: %d markers, %d monsters", room.ntag, room.nmon);
 }

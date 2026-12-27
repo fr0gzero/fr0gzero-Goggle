@@ -203,6 +203,7 @@ static inline bool ag_visible(uint64_t *seen,uint64_t now,bool fresh_tag) {
     return *seen && now-*seen<3000000u;
 }
 void ag_hide(ar_game *g);
+ad_box ag_notice(const ad_plane *p, const char *top, const char *under);   /* two lines of text, high in the middle */
 bool ag_scroll(ar_game *g, uint32_t ms, int source, float value);
 static inline bool ag_wheel_open(const ar_game *g,uint32_t ms) {
     return g->dial.at && ms-g->dial.at<5000u;

@@ -2,6 +2,11 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 9.9 (test build)
+
+- No importer any more. Copy the Voxel Doom download by Cheello (the .pk3, or the .zip it comes in) into `AR` on the SD card. The first start makes the monster pack from it, by itself.
+- The monsters are Voxel Doom's and nobody else's: without the download the game stays off and says what to copy. The download is only read, and nothing of it is in this build.
+
 ## 9.8.3 (test build)
 
 - Hit markers around the crosshair: white with red ends when a shot lands, all red and bigger when it kills.

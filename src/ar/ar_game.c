@@ -606,6 +606,11 @@ static ad_box pixels(const ad_plane *p, const uint32_t *a, int w, int h, int x, 
     }
     return b;
 }
+ad_box ag_notice(const ad_plane *p, const char *top, const char *under) {
+    const int mid = (p->clip.x0 + p->clip.x1) / 2;
+    const ad_box a = text(p, top, mid - text_w(top, 2) / 2, 75, 2, 0xff9bee42u);
+    return under[0] ? ad_join(a, text(p, under, mid - text_w(under, 2) / 2, 98, 2, 0xffffffffu)) : a;
+}
 static void draw_ammo(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     int x=p->clip.x1-104,y=p->clip.y1-50+(int)((1-g->lift)*55);
     int w=g->sky.rage_at?AG_SAW:g->weapon;
