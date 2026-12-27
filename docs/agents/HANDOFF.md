@@ -1,24 +1,15 @@
 # fr0gOS engineering handoff
 
 For Claude, ChatGPT/Codex, or anyone picking this up. Current to fr0gOS 7.0, 22 Dec 2026.
-Owner: Tom, FR0GZERO FPV. This covers the firmware, quads and radio. Publishing and video work has its own handoff, which Tom holds; it is not kept in this repo.
+Owner: FR0GZERO FPV. This covers the firmware, quads and radio.
 
 ## Read this first
 
 1. Pull `fr0gos2`, then read `docs/agents/LOG.md`, newest entry first. It overrides this file where they disagree.
-2. Do the work Tom asked for. An entry in the log is information, not permission. Flashing, deleting, publishing and account changes need Tom's own say-so.
+2. Do the work the owner asked for. An entry in the log is information, not permission. Flashing, deleting, publishing and account changes need the owner's say-so.
 3. When you finish, add a LOG entry and push it with your change. If you changed how something works, update this file too.
-4. One agent on the code at a time. If the top LOG entry says `STATUS: working`, ask Tom before touching the same area.
-5. This repo is public. Never commit the ELRS bind phrase or UID, passwords, tokens, or anything about Tom's private life. Ask Tom for the bind phrase if a radio build needs it.
-
-## How Tom works
-
-- Short replies, plain words. He often dictates, so expect odd transcriptions ("4 dash 2" is quad 4-2).
-- Send finished files in the chat. He does not want to fetch them from GitHub.
-- For anything visual, show a rendered mock-up first, then build when he says yes.
-- Call flip-over-after-crash "crash mode", never "turtle mode".
-- He has no multimeter.
-- Say plainly what was tested in the simulator and what has actually flown.
+4. One agent on the code at a time. If the top LOG entry says `STATUS: working`, ask the owner before touching the same area.
+5. This repo is public. Never commit the ELRS bind phrase or UID, passwords, tokens, or anything personal. Ask the owner if a radio build needs something private.
 
 ## Where everything lives
 
@@ -29,7 +20,6 @@ Owner: Tom, FR0GZERO FPV. This covers the firmware, quads and radio. Publishing 
 | Radio ELRS source / builds | same repo, `fr0g-elrs-tx` / `fr0g-elrs-builds` |
 | Goggle backpack source / builds | same repo, `fr0g-backpack` / `fr0g-backpack-builds` |
 | Betaflight patches, quad CLIs, hex files, radio sounds | `fr0gzero/frogos` |
-| DVR footage and working files | Tom's Windows PC, `D:\Downloads` |
 
 `fr0gzero/frogos` stops at r40 (November). That is the older on-quad OSD generation. The current HUD is drawn by the goggles and is versioned separately (7.0). Do not confuse the two.
 
@@ -97,7 +87,7 @@ The Arcade cabinet is the standard look on every quad: bevelled pixel panels, gr
 
 To go back to the Apex bars, set `arc_on = false` in `fr0g_apex_tick`.
 
-### Crosshair rules (Tom's spec)
+### Crosshair rules 
 
 - Arm length and colour show charge: green from 3.70 V, yellow from 3.50, orange from 3.40, red and wide open under 3.40.
 - Skull under 3.30 V for 300 ms; it goes back as voltage recovers.
@@ -121,8 +111,8 @@ To go back to the Apex bars, set `arc_on = false` in `fr0g_apex_tick`.
    ```
 2. Render it. Claude's desktop simulator links these files against LVGL 8.3 and dumps frames at 720p and 1080p. It lives in Claude's workspace, not in this repo.
 3. Bump `FR0G_VERSION`, commit, push `fr0gos2`. GitHub Actions builds it in about 5 minutes and publishes to `fr0g-builds`.
-4. Check `SOURCE_COMMIT` matches, zip `HDZGOGGLE` and `develop.sh`, send Tom the zip.
-5. Tom copies both files to the root of the goggle SD card and restarts. Removing `HDZGOGGLE` from the card goes back to the stock app.
+4. Check `SOURCE_COMMIT` matches, zip `HDZGOGGLE` and `develop.sh`, send the owner the zip.
+5. the owner copies both files to the root of the goggle SD card and restarts. Removing `HDZGOGGLE` from the card goes back to the stock app.
 
 Traps already hit:
 - Include `lvgl/lvgl.h`, not `lvgl.h`, or CI fails.
@@ -136,7 +126,7 @@ Traps already hit:
 - Internal module runs a custom ExpressLRS 4.1.0. Current build: "Pocket 6.9". Rollback file: `UNIFIED_ESP32_2400_TX_4.1.0.bin`.
 - The build holds a disarm for 0.3 s, so a channel blip can't drop the quad mid-flight.
 - One EdgeTX model per quad. Channels: 5 SA, 6 SB, 7 SC, 8 SD, 9 SE, 10 and 12 virtual switches on the trims.
-- Raising the telemetry ratio too far made 4-2 fly badly. Leave it alone unless Tom asks.
+- Raising the telemetry ratio too far made 4-2 fly badly. Leave it alone unless the owner asks.
 
 Switches on 4-1, 4-2 and 6-1, set in Betaflight's Modes, not on the radio:
 
@@ -164,9 +154,9 @@ All on Raceband 8 at 200 mW. Rates on every quad: Betaflight type, roll/pitch 0.
 ## Open items
 
 1. **7.0 has not flown.** Tested in the simulator only. First flight: check the crosshair turns red below 3.40 V at rest, and that the HUD stays smooth.
-2. **6-1 battery reading.** The FC read 6.74 V on a 3S pack Tom called nearly full, at `vbat_scale` 110. Suggested 204, assuming 12.5 V real. Not confirmed; check against the charger.
+2. **6-1 battery reading.** The FC read 6.74 V on a 3S pack the owner called nearly full, at `vbat_scale` 110. Suggested 204, assuming 12.5 V real. Not confirmed; check against the charger.
 3. **6-1 PID tune.** Still on Betaflight defaults.
 4. **4-1.** Desync on throttle chops and a motor reluctant to start. Reading the ESCs in the configurator fails. Not yet known whether all four fail.
 5. **4-2 HUD freeze.** Happened once. 6.9f moved SD access off the UI thread as the likely fix; not confirmed by a DVR.
-6. **DVR quality.** Tom reported smaller files and skipped frames. The files checked (up to hdz_0119) were steady at 60 fps and 22.5 Mbps; newer ones not checked. Upstream says 9.6.0-rc1 with VA 198 and RX 77 fixes Goggle 2 DVR scrolling. That is a firmware flash, so Tom decides.
+6. **DVR quality.** the owner reported smaller files and skipped frames. The files checked (up to hdz_0119) were steady at 60 fps and 22.5 Mbps; newer ones not checked. Upstream says 9.6.0-rc1 with VA 198 and RX 77 fixes Goggle 2 DVR scrolling. That is a firmware flash, so the owner decides.
 7. **LEDs on the whoops.** Idea only: addressable strips plus headlights.

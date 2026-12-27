@@ -30,6 +30,7 @@ jobs:
           cp misc/fr0g/ar/art.bin misc/fr0g/ar/sounds.bin misc/fr0g/ar/faces.bin misc/fr0g/ar/libawmd.so misc/fr0g/ar/swap.sh pub/AR/
           cp misc/fr0g/ar/room_walls.txt pub/AR/room.txt
           cp misc/fr0g/boxpro/develop.sh misc/fr0g/boxpro/README.txt pub/
+          mkdir -p pub/licences && cp misc/fr0g/art/*_LICENCE.txt misc/fr0g/art/FREEDOOM_CREDITS.txt pub/licences/ && cp LICENSE pub/licences/HDZERO_GOGGLE_LICENCE.txt
           cd pub
           git init -q -b fr0g-ar-boxpro-builds
           git config user.name "fr0g-builds"
