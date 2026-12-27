@@ -6,7 +6,7 @@ fr0gOS is a fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdze
 
 It's free and open source. **Start at the [fr0gOS project page](https://github.com/fr0gzero/fr0gOS)** for the current release, the instructions and how to help. This repository holds the goggle source and the test builds.
 
-![The Apex and Retro flight displays](https://raw.githubusercontent.com/fr0gzero/fr0gOS/main/live-ar/release-8.2/media/theme.webp)
+![Live AR and the flight display](https://raw.githubusercontent.com/fr0gzero/fr0gOS/main/live-ar/release-8.2/media/rocket.webp)
 
 ## Which branch is which
 
