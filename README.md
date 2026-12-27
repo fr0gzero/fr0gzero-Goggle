@@ -12,19 +12,19 @@ It's free and open source. **Start at the [fr0gOS project page](https://github.c
 
 | Branch | What it is |
 |---|---|
-| [`fr0g-ar`](../../tree/fr0g-ar) | The game and the flight display. The main work happens here. |
-| [`fr0g-ar-builds`](../../tree/fr0g-ar-builds) | Test builds of `fr0g-ar`, made automatically. They can go up before anyone has flown them. |
-| [`boxpro`](../../tree/boxpro) | The HDZero BoxPro version. Experimental and never run on a real BoxPro. |
+| [`fr0g-ar`](../../tree/fr0g-ar) | The game and the flight display, for the Goggle 2, the BoxPro and the original HDZero Goggle. The main work happens here. |
+| [`fr0g-ar-builds`](../../tree/fr0g-ar-builds) | Test builds of `fr0g-ar`, made automatically, with `boxpro` and `goggle` folders for the other two. They can go up before anyone has flown them. |
+| [`boxpro`](../../tree/boxpro) | The first BoxPro version (9.1). It's part of `fr0g-ar` now. |
 | [`fr0g-ar-boxpro-builds`](../../tree/fr0g-ar-boxpro-builds) | Test builds of `boxpro`. |
 | [`fr0gos2`](../../tree/fr0gos2) | The flight display without the game, up to 7.0. |
 | [`fr0g-elrs-tx`](../../tree/fr0g-elrs-tx), [`fr0g-backpack`](../../tree/fr0g-backpack) | Modified ExpressLRS for the radio and the goggles' backpack. |
 | `main` | HDZero's own code, unchanged apart from a note in the readme. |
 
-**The last version released for everyone is [Live AR 8.2](https://github.com/fr0gzero/fr0gOS/releases/tag/live-ar-8.2).** Use that unless you want to test. The [changelog](docs/fr0gos/CHANGELOG.md) lists every version and says which ones have flown.
+**The current release is [Live AR 9.8](https://github.com/fr0gzero/fr0gOS/releases/tag/live-ar-9.8).** The [changelog](docs/fr0gos/CHANGELOG.md) lists every version and says which ones have flown.
 
 ## Install
 
-It runs from the SD card and doesn't flash the goggles. Follow the steps on the [release page](https://github.com/fr0gzero/fr0gOS/blob/main/live-ar/release-8.2/README.md#install). Back up your card first and do your first try with the props off.
+It runs from the SD card and doesn't flash the goggles. Follow the steps on the [release page](https://github.com/fr0gzero/fr0gOS/blob/main/live-ar/release-9.8/README.md#install). Back up your card first and do your first try with the props off.
 
 To go back to stock, take `HDZGOGGLE`, `develop.sh` and the `AR` folder off the card and restart.
 
@@ -40,7 +40,7 @@ It's only a picture. Nothing here flies, steers or aims the quad.
 
 ## Building
 
-Every push to `fr0g-ar` builds the Goggle 2 app with GitHub Actions (`.github/workflows/build_and_release_goggle2.yml`) and publishes it to `fr0g-ar-builds`, with the exact commit in `SOURCE_COMMIT`. To build it yourself, use HDZero's steps further down and build `goggle2`.
+Every push to `fr0g-ar` builds all three with GitHub Actions (`.github/workflows/build_and_release_goggle2.yml`) and publishes it to `fr0g-ar-builds`, with the exact commit in `SOURCE_COMMIT`. To build it yourself, use HDZero's steps further down and build `goggle2`.
 
 ## Where things live
 

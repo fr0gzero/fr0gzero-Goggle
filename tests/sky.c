@@ -277,8 +277,8 @@ static void play(int grid) {
         seed=seed*1103515245u+12345u; const uint32_t q=seed>>16;
         ms+=16+q%3;
         if(f%45==0) {
-            g.wall=q%7==0?-1:g.m[g.sky.phase==SKY_BOSS && q%2?g.sky.roof:q%g.n].wall;
-            const ag_monster *m=&g.m[q%g.n];
+            g.wall=q%7==0?-1:g.m[g.sky.phase==SKY_BOSS && q%2?g.sky.roof:(int)(q%(uint32_t)g.n)].wall;
+            const ag_monster *m=&g.m[q%(uint32_t)g.n];
             for(int k=0;k<g.n;k++) if(g.m[k].wall==g.wall) m=&g.m[k];
             const float d=.5f+(q%200)*.01f, up=m->home[1]+m->tall*.5f;
             v=(ar_se3){{1,0,0,0,-1,0,0,0,-1},{-m->home[0]+((int)(q%40)-20)*.01f,up,m->home[2]+d}};
