@@ -101,6 +101,7 @@ typedef struct {
     const float (*see)[3];
     const uint32_t *see_mask;
     uint32_t score, kills, shots, last_shot;
+    struct { uint32_t at, seen, kills; bool dead; } tick;   /* the hit marker: since when, how far it has looked, and whether the last hit killed */
     bool held;                               /* trigger was down last time */
     bool let_go;                             /* this pull started a new run: it has to be let go before it fires */
     ag_event ev[AG_EVENTS];

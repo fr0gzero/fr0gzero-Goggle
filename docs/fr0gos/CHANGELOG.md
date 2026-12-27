@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 9.8.3 (test build)
+
+- Hit markers around the crosshair: white with red ends when a shot lands, all red and bigger when it kills.
+
 ## 9.8.1 (test build)
 
 Not flown yet, and not a release.

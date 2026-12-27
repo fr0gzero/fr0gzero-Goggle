@@ -2214,6 +2214,32 @@ void ag_hide(ar_game *g) {
         m->vis=m->beam=0;
     }
 }
+/* The hit marker: four short strokes around the crosshair. A hit is white with red ends, a kill is all red, bigger, and stays a little longer. */
+enum { TICK_MS = 200, TICK_KILL_MS = 420 };
+static void stroke(const ad_plane *p, int cx, int cy, int from, int to, int w, uint32_t body, uint32_t tip) {
+    for (int edge = 1; edge >= 0; edge--)   /* the dark edge first, so that it shows on a white wall too */
+        for (int q = 0; q < 4; q++)
+            for (int i = from - edge; i < to + edge; i++)
+                for (int k = -edge; k < w + edge; k++) {
+                    const int x = q & 1 ? cx + i + k : cx - 1 - i - k, y = q & 2 ? cy + i : cy - 1 - i;
+                    if (x < p->clip.x0 || x >= p->clip.x1 || y < p->clip.y0 || y >= p->clip.y1) continue;
+                    p->px[y * p->stride + x] = edge ? 0xff0c0c0cu : i >= to - (to - from + 1) / 3 ? tip : body;
+                }
+}
+static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plane *p, ad_box *all) {
+    if (g->kills < g->tick.kills) g->tick.kills = g->kills, g->tick.at = 0;   /* a new run */
+    const bool dead = g->kills > g->tick.kills;
+    bool hit = dead;
+    for (int i = 0; i < g->n && !hit; i++) hit = g->m[i].hurt_at && (int32_t)(g->m[i].hurt_at - g->tick.seen) > 0;
+    if (hit && (dead || !g->tick.at || !g->tick.dead || ms - g->tick.at >= TICK_KILL_MS)) g->tick.at = ms ? ms : 1, g->tick.dead = dead;   /* red is not cut short by the next hit */
+    g->tick.seen = ms ? ms : 1, g->tick.kills = g->kills;
+    const uint32_t s = ms - g->tick.at, len = g->tick.dead ? TICK_KILL_MS : TICK_MS;
+    if (!g->tick.at || s >= len || g->down) return;
+    const int cx = (int)(ax + .5f), cy = (int)(ay + .5f), out = s < 50 ? 2 : 0, shut = s * 4 >= len * 3 ? 2 : 0;   /* it snaps in, and goes from the ends */
+    const int from = (g->tick.dead ? 6 : 5) + out, to = from + (g->tick.dead ? 9 : 6) - shut, w = g->tick.dead ? 3 : 2, r = to + w + 2;
+    stroke(p, cx, cy, from, to, w, g->tick.dead ? 0xffff2a1cu : 0xffffffffu, g->tick.dead ? 0xffff2a1cu : 0xffff3b30u);
+    keep(g, fit(p, (ad_box){cx - r, cy - r, cx + r, cy + r}), all);
+}
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
     g->nev = 0;
@@ -2317,7 +2343,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if ((fire && arm == AG_PLASMA) || loose) bolt(g, ms, loose ? AG_BFG : arm, NULL);
         if (fire && arm == AG_ZAP) g->beam[0] = ax, g->beam[1] = ay;
         if (fire && arm == AG_RAIL) g->ray_wall = -99;
-        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_words(g, ms, p, &used), draw_race(g, ms, p, &used);
+        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used), draw_race(g, ms, p, &used);
         return gun_last(g, ms, p, used, false);
     }
     /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
@@ -2491,6 +2517,6 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (b.x1 > b.x0 && b.y1 > b.y0) g->shown++;
         used = ad_join(used, b);
     }
-    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_words(g, ms, p, &used), draw_race(g, ms, p, &used);
+    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used), draw_race(g, ms, p, &used);
     return gun_last(g, ms, p, used, g->shown > 0);
 }
