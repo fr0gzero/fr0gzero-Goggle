@@ -57,12 +57,6 @@ static inline void fd_write(const ad_plane *p,const char *s,int x,int y,int k,ui
         x+=advance;
     }
 }
-static inline int fd_face(int hp,bool hurt,bool rage) {
-    if(hp<=0) return FD_STFDEAD0;
-    if(rage) return FD_STFGOD0;
-    int tier=hp>100?0:(100-hp)/20;
-    return (hurt?FD_STFOUCH0:FD_STFST00)+tier;
-}
 static inline int fd_weapon(int arm) {
     static const int icons[]={FD_SHOTA0,FD_MGUNA0,FD_LAUNA0,FD_SGN2A0,FD_PLASA0,-1,-1,FD_BFUGA0,FD_CSAWA0};
     return icons[arm];

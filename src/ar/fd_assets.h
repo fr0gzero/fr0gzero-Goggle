@@ -19,7 +19,6 @@ enum {
     FD_BKEYB0,
     FD_RKEYA0,
     FD_YKEYA0,
-    FD_CSAWA0,
     FD_SHOTA0,
     FD_SGN2A0,
     FD_MGUNA0,
@@ -50,6 +49,7 @@ enum {
     FD_PLSEC0,
     FD_FATBA1,
     FD_FATBB1,
+    FD_CSAWA0,
     FD_TFOGA0,
     FD_TFOGB0,
     FD_TFOGC0,
@@ -65,10 +65,6 @@ enum {
     FD_EXIT_GRN,
     FD_EXIT_RED,
     FD_STTPRCNT,
-    FD_STFDEAD0,
-    FD_STFGOD0,
-    FD_STFEVL0,
-    FD_STFKILL0,
     FD_STTNUM0,
     FD_STTNUM1,
     FD_STTNUM2,
@@ -89,16 +85,6 @@ enum {
     FD_STYSNUM7,
     FD_STYSNUM8,
     FD_STYSNUM9,
-    FD_STFST00,
-    FD_STFST10,
-    FD_STFST20,
-    FD_STFST30,
-    FD_STFST40,
-    FD_STFOUCH0,
-    FD_STFOUCH1,
-    FD_STFOUCH2,
-    FD_STFOUCH3,
-    FD_STFOUCH4,
     FD_STKEYS0,
     FD_STKEYS1,
     FD_STKEYS2,
@@ -148,9 +134,9 @@ enum {
     FD_WELL,
     FD_AMMOWELL,
     FD_HEALTHWELL,
-    FD_PORTRAIT,
     FD_COUNT
 };
-extern const fd_pic fd_img[FD_COUNT];
-extern const uint32_t fd_pal[512];
+extern fd_pic fd_img[FD_COUNT];
+extern uint32_t fd_pal[512];
+enum { FD_COLOURS = 444 };
 extern const uint8_t fd_glyph[128];

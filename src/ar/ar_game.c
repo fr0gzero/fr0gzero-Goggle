@@ -1,4 +1,5 @@
 #include "ar_game.h"
+#include "ar_wad.h"
 #include "fd_draw.h"
 #include "fd_assets.inc"
 #include "ar_fx.h"
@@ -170,7 +171,7 @@ bool ag_art_load(const char *path) {
 }
 /* The guns, at the size they are drawn: one of Doom's pixels is one and a half of ours, so each is worked out once, at the start, and then only copied */
 typedef struct { uint32_t *px; int w, h, x, y; } ag_pic;    /* x, y: from the gun's own middle, bottom edge */
-enum { P_SG = 0, P_GAT_A = 15, P_GAT_B, P_GATF_A, P_GATF_B, P_RL, P_SS = P_RL + 6, P_PL = P_SS + 10, P_BFG = P_PL + 4, P_ZAP = P_BFG + 4, P_RAIL, P_N };
+enum { P_SG = 0, P_GAT_A = 15, P_GAT_B, P_GATF_A, P_GATF_B, P_RL, P_SS = P_RL + 6, P_PL = P_SS + 10, P_BFG = P_PL + 4, P_ZAP = P_BFG + 4, P_RAIL, P_SAW, P_N = P_SAW + 4 };
 #define GZ 1.5f
 static ag_pic PIC[P_N];
 static ag_pic scaled(const uint32_t *px, int w, int h, int x, int y) {
@@ -218,6 +219,41 @@ static void load_new(FILE *f) {
     for (int i = 0; i < N_PICS; i++) NEWPX[i] = all + at, at += (uint32_t)(NEWP[i].w * NEWP[i].h);
 }
 static const uint32_t *solid_pal(void);
+#include "saw.inc"
+static void free_saw(void) {
+    for (int i = 0; i < 4; i++) free(PIC[P_SAW + i].px), PIC[P_SAW + i] = scaled(sawframe[i].px, sawframe[i].w, sawframe[i].h, sawframe[i].x, sawframe[i].y);
+}
+bool ag_saw_load(const char *dir) {   /* the real one, if there is a Doom file on the card */
+    char path[300];
+    aw_pic a[4], item;
+    if (!aw_find(dir, path, sizeof path) || !aw_saw(path, a, &item)) return false;
+    for (int i = 0; i < 4; i++) {
+        free(PIC[P_SAW + i].px);
+        PIC[P_SAW + i] = scaled(a[i].px, a[i].w, a[i].h, -a[i].x - 160, -a[i].y - 168);
+        free(a[i].px);
+    }
+    if (item.px) {   /* and its little picture on the bar */
+        static uint16_t *own;
+        uint16_t *t = malloc((size_t)(item.w * item.h) * 2);
+        int used = FD_COLOURS;
+        bool fits = t != NULL;
+        for (int i = 0; fits && i < item.w * item.h; i++) {
+            uint32_t c = item.px[i];
+            if (c && (c >> 16 & 255) - 0x74u < 0x17u && (c >> 8 & 255) - 0x74u < 0x17u && (c & 255) - 0x74u < 0x17u) c = 0xff707070u;
+            int k = c ? FD_COLOURS : 0;
+            while (c && k < used && fd_pal[k] != c) k++;
+            if (k == used) {
+                if (used >= 512) { fits = false; break; }
+                fd_pal[used++] = c;
+            }
+            t[i] = (uint16_t)k;
+        }
+        if (fits) free(own), own = t, fd_img[FD_CSAWA0] = (fd_pic){item.w, item.h, t};
+        else free(t);
+        free(item.px);
+    }
+    return true;
+}
 static void make_pics(void) {
     static uint32_t t[128 * 128];
     for (int i = 0; i < P_N; i++) free(PIC[i].px), PIC[i].px = NULL;
@@ -237,6 +273,7 @@ static void make_pics(void) {
         PIC[P_RL + i] = scaled(t, a->w, a->h, a->x, a->y);
     }
     for (int i = 0; i < N_CELLS && NEWPX[i]; i++) PIC[P_SS + i] = scaled(NEWPX[i], NEWP[i].w, NEWP[i].h, NEWP[i].x, NEWP[i].y);
+    free_saw();
     for (unsigned i = 0; i < sizeof HOT; i++) {
         const ag_pic *a = &PIC[HOT[i]];
         for (int k = 0; k < a->w * a->h; k++) {
@@ -623,9 +660,9 @@ static void draw_ammo(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     if(!g->hostile) return;
     x=p->clip.x0+6;
     b=fd_blit(p,FD_HEALTHWELL,x,y,98,44,0);
-    fd_sprite(p,fd_face(g->hp,g->hurt_at && ms-g->hurt_at<450,!!g->sky.rage_at),x+21,y+16,24,28);
+    (void)ms;
     snprintf(a,sizeof a,"%d",g->hp>0?g->hp:0);
-    text(p,a,x+62-text_w(a,2)/2,y+9,2,0xffffbc78u);
+    text(p,a,x+49-text_w(a,3)/2,y+5,3,0xffffbc78u);
     keep(g,g->hud_box[2]=b,all);
 }
 #include "ar_sky.inc"

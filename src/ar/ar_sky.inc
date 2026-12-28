@@ -172,24 +172,11 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
     }
     s->touching = false;
 }
-#include "saw.inc"
 static ad_box sky_saw(const ar_game *g, uint32_t ms, const ad_plane *p) {
     const bool cutting=g->held || (g->sky.saw_at && ms-g->sky.saw_at<150);
     const int f=(cutting?2:0)+(ms/(cutting?58:145)%2);
-    const int w=sawframe[f].w,h=sawframe[f].h;
-    const int x=(p->clip.x0+p->clip.x1-w)/2;
-    const int y=p->clip.y1-h-(g->cowl?17:0)+(cutting?(int)(ms/21%3):0);
-    const ad_box b=fit(p,(ad_box){x,y,x+w,y+h});
-    const uint8_t *src=sawframe[f].px;
-    const uint32_t *pal=sawframe[f].pal;
-    for(int j=b.y0;j<b.y1;j++) {
-        uint32_t *row=p->px+j*p->stride;
-        for(int i=b.x0;i<b.x1;i++) {
-            uint8_t c=src[(j-y)*w+i-x];
-            if(c) row[i]=pal[c];
-        }
-    }
-    return b;
+    const float k=1-g->lift;
+    return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2,p->clip.y1-(g->cowl?17:0)+(cutting?(int)(ms/21%3):0)+(int)(k*k*80*GZ));
 }
 static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     sky_state *s=&g->sky;

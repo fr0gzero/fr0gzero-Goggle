@@ -1204,7 +1204,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                     a->depth = sqrtf(dot3(d, d));
                     ar_pose_reset(a);
                 }
-                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->doubt = 0, a->proven = 0, a->pend_n = 0, ok = true;
+                a->pose = p, a->rms = r, a->nhist = 0, a->n3d = nref, a->tagoff = 0, a->doubt = 0, a->proven = ok && a->proven >= 5 ? 5 : 0, a->pend_n = 0, ok = true;   /* put right by its marker while following: that place has been voted for already, no need to blink */
             }
         }
     }

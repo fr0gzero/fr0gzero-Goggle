@@ -215,6 +215,7 @@ int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the 
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 bool ag_voxels_load(const char *path);
+bool ag_saw_load(const char *dir);            /* after ag_art_load: the real chainsaw from a Doom WAD in this folder; false = the free one stays */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */

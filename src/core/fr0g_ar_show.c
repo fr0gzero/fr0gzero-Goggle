@@ -102,6 +102,61 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
     }
     return m;
 }
+// The tracker reads the camera's picture with our drawing already on it. A monster in front of its own marker hid it: tracking lost, monster gone, marker seen again, monster
+// back somewhere else, twice a second (Tom, 28 Dec 2026, one marker). So a window stays open in everything we draw, just where the marker is
+static int16_t win[GH][2];           // on each row of the game's, from where to where; the same twice = no window
+static int win_y0, win_y1;
+static void window(const ar_se3 *pose, int wall) {
+    for (int y = win_y0; y < win_y1; y++)
+        win[y][0] = win[y][1] = 0;
+    win_y0 = GH, win_y1 = 0;
+    if (!pose)
+        return;
+    for (int m = 0; m < room.ntag; m++) {
+        if (room.tag_wall[m] != wall)
+            continue;
+        const float(*X)[3] = (const float(*)[3])room.tag[m];
+        float u[4], v[4], c[3] = {0}, mu = 0, mv = 0, top = 1e9f, end = -1e9f;
+        bool ok = true;
+        for (int k = 0; k < 12; k++)
+            c[k % 3] += X[k / 3][k % 3] * .25f;
+        for (int k = 0; k < 4 && ok; k++) {   // the black square and the white all round it
+            float P[3];
+            for (int a = 0; a < 3; a++)
+                P[a] = c[a] + (X[k][a] - c[a]) * 1.28f;
+            ok = ar_project(&room.lens, pose, P, &u[k], &v[k]);
+            u[k] += GX0, mu += u[k] * .25f, mv += v[k] * .25f;
+        }
+        if (!ok || !(fabsf(mu) < 2000 && fabsf(mv) < 2000))
+            continue;
+        for (int k = 0; k < 4; k++) {   // and a little to spare: this is where it will be in two pictures' time
+            const float d = hypotf(u[k] - mu, v[k] - mv), e = d > 1 ? 1 + 4 / d : 1;
+            u[k] = mu + (u[k] - mu) * e, v[k] = mv + (v[k] - mv) * e;
+            top = v[k] < top ? v[k] : top, end = v[k] > end ? v[k] : end;
+        }
+        const int y0 = top < 0 ? 0 : (int)top, y1 = end + 1 > GH ? GH : (int)(end + 1);
+        for (int y = y0; y < y1; y++) {
+            float a = 1e9f, b = -1e9f;
+            for (int k = 0; k < 4; k++) {
+                const int q = (k + 1) & 3;
+                const float w = (float)y + .5f;
+                if ((v[k] <= w) == (v[q] <= w))
+                    continue;
+                const float x = u[k] + (u[q] - u[k]) * (w - v[k]) / (v[q] - v[k]);
+                a = x < a ? x : a, b = x > b ? x : b;
+            }
+            const int x0 = a < GX0 ? GX0 : (int)a, x1 = b > GX1 ? GX1 : (int)ceilf(b);
+            if (x1 <= x0)
+                continue;
+            memset(plane + y * GW + x0, 0, (size_t)(x1 - x0) * 4);
+            if (win[y][1] <= win[y][0])   // two markers on one row: both cut out, the flash spares what lies between them too
+                win[y][0] = (int16_t)x0, win[y][1] = (int16_t)x1;
+            else
+                win[y][0] = (int16_t)(x0 < win[y][0] ? x0 : win[y][0]), win[y][1] = (int16_t)(x1 > win[y][1] ? x1 : win[y][1]);
+            win_y0 = y < win_y0 ? y : win_y0, win_y1 = y + 1 > win_y1 ? y + 1 : win_y1;
+        }
+    }
+}
 static bool glows(int y, int step) {   // y: a row of the game's
     return step && y % step == 0;
 }
@@ -132,7 +187,7 @@ static bool put_row(int y) {   // one of the game's rows + HUD -> two of the scr
         bool dusk = false;
         for (int x = x0; x < x1; x++) {
             const uint32_t v = p[x];
-            two[2 * x] = two[2 * x + 1] = v ? v : back;
+            two[2 * x] = two[2 * x + 1] = v ? v : x >= win[y][0] && x < win[y][1] ? KEY : back;
             if (v == AD_SHADE)
                 two[2 * x] = DUSK, two[2 * x + 1] = back, dusk = true;
         }
@@ -314,7 +369,7 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
                 line[x] = !EMPTY(line[x]) || p[x / 2] || !cw[side][x] ? line[x] : cw[side][x];
     for (int i = 0; i < n; i++)
         for (int x = s[i][0] > p0 ? s[i][0] : p0; x < s[i][1] && x < p1; x++)
-            line[x] = !EMPTY(line[x]) ? line[x] : p[x / 2] && (p[x / 2] != AD_SHADE || !((x ^ y) & 1)) ? (p[x / 2] == AD_SHADE ? DUSK : p[x / 2]) : glow ? GLOW : line[x];
+            line[x] = !EMPTY(line[x]) ? line[x] : p[x / 2] && (p[x / 2] != AD_SHADE || !((x ^ y) & 1)) ? (p[x / 2] == AD_SHADE ? DUSK : p[x / 2]) : glow && !(x / 2 >= win[y / 2][0] && x / 2 < win[y / 2][1]) ? GLOW : line[x];
     memcpy(fb + x0, line + x0, (size_t)(x1 - x0) * 4);
     return true;
 }
@@ -606,6 +661,7 @@ static void *show_proc(void *arg) {
             fight_at=ev_shot=ev_kill=ev_got=ev_hurt=ev_light=0;
             ev_gun=false;
         } else ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, AR_AIM_Y(GH), &p);
+        window(ok ? &pose : game.ghost ? &game.gpose : NULL, ok ? wall : game.gwall);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
         if (clock) {
@@ -622,7 +678,7 @@ static void *show_proc(void *arg) {
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
         bool red;
-        glow_now = game.gun ? ag_flash(&game, (uint32_t)(now / 1000), &red) : 0;
+        glow_now = game.gun && ok ? ag_flash(&game, (uint32_t)(now / 1000), &red) : 0;
         if (glow_now)
             glow_c = red ? 0xffff2a1cu : 0xffffd23fu;
         for (int i = 0; i < game.nbox; i++)
@@ -868,6 +924,8 @@ void fr0g_ar_start(void) {
             fprintf(f, "art.bin is missing or doesn't match this build: no monsters\n"), fclose(f);
         return;
     }
+    const bool saw = ag_saw_load(AR_DIR) || ag_saw_load("/mnt/extsd");
+    fr0g_note(AR_DIR "/show.txt", "chainsaw: %s\n", saw ? "from the Doom file on the card" : "the free one, no WAD on the card");
     pack = ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
     if (room.sky) ag_looks(&game);
     fr0g_ar_snd_start();

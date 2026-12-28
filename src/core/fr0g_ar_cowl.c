@@ -8,8 +8,8 @@ uint32_t cowl_px[COWL_H][1280];
 int16_t cowl_x[COWL_H][2][2];
 static const ad_plane screen={&cowl_px[0][0],1280,{160,0,1120,COWL_H}};
 static const uint8_t pool[AG_WEAPONS]={AG_SHELL,AG_BULLET,AG_RKT,AG_SHELL,AG_CELL,AG_CELL,AG_CELL,AG_CELL,AG_SHELL};
-enum { AMMO,LEFT,NAME,FACE,RIGHT,HEALTH,KEY,PARTS };
-static const int start[]={160,266,501,718,778,978,1078,1120};
+enum { AMMO,LEFT,NAME,RIGHT,HEALTH,KEY,PARTS };
+static const int start[]={160,266,521,759,978,1078,1120};
 static uint64_t prev[PARTS];
 
 void cowl_init(void) {
@@ -58,11 +58,11 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
     const bool rage=g->sky.rage_at!=0;
     const int weapon=rage?AG_SAW:g->weapon,hp=g->hp>0?g->hp:0;
     const int count=weapon==AG_SAW?0:g->ammo[pool[weapon]];
-    const int face=fd_face(hp,g->hurt_at && ms-g->hurt_at<450,rage);
+    (void)ms;
     const uint64_t inv=(uint64_t)g->ammo[0]|(uint64_t)g->ammo[1]<<8|(uint64_t)g->ammo[2]<<16|
         (uint64_t)g->ammo[3]<<24|(uint64_t)weapon<<32|(uint64_t)g->sky.unlocked<<36|
         (uint64_t)g->sky.credited<<40|(uint64_t)g->sky.on<<50;
-    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,face,inv,hp,g->keys};
+    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp,g->keys};
     int n=0;
     for(int part=0;part<PARTS;part++) {
         if(now[part]==prev[part]) continue;
@@ -75,9 +75,8 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
                 slot(g,i,a,x+(i-first+1)*w/(end-first)-a,weapon);
             }
         } else {
-            int bg=part==AMMO?FD_AMMOWELL:part==HEALTH?FD_HEALTHWELL:part==FACE?FD_PORTRAIT:FD_WELL;
+            int bg=part==AMMO?FD_AMMOWELL:part==HEALTH?FD_HEALTHWELL:FD_WELL;
             fd_blit(&screen,bg,x,0,w,COWL_H,0);
-            if(part==FACE) fd_sprite(&screen,face,mid,27,50,49);
             if(part==NAME) {
                 const char *name=AG_NAME[weapon];
                 int k=fd_width(name,3)<=w-8?3:2;

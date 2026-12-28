@@ -4,6 +4,11 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## 9.9 (test build)
 
+- **The marker is never covered any more.** The tracker reads the camera's picture with the game already on it, so a monster in front of its own marker used to hide it: lost, gone, seen again, back somewhere else. Monsters, blood, the gun wheel and the red flash now leave a small window open exactly where the marker is.
+- **No blinking when the marker corrects the position.** The game used to hide everything for a moment each time.
+- **The face in the bar is gone.**
+- **The chainsaw can be Doom's own**: put a Doom file you have on the card, in `AR` or at the top. `DOOM1.WAD`, the free shareware, will do. It is only read from the card and is not part of this program. Without one there is a free chainsaw by loafbrr (CC0) instead of the round saw.
+
 - No importer any more. Copy the Voxel Doom download by Cheello (the .pk3, or the .zip it comes in) into `AR` on the SD card. The first start makes the monster pack from it, by itself.
 - The monsters are Voxel Doom's and nobody else's: without the download the game stays off and says what to copy. The download is only read, and nothing of it is in this build.
 
