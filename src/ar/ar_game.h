@@ -91,6 +91,9 @@ typedef struct {
     uint32_t chip_at;
     int start;                               /* guns at the start of a run */
     uint32_t met_at;                         /* the boss was last in view */
+    int pack;                                /* the ammo station you are at, counted from 1; 0 = none */
+    uint32_t pack_at, pack_seen;             /* since when, and last seen there */
+    uint32_t taken[AG_MAX];                  /* when each station was last emptied; 0 = it is full */
 } sky_state;
 typedef struct {
     sky_state sky;

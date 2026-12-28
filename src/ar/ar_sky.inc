@@ -10,6 +10,7 @@ static bool sky_hide(const ar_game *g, int i) {
     if (s->phase == SKY_OPEN) return true;
     if (i+1==s->supply) return true;
     if (i == s->roof) return s->phase != SKY_BOSS;
+    if (s->phase == SKY_BOSS) return true;   /* the other places are ammo stations now */
     if (i == s->door && s->phase >= SKY_KEY) return true;
     return g->m[i].kind == AG_BOSS;
 }
@@ -73,6 +74,24 @@ static void supply_point(const ar_game *g,float X[3]) {
     const ag_monster *m=&g->m[g->sky.supply-1];
     for(int k=0;k<3;k++) X[k]=m->home[k]+m->tall*.5f*g->up[k];
 }
+/* The boss. Shooting only wears him down: at the end he staggers and stays that way until you fly through him */
+#define SKY_LOW 10   /* percent of his health */
+#define SKY_PACK_M .85f
+#define SKY_PACK_MS 200u
+#define SKY_PACK_BACK_MS 3000u
+static bool sky_boss(const ar_game *g, const ag_monster *m) { return g->sky.on && m == &g->m[g->sky.roof]; }
+static bool sky_low(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_BOSS && g->m[g->sky.roof].hp * 100 <= enemy[A_SPIDER].hp * SKY_LOW; }
+/* everybody else leaves when he comes, and is back a moment after he has gone */
+static void sky_clear(ar_game *g, uint32_t ms) {
+    for (int i = 0; i < g->n; i++) {
+        ag_monster *m = &g->m[i];
+        if (i == g->sky.roof) continue;
+        if (m->alive) m->alive = false, g->alive--;
+        m->gibbed = true, m->dead_at = ms - 3000u;
+        m->drop_at = m->drop_seen = m->item = m->stag_at = m->wind_at = m->burst = 0;
+        m->treat = m->rage_drop = false, m->vis = 0;
+    }
+}
 static bool sky_angry(const ar_game *g) {
     return g->sky.on && g->sky.phase == SKY_BOSS && g->m[g->sky.roof].hp * 5 < enemy[A_SPIDER].hp;
 }
@@ -84,7 +103,7 @@ static void sky_kill(ar_game *g, int i, int gun, uint32_t ms) {
         s->phase = SKY_KEY;
         s->phase_at = ms;
         s->away = s->touching = false;
-        g->m[s->door].stag_at = 0;
+        sky_clear(g, ms);
         memset(g->ball,0,sizeof g->ball);
         return;
     }
@@ -94,6 +113,7 @@ static void sky_kill(ar_game *g, int i, int gun, uint32_t ms) {
         s->phase = SKY_BOSS;
         s->phase_at = ms;
         s->rage_at = 0;
+        s->pack = 0, memset(s->taken, 0, sizeof s->taken);
         memcpy(g->ammo,LOAD,sizeof LOAD);
         say(g,AGE_ROAR);
     }
@@ -105,9 +125,44 @@ static bool sky_near(const ar_game *g, const ar_se3 *pose, const float X[3], flo
     return d < reach*reach*g->unit*g->unit && ar_project(&g->lens,pose,X,&u,&v) &&
         u >= 0 && u < 480 && v >= 0 && v < 360;
 }
+static void pack_point(const ar_game *g, int i, float X[3]) {
+    const ag_monster *m = &g->m[i];
+    for (int k = 0; k < 3; k++) X[k] = m->home[k] + m->tall * .5f * g->up[k];
+}
+/* The boss is here: there is a backpack at every other place, and it fills up everything. Back again soon after */
+static void packs_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
+    sky_state *s = &g->sky;
+    for (int i = 0; i < g->n; i++) {
+        if (i != s->roof && (g->m[i].alive || g->m[i].drop_at)) { sky_clear(g, ms); break; }   /* and nobody else */
+    }
+    for (int i = 0; i < s->base_n; i++) if (s->taken[i] && ms - s->taken[i] >= SKY_PACK_BACK_MS) s->taken[i] = 0;
+    g->over_at = g->down ? g->over_at : 0;   /* there is always more to be had */
+    int near = 0;
+    if (g->gun && !g->down && pose && memcmp(g->ammo, LOAD, sizeof LOAD)) {
+        float c[3], best = SKY_PACK_M * SKY_PACK_M * g->unit * g->unit;
+        eye_at(pose, c);
+        for (int i = 0; i < s->base_n; i++) {
+            if (i == s->roof || g->m[i].wall != g->wall || g->m[i].wall == g->m[s->roof].wall || s->taken[i]) continue;
+            float X[3], d = 0;
+            pack_point(g, i, X);
+            for (int k = 0; k < 3; k++) d += (c[k] - X[k]) * (c[k] - X[k]);
+            if (d < best) best = d, near = i + 1;
+        }
+    }
+    if (near) {
+        if (s->pack != near) s->pack = near, s->pack_at = ms;
+        s->pack_seen = ms;
+        if (ms - s->pack_at < SKY_PACK_MS) return;
+        memcpy(g->ammo, LOAD, sizeof LOAD);
+        s->taken[near - 1] = s->refill_at = ms ? ms : 1;
+        s->pack = 0;
+        say(g, AGE_BOX);
+    } else if (s->pack && (ms - s->pack_seen > 250 || g->down)) s->pack = 0;   /* a marker lost for a moment doesn't matter */
+}
 static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
     sky_state *s = &g->sky;
     if (!s->on) return;
+    if (s->phase == SKY_BOSS) { s->touching = false; packs_step(g, pose, ms); return; }
     if (s->rage_at && ms-s->rage_at >= SKY_RAGE_MS) s->rage_at = 0;
     /* Only one pickup per approach. Brief tracking gaps do not restock it. */
     if(s->supply && s->phase==SKY_GUNS) {
@@ -139,7 +194,7 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
     float D[3];
     for (int k=0;k<3;k++) D[k] = door->home[k] + g->up[k]*door->tall*.5f;
     const bool exit = s->phase == SKY_EXIT && g->wall == door->wall && sky_near(g,pose,D,1.75f);
-    if (!(exit || (hub && (s->phase <= SKY_BOSS || (s->phase == SKY_KEY && s->away))))) {
+    if (!(exit || (hub && (s->phase == SKY_GUNS || (s->phase == SKY_KEY && s->away))))) {
         s->touching = false;
         return;
     }
@@ -163,12 +218,6 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
             g->flip_at = ms;
             say(g,AGE_BOX);
         }
-        if(memcmp(g->ammo,LOAD,sizeof LOAD)) {
-            memcpy(g->ammo,LOAD,sizeof LOAD);
-            if(!s->refill_at || ms-s->refill_at>=1100) say(g,AGE_BOX);
-            s->refill_at=ms?ms:1;
-        }
-        g->over_at = 0;
     }
     s->touching = false;
 }
@@ -197,18 +246,43 @@ static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     g->hud_box[4]=fit(p,(ad_box){x,y,x+198,y+13});
     keep(g,g->hud_box[4],all);
 }
+static void packs_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane *p, ad_box *all) {
+    const sky_state *s = &g->sky;
+    for (int i = 0; i < s->base_n && g->nbox < AG_BOXES - 12; i++) {
+        const ag_monster *m = &g->m[i];
+        if (i == s->roof || m->wall != g->wall || m->wall == g->m[s->roof].wall) continue;
+        const uint32_t away = s->taken[i] ? ms - s->taken[i] : SKY_PACK_BACK_MS;
+        if (away < SKY_PACK_BACK_MS - 800) continue;
+        float X[3], u, v;
+        pack_point(g, i, X);
+        if (!ar_project(&g->lens, pose, X, &u, &v) || u < -40 || u > 520 || v < -40 || v > 400) continue;
+        const float depth = pose->R[6] * X[0] + pose->R[7] * X[1] + pose->R[8] * X[2] + pose->t[2];
+        const int size = (int)fminf(84, fmaxf(28, 58 * g->unit / fmaxf(.01f, depth))), x = (int)(u + g->ox), y = (int)(v + g->oy) + (int)(3 * sinf((float)ms * .005f));
+        ad_box area;
+        if (away < SKY_PACK_BACK_MS) area = fd_sprite(p, FD_TFOGA0 + (int)(away - (SKY_PACK_BACK_MS - 800)) / 80 % 10, x, y, size, size);
+        else {
+            const bool full = !memcmp(g->ammo, LOAD, sizeof LOAD);
+            const char *msg = full ? "FULL" : "AMMO";
+            area = fd_sprite(p, FD_BPAKA0, x, y, size, size);
+            area = ad_join(area, text(p, msg, x - text_w(msg, 1) / 2, y + size / 2 + 3, 1, full ? 0xffd0c7b5u : 0xffffcb65u));
+        }
+        keep(g, area, all);
+    }
+}
 static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p,ad_box *all) {
     sky_state *s=&g->sky;
     if (!s->on || !g->gun || !pose || g->nbox>=AG_BOXES-12) return;
+    if (s->phase==SKY_BOSS) { packs_draw(g,ms,pose,p,all); return; }
     const ag_monster *door=&g->m[s->door];
     const bool exit=g->wall==door->wall && s->phase>=SKY_KEY;
     bool supply=s->supply && g->wall==g->m[s->supply-1].wall;
     if(supply && !sky_ready(s)) return;
-    if (!exit && !supply && (g->wall!=g->m[s->roof].wall || s->phase==SKY_BOSS || s->phase>=SKY_EXIT)) return;
+    if (!exit && !supply && (g->wall!=g->m[s->roof].wall || s->phase>=SKY_EXIT)) return;
     float X[3],u,v;
     for(int k=0;k<3;k++) X[k]=exit?door->home[k]+g->up[k]*door->tall*.5f:s->hub[k];
     if(supply) supply_point(g,X);
     const bool offer=(supply || !s->supply) && sky_ready(s);
+    if(!exit && !offer && s->phase!=SKY_KEY) return;   /* no ammo at the cube */
     if(!ar_project(&g->lens,pose,X,&u,&v) || u < -60 || u>540 || v < -80 || v>440) return;
     int x=(int)(u+g->ox),y=(int)(v+g->oy);
     if (exit) {
@@ -243,10 +317,6 @@ static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p
                 area=pixels(p,BAR_GUN[k].px,BAR_GUN[k].w,BAR_GUN[k].h,
                             x-BAR_GUN[k].w,y-BAR_GUN[k].h,2,false);
             }
-        } else {
-            area=fd_sprite(p,FD_BPAKA0,x,y,44,48);
-            const char *msg=memcmp(g->ammo,LOAD,sizeof LOAD)?"AMMO":"FULL";
-            area=ad_join(area,text(p,msg,x-text_w(msg,1)/2,y+27,1,0xffffcb65u));
         }
         keep(g,area,all);
     }

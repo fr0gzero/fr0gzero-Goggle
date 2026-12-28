@@ -792,7 +792,7 @@ static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
             say(g, m->drops == AG_SHELL ? AGE_GOT : AGE_BOX);
         }
     }
-    if (g->down || (g->sky.on && g->sky.phase >= SKY_KEY)) return;
+    if (g->down || (g->sky.on && g->sky.phase >= SKY_BOSS)) return;
     bool any = g->rocket.on || g->charge_at || lying(g);
     for (int w = 0; w < AG_WEAPONS && !any; w++) any = ag_can(g, (ag_weapon)w);
     if (any)
@@ -1439,7 +1439,7 @@ static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *fr
     }
     m->item=0;
     m->rage_drop=false;
-    if(m->actor) {
+    if(m->actor && !sky_boss(g,m)) {   /* only the key comes out of the boss */
         g->dropped++;
         m->drops=ammo_for(m->actor);
         m->item=m->drops==AG_BULLET?ITEM_CLIP+1:0;
@@ -1448,12 +1448,14 @@ static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *fr
         m->drop_at=ms?ms:1;
         m->drop_seen=0;
     } else if (!m->actor && g->gun && !m->drop_at && !leave(g, i, ms) && dice(g) % 5 < 2) gift(g, i, ms);
-    if (!g->alive) say(g, AGE_CLEAR);
+    if (!g->alive && !g->sky.on) say(g, AGE_CLEAR);
 }
 /* little left in it: it staggers, and waits to be flown into */
 static void reels(ar_game *g, ag_monster *m, uint32_t ms, ag_weapon source) {
-    if (g->sky.on && m == &g->m[g->sky.roof]) return;
-    if (!m->through || !m->alive || m->stag_at || m->hp <= 0 || m->hp * 100 > brink(m)) return;
+    if (sky_boss(g, m)) {   /* next to nothing left: he waits to be flown through */
+        if (!m->alive || m->stag_at || !sky_low(g)) return;
+        g->sky.pierced = true, memset(g->ball, 0, sizeof g->ball);
+    } else if (!m->through || !m->alive || m->stag_at || m->hp <= 0 || m->hp * 100 > brink(m)) return;
     m->staggered_by = source;
     m->stag_at = ms ? ms : 1, m->ram_ms = 0, m->wind_at = m->fire_at = 0;
     say_by(g, AGE_STAGGER, m->actor);
@@ -1478,7 +1480,7 @@ static void ram(ar_game *g, int i, uint32_t ms, const ad_plane *p) {
     say(g, AGE_RAM);
     int was[CHUNKS];
     for (int k = 0; k < CHUNKS; k++) was[k] = CHUNK[k].on && CHUNK[k].at != ms;
-    if (g->sky.on && i==g->sky.roof && !g->sky.pierced) {
+    if (g->sky.on && i==g->sky.roof && !g->sky.pierced && !sky_low(g)) {
         g->sky.pierced=true;
         m->hp = m->hp*19/100;
         if (m->hp<1) m->hp=1;
@@ -1531,7 +1533,7 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
     for (int i = 0; i < g->n; i++) {
         ag_monster *m = &g->m[i];
         if (!m->alive || !m->stag_at || g->down || sky_hide(g,i)) continue;
-        if (ms - m->stag_at > AG_STAGGER_MS) {   /* it has got over it */
+        if (ms - m->stag_at > AG_STAGGER_MS && !(sky_boss(g, m) && sky_low(g))) {   /* it has got over it */
             m->stag_at = 0;
             if (!g->sky.on) m->hp = full_hp(m) * 70 / 100;
             continue;
@@ -1649,7 +1651,7 @@ static void harm(ar_game *g, int i, uint32_t ms, int hp, uint32_t off, const flo
     ag_monster *m = &g->m[i];
     const bool fresh = !g->sky.on && m->through && !m->stag_at && m->hp * 100 > brink(m);
     m->hurt_at = ms ? ms : 1, m->hp -= hp;
-    if ((fresh || boss(m)) && m->hp <= 0) m->hp = 1;
+    if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;
     reels(g, m, ms, source);
     if (splat && dice(g) % 3 == 0) blood(g, i, ms, m->last_hit[0], m->last_hit[1], splat);
     if (m->hp <= 0) { kill_one(g, i, ms, 0, from, source); return; }
@@ -1841,7 +1843,7 @@ static void rocket_step(ar_game *g, uint32_t ms) {
         if (d >= AG_BLAST_M) continue;
         const bool fresh = !g->sky.on && m->through && !m->stag_at && m->hp * 100 > brink(m);
         m->hurt_at = ms ? ms : 1, m->hp -= d < .45f ? 200 : (int)(128 * (1 - d / AG_BLAST_M)) + 1;   /* two in the middle leave an eye or a maw staggering */
-        if ((fresh || boss(m)) && m->hp <= 0) m->hp = 1;
+        if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;
         reels(g, m, ms, AG_ROCKET);
         if (m->hp <= 0) kill_one(g, i, ms, 0, g->rocket.b, AG_ROCKET);
         else {   /* it lives, but not all of it */
@@ -2054,7 +2056,7 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
         }
         if (f.here >= 1) b = draw_hits(p, m, at, fl, &body, &so, ms, b);
         if (m->alive && m->stag_at && f.here >= 1 && ms - m->stag_at > 250 && ms % 420 < 280 && b.x1 > b.x0) {   /* under it: over it is its marker. The boss has his below him */
-            const char *prompt = g->sky.on && g->sky.pierced && boss(m) ? "FINISH HIM" : "RAM IT";
+            const char *prompt = g->sky.pierced && sky_boss(g, m) ? "FINISH HIM" : "RAM IT";
             const int k = at->size > 90 ? 2 : 1, over = boss(m), x = (int)(over ? (at->fx + at->hx) * .5f : at->fx) - text_w(prompt, k) / 2 - (!over && g->weapon == AG_ZAP && at->size > 90 ? 62 : 0), y0 = (int)fminf(at->fy + 6, 252), y = over ? (int)fmaxf(at->hy - 8 * k - 8, 8) : y0 > 200 && y0 < 252 ? 252 : y0;   /* clear of the gun, and of the crosshair at 234 */
             b = ad_join(b, text(p, prompt, x, y, k, 0xffff4630u));
         }
@@ -2500,7 +2502,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             say(g,AGE_SAW);
             m->last_hit[0]=.5f;
             m->last_hit[1]=1-h/m->tall;
-            if(g->sky.rage_at || m->hp<=24) kill_one(g,i,ms,a->dist,point,AG_SAW);
+            if(!sky_boss(g,m) && (g->sky.rage_at || m->hp<=24)) kill_one(g,i,ms,a->dist,point,AG_SAW);
             else harm(g,i,ms,24,0,NULL,6,AG_SAW);
             break;
         }
@@ -2552,7 +2554,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             for(int pellet=0;pellet<hits;pellet++) damage+=5*(1+(int)(dice(g)%3));
             m->hurt_at=ms?ms:1;
             m->hp-=damage;
-            if ((fresh || boss(m)) && m->hp <= 0) m->hp = 1;   /* never past the staggering: he is to have his chance */
+            if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;   /* never past the staggering: he is to have his chance */
             reels(g, m, ms, arm);
             if (g->gun && fl[ord[k]].ok) {
                 const float *h = m->hit[(m->nhit - 1) % 24];
