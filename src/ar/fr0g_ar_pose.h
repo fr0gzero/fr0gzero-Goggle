@@ -75,7 +75,8 @@ typedef struct {
     float twin[2][8];     /* one marker can be read as tilted two ways. How far off its corners are, on average lately: for the way we have it, and the other */
     int twin_n, flips;
     bool tilt_known;      /* somebody else sees to that */
-    bool sure, was_sure;  /* `given` is where the camera is: worked out from every edge of a sheet, a lot better than corners on the wall can tell */
+    int far;
+    bool sure, was_sure, was_soft;  /* `given` is where the camera is: worked out from every edge of a sheet, a lot better than corners on the wall can tell */
     ar_se3 given;
     float twin_x[2];      /* the marker that is about */
     int16_t mask[8][4];   /* x0 y0 x1 y1: parts of the picture we drew ourselves; never follow a corner there */

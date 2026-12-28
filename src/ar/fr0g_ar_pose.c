@@ -37,6 +37,15 @@ int ar_kill[8];
 #ifndef TAGW
 #define TAGW 20
 #endif
+#ifndef FARAWAY
+#define FARAWAY .12f
+#endif
+#ifndef PULL
+#define PULL .1f                  /* how much of what is left between the two is made good in every picture */
+#endif
+#ifndef FEW
+#define FEW 10
+#endif
 #ifndef REFSTOP
 #define REFSTOP 1e-4f
 #endif
@@ -123,6 +132,7 @@ static void ortho(float *R) {   /* tidy rounding drift */
     for (int i = 0; i < 3; i++) R[3 + i] *= n;
     R[6] = R[1] * R[5] - R[2] * R[4], R[7] = R[2] * R[3] - R[0] * R[5], R[8] = R[0] * R[4] - R[1] * R[3];
 }
+static void nudge(ar_pose *a, const ar_se3 *is, float k);
 static void centre(const ar_se3 *p, float *c) {
     mtv(p->R, p->t, c);
     c[0] = -c[0], c[1] = -c[1], c[2] = -c[2];
@@ -1050,6 +1060,34 @@ void ar_wall_corners(const ar_wall *w, int i, float X[4][3]) {
     float d[4][3];
     put(w->l[i], w->half, X, d);
 }
+/* All that is known, the camera with it, over from where it was thought to be to a little further along towards where it is: k = 0 nothing, 1 all the way */
+static void nudge(ar_pose *a, const ar_se3 *is, float k) {
+    const ar_se3 o = a->pose;
+    float D[9], w[3], x[3], y[3], co[3], cn[3];
+    ar_se3 p;
+    mmt(is->R, o.R, D), rlog(D, w);
+    for (int i = 0; i < 3; i++) w[i] *= k;
+    rexp(w, D), mm(D, o.R, p.R), ortho(p.R);
+    centre(&o, co), centre(is, cn);
+    for (int i = 0; i < 3; i++) cn[i] = co[i] + (cn[i] - co[i]) * k;
+    mv(p.R, cn, x);
+    for (int i = 0; i < 3; i++) p.t[i] = -x[i];
+    const float d[3] = {p.t[0] - o.t[0], p.t[1] - o.t[1], p.t[2] - o.t[2]};
+    for (int q = 0; q < a->nhist + a->nkf; q++) {
+        ar_se3 *h = q < a->nhist ? &a->hist[q].p : &a->kf[q - a->nhist].p;
+        mmt(h->R, o.R, D), mv(D, d, x), mm(D, p.R, h->R);
+        for (int i = 0; i < 3; i++) h->t[i] += x[i];
+    }
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0) continue;
+        mv(o.R, q->X, x);
+        for (int z = 0; z < 3; z++) x[z] -= d[z];
+        mtv(p.R, x, y), memcpy(q->X, y, sizeof y);
+        q->b[0] = q->A[0] * y[0] + q->A[1] * y[1] + q->A[2] * y[2], q->b[1] = q->A[1] * y[0] + q->A[3] * y[1] + q->A[4] * y[2], q->b[2] = q->A[2] * y[0] + q->A[4] * y[1] + q->A[5] * y[2];
+    }
+    a->pose = p;
+}
 /* the place is certain (several markers agree): start from here */
 void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err) {
     float c[3];
@@ -1244,7 +1282,19 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         memcpy(o[n].X, refs[i].X, sizeof o[n].X), o[n].w = TAGW, o[n].src = -1;
     }
     bool ok = false, relock = false;
-    const bool sure = a->sure && nref >= 4;
+    /* One picture's edges are right, but tremble a little with the picture's noise. The corners on the wall are steady from picture to picture, but creep away.
+     * So: go by the corners from one picture to the next, and draw the lot towards what the sheet says, a bit at a time. Only when they are far apart, or
+     * there are no corners to go by, what the sheet says is it */
+    float apart = 9;
+    if (a->sure && had) {
+        float dR[9], w_[3], c1[3], c2[3];
+        mmt(a->given.R, guess.R, dR), rlog(dR, w_), centre(&guess, c1), centre(&a->given, c2);
+        const float dc[3] = {c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]};
+        apart = sqrtf(dot3(w_, w_)) + sqrtf(dot3(dc, dc)) / (a->depth + .1f);
+    }
+    a->far = a->sure && apart > FARAWAY ? a->far + 1 : 0;
+    const bool soft = a->sure && nref >= 4 && had && (a->n3d - nref >= FEW || a->was_soft) && a->far < 4 && apart < .5f;
+    const bool sure = a->sure && nref >= 4 && !soft;
     if (sure) {
         ok = true, a->rms = 0;
         if (!had) ar_pose_reset(a), a->pose = a->given, a->proven = 5, a->pend_n = 0;
@@ -1306,10 +1356,10 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
             } else a->doubt = 0;
         }
         a->tagoff = tbad > 1 ? a->tagoff + 1 : nref ? 0 : a->tagoff;
-        relock = nref >= 4 && (a->tagoff >= 3 || a->doubt >= HARD || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
+        relock = !soft && nref >= 4 && (a->tagoff >= 3 || a->doubt >= HARD || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
     }
     ar_se3 other;
-    const bool over = !sure && ok && nref == 4 && !a->tilt_known && twin(a, o, refs, f, &other);
+    const bool over = !sure && !soft && ok && nref == 4 && !a->tilt_known && twin(a, o, refs, f, &other);
     if (nref > 4) a->twin_n = 0;
     if (!ok || relock || over) {
         ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
@@ -1345,6 +1395,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
             }
         }
     }
+    if (soft && !ok) ok = true, a->pose = a->given, a->n3d = nref;   /* the corners make no sense together: a monster walked in front of them, or it was all a blur */
     if (ok) {
         a->state = AR_TRACKING, a->weak = 0;
         const int m = a->nhist < AR_HIST ? a->nhist : AR_HIST - 1;
@@ -1419,6 +1470,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
             a->hist[0].p = a->pose;
         kept:;
         }
+        if (soft) nudge(a, &a->given, apart > FARAWAY * .6f ? .3f : PULL);
         if (nref >= 4) {
             a->tag_err = marker_err(a, refs, nref);
             if (a->tag_err < 2.5f) a->tag_us = t_us, a->proven += nref >= 8 ? 3 : 1, a->proven = a->proven < 100 ? a->proven : 100;   /* two markers saying the same is worth more than one saying it twice */
@@ -1426,7 +1478,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         }
     } else if (a->state == AR_TRACKING && ++a->weak > 2)
         ar_pose_reset(a);   /* three misses in a row: lost, until a marker is seen again */
-    a->t_us = t_us, a->was_sure = sure;
+    a->t_us = t_us, a->was_sure = sure || soft, a->was_soft = soft;
 
     /* 3. top up with new corners in empty parts of the picture */
     memset(a->cell, 0, sizeof a->cell);
