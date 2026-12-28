@@ -1,5 +1,6 @@
 # fr0gOS Live AR. This is the room: which marker is what. Only put up the ones you want, the rest do no harm.
-# Every black square is 170 mm wide, except on the cube. Change a line, save, restart the goggles.
+# Every black square is 190 mm wide, except on the cube. Change a line, save, restart the goggles.
+marker_mm 190
 
 # the camera's lens. This one is the HDZero Nano 90 V2 (540p90, 4:3). Another camera works, but monsters may drift or look the wrong size
 lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
@@ -29,8 +30,8 @@ over 4 guard 0.34 0.07 0 -0.03
 over 5 guard
 
 # THE CUBE hanging from the roof: guns, the boss and the key. Millimetres: black square, then the box's width, height and depth
-# The big one, 240 mm squares on a 300 mm box:   cube maw 240 300 300 300 48 49 50 51 52
-cube maw 160 200 200 200 48 49 50 51 52
+# The small one, 160 mm squares on a 200 mm box:   cube maw 160 200 200 200 48 49 50 51 52
+cube maw 240 300 300 300 48 49 50 51 52
 
 # the full game: the cube is marker 48, the locked door is marker 4
 sky 48 4
@@ -45,6 +46,8 @@ weapon_cycle 0
 # shoot with normal ELRS and Betaflight, read from the OSD. 0 = off, 2 = only the OSD
 osd_trigger 1
 
+# voxels 1 = Voxel Doom monsters, if you copied its download into AR. 0 = the sprites that come with the game
+voxels 0
 # 48 = small cubes, 24 = big ones (easier on the goggles)
 cubes 48
 # 0 = they don't shoot back

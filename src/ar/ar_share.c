@@ -45,6 +45,7 @@ bool ar_room_load(ar_room *r, const char *path) {
     if (!f)
         return false;
     int lens = 0;
+    float half = .085f;   // half a black square, metres
     while (fgets(l, sizeof l, f)) {
         float v[12];
         int id;
@@ -86,7 +87,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             }
             if (j<0 || !r->walls) continue;
             const float (*q)[3]=r->tag[j];
-            if (fabsf(q[1][0]-q[0][0]-.17f)>.001f || fabsf(q[0][1]-q[3][1]-.17f)>.001f) continue;
+            if (fabsf(q[1][0]-q[0][0]-2*half)>.001f || fabsf(q[0][1]-q[3][1]-2*half)>.001f) continue;
             int n=r->ntag++;
             r->tag_id[n]=small;
             r->tag_wall[n]=r->tag_wall[j];
@@ -102,6 +103,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->start_guns = id < 2 ? 2 : id > 9 ? 9 : id;
         else if (sscanf(l, "wheel %d", &id) == 1)
             r->wheel = id != 0;
+        else if (sscanf(l, "marker_mm %d", &id) == 1 && id >= 60 && id <= 400)   // for the lines below it. The cube has its own
+            half = (float)id * .0005f;
         else if (sscanf(l, "voxels %d", &id) == 1)
             r->voxels = id != 0;
         else if (sscanf(l, "race %d", &id) == 1)
@@ -117,8 +120,8 @@ bool ar_room_load(ar_room *r, const char *path) {
         else if (sscanf(l, "weapons %d", &id) == 1 && id >= 5 && id <= 16)
             r->weapon_ch = id;
         else if ((sscanf(l, "wall %d %15s", &id, k) == 2 || (over = sscanf(l, "over %d %15s", &id, k) == 2)) && r->ntag < AR_TAGS && r->nmon < AR_MONS && id >= 0 && id < 100) {
-            // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm
-            static const float sq[4][3] = {{-.085f, .085f, 0}, {.085f, .085f, 0}, {.085f, -.085f, 0}, {-.085f, -.085f, 0}};
+            // the marker is the middle of its own little world: x right along the wall, y up, z out into the room. Black square 170 mm, or what marker_mm says
+            const float sq[4][3] = {{-half, half, 0}, {half, half, 0}, {half, -half, 0}, {-half, -half, 0}};
             float m[7] = {0, -.90f, .005f, 1, 0, 0, 0};   // hangs under the marker, tight to the wall. Higher, or further off the wall, and from below it covers the marker, which can then not be read
             r->walls = true, r->mon_wall[r->nmon] = r->tag_wall[r->ntag] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             r->mon_through[r->nmon] = over;   // "over": the marker is over an opening and the monster stands in it
@@ -128,7 +131,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 m[1] = -(.28f + BODY[kd].tall * (float)(48 - BODY[kd].top) / 48);
             if (more >= 2 && v[0] >= .08f && v[0] <= 3 && v[1] >= -.5f && v[1] <= 3) {   // its height, and the gap between the black square and its top; then how far to the right, and how far out from the wall (less than 0: behind it, as in a doorway). Metres
                 const float row = v[0] / (float)(BODY[kd].low - BODY[kd].top + 1);
-                r->mon_scale[r->nmon] = row * 48 / BODY[kd].tall, m[1] = -(.085f + v[1] + v[0] + row * (float)(47 - BODY[kd].low)) * r->unit;
+                r->mon_scale[r->nmon] = row * 48 / BODY[kd].tall, m[1] = -(half + v[1] + v[0] + row * (float)(47 - BODY[kd].low)) * r->unit;
                 if (more >= 3 && fabsf(v[2]) <= 3)
                     m[0] = v[2] * r->unit;
                 if (more >= 4 && fabsf(v[3]) <= 3)
@@ -146,7 +149,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             if (!ok)
                 continue;
             for (int i = 0; i < n; i++) {
-                const float x = (i & 1 ? .5f : -.5f) * v[0], y = n == 2 ? 0 : (i & 2 ? -.5f : .5f) * v[1], h = .085f;
+                const float x = (i & 1 ? .5f : -.5f) * v[0], y = n == 2 ? 0 : (i & 2 ? -.5f : .5f) * v[1], h = half;
                 const float sq[4][3] = {{x - h, y + h, 0}, {x + h, y + h, 0}, {x + h, y - h, 0}, {x - h, y - h, 0}};
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
@@ -161,7 +164,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             if (sscanf(l, "%*s %15s %f %f %d %d", k, v, v + 1, m, m + 1) != 5 || v[0] < 1 || v[0] > 4 || v[1] < .3f || v[1] > 3 || m[0] < 0 || m[0] > 99 || m[1] < 0 || m[1] > 99 || r->ntag + 2 > AR_TAGS || r->nmon >= AR_MONS)
                 continue;
             for (int i = 0; i < 2; i++) {
-                const float x = (i ? .5f : -.5f) * v[1], h = .085f, sq[4][3] = {{x - h, h, 0}, {x + h, h, 0}, {x + h, -h, 0}, {x - h, -h, 0}};
+                const float x = (i ? .5f : -.5f) * v[1], h = half, sq[4][3] = {{x - h, h, 0}, {x + h, h, 0}, {x + h, -h, 0}, {x - h, -h, 0}};
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
             const float at[7] = {0, -v[0], .005f, 1, 0, 0, 0};

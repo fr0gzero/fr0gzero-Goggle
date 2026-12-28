@@ -8,6 +8,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 - **The gun matches the wheel from the start.** It used to begin with the shotgun until the wheel was turned, while MK5-1's lights already went by where the wheel was.
 - The pinky no longer charges out of the wall. It keeps its place and bites if you come close.
 - The spectre is gone.
+- **Markers can be any size**: `marker_mm` in `room.txt` says how wide the black square is. The sheets in the release are 190 mm.
 
 ## 9.9.1 (test build)
 
