@@ -2,7 +2,7 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
-## 9.9.2 (test build)
+## 10.0
 
 - **The monsters are the game's own sprites again, with some depth**, instead of voxels. Nothing to copy onto the card. `voxels 1` in `room.txt` brings Voxel Doom back.
 - **The gun matches the wheel from the start.** It used to begin with the shotgun until the wheel was turned, while MK5-1's lights already went by where the wheel was.
