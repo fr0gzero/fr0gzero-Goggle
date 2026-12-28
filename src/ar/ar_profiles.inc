@@ -7,6 +7,7 @@ typedef struct {
 } ag_profile;
 static const ag_profile enemy[A_ITEMS] = {
     [A_CACO]     = {400,.38f,430,1,0,2040,16},
+    [A_SOUL]     = {300,0,300,1,0,1300,9},   /* three times Doom's: he keeps the hole in the door */
     [A_SHOT]     = {30,.32f,460,1,0,2500,5},
     [A_ZOMBIE]   = {20,.28f,430,1,0,2400,7},
     [A_IMP]      = {60,.46f,400,1,0,2000,12},
@@ -49,7 +50,7 @@ static ag_pool ammo_for(int actor) {
 }
 void ag_cast(ar_game *g,int i,int tag) {
     static const unsigned char by_tag[70] = {
-        [4]=A_ZOMBIE,[5]=A_IMP,[6]=A_CACO,[7]=A_SHOT,[8]=A_DEMON,[9]=A_IMP,
+        [4]=A_SOUL,[5]=A_IMP,[6]=A_CACO,[7]=A_SHOT,[8]=A_DEMON,[9]=A_IMP,
         [12]=A_CACO,[14]=A_ARACH,[16]=A_IMP,[20]=A_MANCUBUS,[24]=A_VILE,
         [28]=A_CYBER,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
         [66]=A_DEMON,[67]=A_HEAVY,[68]=A_REVENANT,[69]=A_SS

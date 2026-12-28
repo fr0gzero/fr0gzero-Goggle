@@ -44,7 +44,7 @@ static bool summon(ar_game *g,int parent,int actor,ag_kind kind,float offset,uin
 }
 static void enemy_move(ar_game *g,ag_monster *m,const float eye[3],uint32_t ms,uint32_t dt) {
     if(!m->actor || !m->alive || m->stag_at || !dt || m->beam<1 || m->vis<1 ||
-       g->down || m->actor==A_SPIDER || m->actor==A_DEMON ||   /* 9.9.2: the pinky keeps its place. It bites whoever comes close, but no longer charges out of the wall */
+       g->down || m->actor==A_SPIDER || m->actor==A_DEMON || m->actor==A_SOUL ||   /* 9.9.2: the pinky keeps its place. It bites whoever comes close, but no longer charges out of the wall */
        (m->zap_at && ms-m->zap_at<400)) return;
     float v[3],h=0,d2=0,r2=0;
     for(int k=0;k<3;k++) {
@@ -96,9 +96,9 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
         return;
     }
     if(!m->burst && !m->wind_at) {
-        m->melee=d<1.12f && (id==A_DEMON || id==A_REVENANT ||
+        m->melee=d<1.12f && (id==A_DEMON || id==A_SOUL || id==A_REVENANT ||
                  id==A_IMP || id==A_KNIGHT || id==A_BARON || id==A_CACO);
-        if(!m->melee && id==A_DEMON) {
+        if(!m->melee && (id==A_DEMON || id==A_SOUL)) {
             m->fire_at=ms+130;
             return;
         }

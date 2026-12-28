@@ -40,6 +40,8 @@ static bool solid_kind(ag_kind k) { return bodies && k >= AG_EYE; }
 static bool boss(const ag_monster *m) { return m->kind == AG_BOSS && m->through; }   /* one you can't fly into dies like any other */
 #include "ar_profiles.inc"
 static int brink(const ag_monster *m) { return full_hp(m) * (boss(m) ? AG_BOSS_STAGGER : AG_STAGGER); }   /* health times a hundred: below this it staggers */
+/* it isn't killed by the first hit, however hard: it staggers, so that he can fly into it. In the full game only the one in the door's hole is like that */
+static bool spared(const ar_game *g, const ag_monster *m) { return (!g->sky.on || m->actor == A_SOUL) && m->through && !m->stag_at && m->hp * 100 > brink(m); }
 static bool tall_one(const ar_game *g, const ag_monster *m) { return m->life > 0 || m->tall > 1.1f * g->unit; }
 static int go_kind(const ag_monster *m) { return m->kind - AG_EYE; }
 static bool dm_on;
@@ -86,7 +88,7 @@ static void where(const ar_game *g, int i, uint32_t ms, float X[3]) {
     const ag_monster *m = &g->m[i];
     const float t = (float)(m->alive ? ms : m->dead_at);
     const float s=m->wander ? sinf(t*.0011f+i*1.7f)*m->wander : 0;
-    const float b=m->actor==A_CACO ? sinf(t*.0034f+i)*m->tall*.055f : 0;
+    const float b=m->actor==A_CACO || m->actor==A_SOUL ? sinf(t*.0034f+i)*m->tall*.055f : 0;
     for (int k = 0; k < 3; k++) X[k] = m->home[k] + m->move[k] + m->side[k] * s + g->up[k] * b;
 }
 static void say_by(ar_game *g, ag_event e, int who) {
@@ -121,7 +123,7 @@ static int tier_of(const ar_game *g) { return g->grid >= 48; }   /* the floaters
  * before it and with its feet in the same place. */
 static void look(ar_game *g,int i) {
     static const uint8_t as[A_ITEMS]={
-        [A_CACO]=AG_MAW,[A_SHOT]=AG_ZOMBIE,[A_ZOMBIE]=AG_ZOMBIE,[A_HEAVY]=AG_ZOMBIE,[A_SS]=AG_ZOMBIE,
+        [A_CACO]=AG_MAW,[A_SOUL]=AG_SKULL,[A_SHOT]=AG_ZOMBIE,[A_ZOMBIE]=AG_ZOMBIE,[A_HEAVY]=AG_ZOMBIE,[A_SS]=AG_ZOMBIE,
         [A_IMP]=AG_IMP,[A_KNIGHT]=AG_IMP,[A_BARON]=AG_IMP,[A_REVENANT]=AG_IMP,[A_VILE]=AG_SKULL,[A_ARACH]=AG_EYE,
         [A_DEMON]=AG_GUARD,[A_MANCUBUS]=AG_GUARD,[A_CYBER]=AG_GUARD
     };
@@ -1458,7 +1460,7 @@ static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *fr
     if (m->kind == AG_BOSS) say_by(g, AGE_FALL, m->actor);
     g->hp = g->hp + 10 > 100 ? 100 : g->hp + 10;
     sky_kill(g,i,gun,ms);
-    if(m->actor && m->actor!=A_SPIDER && !m->summoned && !m->gibbed && m->actor!=A_VILE && m->actor!=A_CYBER) {
+    if(m->actor && m->actor!=A_SPIDER && !m->summoned && !m->gibbed && m->actor!=A_VILE && m->actor!=A_CYBER && m->actor!=A_SOUL) {
         g->sky.corpse=m->actor;
         g->sky.corpse_kind=m->kind;
     }
@@ -1676,7 +1678,7 @@ static void draw_race(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
 /* it is hit for hp, by one of the newer guns. off: pieces that came loose. from: what blows it to bits if this kills it, or NULL: it burns away */
 static void harm(ar_game *g, int i, uint32_t ms, int hp, uint32_t off, const float *from, int splat, ag_weapon source) {
     ag_monster *m = &g->m[i];
-    const bool fresh = !g->sky.on && m->through && !m->stag_at && m->hp * 100 > brink(m);
+    const bool fresh = spared(g, m);
     m->hurt_at = ms ? ms : 1, m->hp -= hp;
     if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;
     reels(g, m, ms, source);
@@ -1868,7 +1870,7 @@ static void rocket_step(ar_game *g, uint32_t ms) {
         for (int q = 0; q < 3; q++) { const float e = X[q] + g->up[q] * m->tall * .5f - g->rocket.b[q]; d += e * e; }
         d = sqrtf(d) / g->unit;
         if (d >= AG_BLAST_M) continue;
-        const bool fresh = !g->sky.on && m->through && !m->stag_at && m->hp * 100 > brink(m);
+        const bool fresh = spared(g, m);
         m->hurt_at = ms ? ms : 1, m->hp -= d < .45f ? 200 : (int)(128 * (1 - d / AG_BLAST_M)) + 1;   /* two in the middle leave an eye or a maw staggering */
         if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;
         reels(g, m, ms, AG_ROCKET);
@@ -2381,7 +2383,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
     }
     for (int i = 0; i < g->n && g->respawn_ms; i++) {
         ag_monster *m = &g->m[i];
-        if (m->summoned || sky_hide(g,i) || m->alive || m->drop_at || ms - m->dead_at < g->respawn_ms * (m->kind == AG_BOSS ? 6 : 1)) continue;   /* a monster never comes back on top of what the last one left */
+        if (m->summoned || sky_hide(g,i) || m->alive || m->drop_at || ms - m->dead_at < g->respawn_ms * (m->kind == AG_BOSS ? 6 : m->actor == A_SOUL ? 3 : 1)) continue;   /* a monster never comes back on top of what the last one left */
         if (!m->actor && g->gun && !m->plain && (m->any ? dice(g) % 5 < 2 && gift(g, i, ms) : (dice(g) & 1) && leave(g, i, ms))) {   /* you need something: every other time that comes instead of the monster */
             m->treat = true, m->vis = 0;
             continue;
@@ -2577,7 +2579,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             const int hits = !m->alive || m->beam < .5f ? 0 : g->gun ? blast(g, m, &off, &KIND[m->kind].art[4], &at[ord[k]], &fl[ord[k]], &so, ax, ay, ms, gat ? 1 : arm == AG_SUPER ? 20 : 10, gat ? 8 : arm == AG_SUPER ? 24 : 23)   /* against the flinch it goes into, so every mark sits on the body */
                                           : fl[ord[k]].ok ? ad_hit_flat(art, &fl[ord[k]], ax, ay) : ad_hit(art, &at[ord[k]], ax, ay);
             if (!hits) continue;
-            const bool fresh = !g->sky.on && m->through && !m->stag_at && m->hp * 100 > brink(m);
+            const bool fresh = spared(g, m);
             /* Damage and cosmetic cuts are independent. Each pellet rolls 5, 10 or 15. */
             int damage=0;
             for(int pellet=0;pellet<hits;pellet++) damage+=5*(1+(int)(dice(g)%3));

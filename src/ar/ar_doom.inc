@@ -8,6 +8,7 @@ static struct { uint8_t top, low, tall; } dm_box[A_ITEMS];   /* the rows of 48 i
 static const struct { const char *who, *seq, *die, *gib; } DM[A_ITEMS] = {
     [A_CACO] = {"HEAD", "A---EBCD", "GHIJKL", ""},          [A_SHOT] = {"SPOS", "ABCDGEFE", "HIJKL", "MNOPQRSTU"},
     [A_ZOMBIE] = {"POSS", "ABCDGEFE", "HIJKL", "MNOPQRSTU"}, [A_IMP] = {"TROO", "ABCDHEFG", "IJKLM", "NOPQRSTU"},
+    [A_SOUL] = {"SKUL", "ABABECDC", "FGHIJK", ""},
     [A_SPIDER] = {"SPID", "ABCDIAGHEF", "JKLMNOPQRS", ""},   [A_HEAVY] = {"CPOS", "ABCDGEFE", "HIJKLMN", "OPQRST"},
     [A_KNIGHT] = {"BOS2", "ABCDHEFG", "IJKLMNO", ""},        [A_BARON] = {"BOSS", "ABCDHEFG", "IJKLMNO", ""},
     [A_DEMON] = {"SARG", "ABCDHEFG", "IJKLMN", ""},          [A_ARACH] = {"BSPI", "ABCDIAGHEF", "JKLMNOP", ""},
@@ -20,10 +21,10 @@ static uint32_t dm_dying(const ag_monster *m) {
     while (n < 10 && s[n]) n++;
     return n * DM_DIE_MS;
 }
-static uint32_t dm_gone_ms(const ag_monster *m) { return dm_dying(m) + DM_LIE_MS + DM_BURN_MS; }
+static uint32_t dm_gone_ms(const ag_monster *m) { return dm_dying(m) + (m->actor == A_SOUL ? 0 : DM_LIE_MS + DM_BURN_MS); }   /* a Lost Soul goes up in smoke, there is nothing to lie about */
 static float dm_burnt(const ag_monster *m, uint32_t ms) {   /* it falls, lies there a while, and then glows away */
     const int32_t t = (int32_t)(ms - m->dead_at - dm_dying(m) - DM_LIE_MS);
-    return t <= 0 ? 0 : fminf(1, (float)t / DM_BURN_MS);
+    return t <= 0 || m->actor == A_SOUL ? 0 : fminf(1, (float)t / DM_BURN_MS);
 }
 static const vx_frame *dm_dead(const ag_monster *m, uint32_t ms) {
     vx_frame **s = models[m->actor] + (m->gibbed && models[m->actor][VX_GIB] ? VX_GIB : VX_DIE);
@@ -80,7 +81,7 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
             if (*c == '-') continue;
             aw_pic *a = &p[*c - 'A'];
             if (!a->px && !aw_frame(w, DM[as].who, *c, a)) continue;
-            if (!k) wide = fmaxf(wide, 2 * fmaxf((float)a->x, (float)(a->w - a->x))), high = fmaxf(high, (float)a->y + feet);
+            if (!k || as == A_SOUL) wide = fmaxf(wide, 2 * fmaxf((float)a->x, (float)(a->w - a->x))), high = fmaxf(high, (float)a->y + feet);
             for (int i = 0; i < a->w * a->h; i++) {
                 int q = 1;
                 if (!a->px[i]) continue;
@@ -91,7 +92,7 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
     const float s = (float)F / fmaxf(wide, high), rows = (float)(p[0].h) * s / DM_FINE;
     float row = 47.75f * DM_FINE;                                  /* its feet */
     if (id == A_SPIDER) row = (2 + rows) * DM_FINE;                 /* the boss hangs right under his cube */
-    else if (id == A_CACO) row = (24 + rows / 2) * DM_FINE;
+    else if (id == A_CACO || id == A_SOUL) row = (24 + rows / 2) * DM_FINE;
     if (row > 47.75f * DM_FINE) row = 47.75f * DM_FINE;
     for (int k = 0; k < 3; k++)
         for (int i = 0; part[k][i]; i++) {
@@ -128,7 +129,7 @@ static int dm_monsters(aw_wads *w) {
 }
 /* somebody who isn't in this file sends the one who is most like him */
 static void dm_cast(ag_monster *m) {
-    static const uint8_t LIKE[A_ITEMS] = {[A_CACO] = A_IMP, [A_HEAVY] = A_SHOT, [A_SS] = A_ZOMBIE, [A_KNIGHT] = A_BARON, [A_ARACH] = A_SHOT, [A_REVENANT] = A_IMP, [A_MANCUBUS] = A_BARON, [A_VILE] = A_BARON, [A_CYBER] = A_BARON,
+    static const uint8_t LIKE[A_ITEMS] = {[A_CACO] = A_IMP, [A_SOUL] = A_ZOMBIE, [A_HEAVY] = A_SHOT, [A_SS] = A_ZOMBIE, [A_KNIGHT] = A_BARON, [A_ARACH] = A_SHOT, [A_REVENANT] = A_IMP, [A_MANCUBUS] = A_BARON, [A_VILE] = A_BARON, [A_CYBER] = A_BARON,
         [A_SHOT] = A_ZOMBIE, [A_BARON] = A_IMP, [A_DEMON] = A_IMP, [A_IMP] = A_ZOMBIE, [A_ZOMBIE] = A_IMP};
     for (int k = 0; k < 4 && m->actor && !models[m->actor][0]; k++) m->actor = LIKE[m->actor];
     m->hp = full_hp(m);

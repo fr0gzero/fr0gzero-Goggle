@@ -11,6 +11,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 - A monster drops nothing for a gun that is full, and nothing says FULL any more. Ammo lying there goes away once that gun has been filled up by something else.
 - The sound card stays open while the game is on, instead of being shut and opened again every time a marker went out of sight. That took half a second of a processor core in flight, and swallowed the first sound.
 - Without a marker in sight for eight seconds, as when flying outside, the search for one takes less of the processor.
+- **A Lost Soul keeps the hole in the door** (marker 04): Doom's own, 22 cm tall, floating in the opening, with 300 hit points instead of 100. Shoot him dead, or shoot him until he staggers and fly through him. He stays where he is and only bites if you come close. With the shareware file it is one of the others.
 - **The game's sound is in the DVR recording**, straight from the game, without a microphone. `dvr_sound` in `room.txt` is how loud, 0 = off. If the goggles' own DVR audio is on, they record that instead.
 
 ## 10.0
