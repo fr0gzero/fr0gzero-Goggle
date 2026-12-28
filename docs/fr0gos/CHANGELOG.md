@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 9.9.1 (test build)
+
+- No more words along the top of the picture. The bar at the bottom shows which guns have had their kill.
+
 ## 9.9 (test build)
 
 - **The marker is never covered any more.** The tracker reads the camera's picture with the game already on it, so a monster in front of its own marker used to hide it: lost, gone, seen again, back somewhere else. Monsters, blood, the gun wheel and the red flash now leave a small window open exactly where the marker is.

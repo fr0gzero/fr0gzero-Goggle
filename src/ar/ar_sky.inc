@@ -178,53 +178,23 @@ static ad_box sky_saw(const ar_game *g, uint32_t ms, const ad_plane *p) {
     const float k=1-g->lift;
     return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2,p->clip.y1-(g->cowl?17:0)+(cutting?(int)(ms/21%3):0)+(int)(k*k*80*GZ));
 }
+/* No words along the top any more (9.9.1): the bar at the bottom underlines each gun that has had its kill. Only the boss's health is up there, while he is about */
 static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     sky_state *s=&g->sky;
     const ag_monster *b=&g->m[s->roof];
-    char msg[48];
-    uint32_t colour=0xffffd057;
-    int x=p->clip.x0+6, y=5;
-    /* the bar stays up for a while after you turn away. After that it says where the boss is */
-    if (s->phase == SKY_BOSS && g->wall == b->wall) s->met_at = ms ? ms : 1;
-    if (s->phase == SKY_BOSS && s->met_at && ms-s->met_at < 15000) {
-        const bool hot=sky_angry(g);
-        const char *hint=b->stag_at ? (s->pierced ? "FINISH HIM" : "RAM IT") :
-            hot ? "ENRAGED  REFLECT" : "SHOOT BLUE ORBS";
-        const int max=enemy[A_SPIDER].hp;
-        if (b->hp < s->chip_hp && !s->chip_at) s->chip_at=ms;
-        if (s->chip_at && ms-s->chip_at > 360) s->chip_hp=b->hp,s->chip_at=0;
-        fd_blit(p,FD_WELL,x,y,198,13,0);
-        block(p,x+2,y+2,194,9,0xff481225);
-        block(p,x+2,y+2,194*s->chip_hp/max,9,0xffffd78b);
-        block(p,x+2,y+2,194*b->hp/max,9,ms-b->hurt_at<85?0xffffeddd:hot?0xfff73717:0xffca2350);
-        for(int k=1;k<10;k++) block(p,x+2+194*k/10,y+2,1,9,0xff401b30);
-        ad_box a=text(p,hint,x+205,y,2,hot?0xffff7444u:0xff81dbffu);
-        g->hud_box[4]=ad_join(a,fit(p,(ad_box){x,y,x+198,y+13}));
-        keep(g,g->hud_box[4],all);
-        return;
-    }
-    if (s->phase==SKY_OPEN && ms-s->phase_at>4200) return;
-    if (s->phase==SKY_OPEN) snprintf(msg,sizeof msg,"DOOR UNLOCKED   RETURN HOME");
-    else if (s->phase==SKY_BOSS) snprintf(msg,sizeof msg,"BOSS AT THE ROOF CUBE");
-    else if (s->phase==SKY_EXIT) snprintf(msg,sizeof msg,"BLUE KEY   FIND THE DOOR");
-    else if (s->phase==SKY_KEY) snprintf(msg,sizeof msg,"BLUE KEY AT ROOF CUBE");
-    else if (s->rage_at) {
-        snprintf(msg,sizeof msg,"BERSERK   CHAINSAW   %u",(unsigned)((SKY_RAGE_MS-(ms-s->rage_at)+999)/1000));
-        colour=0xffff7047;
-    } else {
-        int done=0;
-        for (int k=0;k<AG_WEAPONS;k++) done+=(s->credited>>k)&1;
-        int missing=0;
-        while(missing<s->unlocked && (s->credited&(1u<<AG_ORDER[missing]))) missing++;
-        if(s->supply && g->wall==g->m[s->supply-1].wall && s->supplied)
-            snprintf(msg,sizeof msg,"%d OF 9   GOT %s",done,AG_NAME[AG_ORDER[s->unlocked-1]]);
-        else if(sky_ready(s))
-            snprintf(msg,sizeof msg,"%d OF 9   PICKUP 08  %s",done,AG_NAME[AG_ORDER[s->unlocked]]);
-        else if(missing<s->unlocked)
-            snprintf(msg,sizeof msg,"%d OF 9   KILL WITH %s",done,AG_NAME[AG_ORDER[missing]]);
-        else snprintf(msg,sizeof msg,"%d OF 9   RETURN TO 08",done);
-    }
-    g->hud_box[4]=text(p,msg,x,y,2,colour);
+    const int x=p->clip.x0+6, y=5;
+    if (s->phase != SKY_BOSS) return;
+    if (g->wall == b->wall) s->met_at = ms ? ms : 1;
+    if (!s->met_at || ms-s->met_at >= 15000) return;
+    const int max=enemy[A_SPIDER].hp;
+    if (b->hp < s->chip_hp && !s->chip_at) s->chip_at=ms;
+    if (s->chip_at && ms-s->chip_at > 360) s->chip_hp=b->hp,s->chip_at=0;
+    fd_blit(p,FD_WELL,x,y,198,13,0);
+    block(p,x+2,y+2,194,9,0xff481225);
+    block(p,x+2,y+2,194*s->chip_hp/max,9,0xffffd78b);
+    block(p,x+2,y+2,194*b->hp/max,9,ms-b->hurt_at<85?0xffffeddd:sky_angry(g)?0xfff73717:0xffca2350);
+    for(int k=1;k<10;k++) block(p,x+2+194*k/10,y+2,1,9,0xff401b30);
+    g->hud_box[4]=fit(p,(ad_box){x,y,x+198,y+13});
     keep(g,g->hud_box[4],all);
 }
 static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p,ad_box *all) {
