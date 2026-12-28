@@ -96,8 +96,7 @@ static void say_by(ar_game *g, ag_event e, int who) {
 }
 static void say(ar_game *g, ag_event e) { say_by(g, e, 0); }
 /* the floaters have depth: how far out every pixel of their art is, and how it catches the light, beside the art itself */
-#define OUT_M (vx_roster && !dm_on ? .28f : .18f)   /* how far they stick out from the wall, in body heights. A sprite: enough to see that it isn't flat */
-static bool vx_roster;       /* Voxel Doom's monsters are loaded (ar_voxels.inc) */
+#define OUT_M .18f           /* how far they stick out from the wall, in body heights: enough to see that they aren't flat */
 #define GAP_M 0.02f
 static uint8_t DEEP[sizeof AR_ART], LIT[sizeof AR_ART];
 #define LEVELS 7             /* cubes deep, at the most: that makes them as deep as they are wide */
@@ -117,9 +116,9 @@ static void make_bodies(void) {
     }
     bodies = true;
 }
-static int tier_of(const ar_game *g) { return g->grid >= 48; }   /* the floaters' art comes in 24, 48 and 96 pixels; the first two are the cubes */
-#include "ar_voxels.inc"
-/* Without a model pack only the game's own monsters can be drawn. Each of the cast then borrows the one that suits it best, as tall as the one
+enum { SMALL = 1 };          /* the floaters' art comes in 24, 48 and 96 pixels; the second one is the cubes */
+#include "ar_models.inc"
+/* Without a Doom file only the free monsters can be drawn. Each of the cast then borrows the one that suits it best, as tall as the one
  * before it and with its feet in the same place. */
 static void look(ar_game *g,int i) {
     static const uint8_t as[A_ITEMS]={
@@ -129,7 +128,7 @@ static void look(ar_game *g,int i) {
     };
     ag_monster *m=&g->m[i];
     if(dm_on) { dm_cast(m),dm_place(g,i); return; }
-    if(vx_roster || m->actor<=0 || m->actor>=A_ITEMS || !as[m->actor] || as[m->actor]==m->kind) return;
+    if(m->actor<=0 || m->actor>=A_ITEMS || !as[m->actor] || as[m->actor]==m->kind) return;
     const int was=m->kind,now=as[m->actor];
     m->kind=(ag_kind)now;
     if(m->life>0) {ag_life(g,i,0);return;}
@@ -141,20 +140,12 @@ void ag_looks(ar_game *g) {
     for(int i=0;i<g->n;i++) if(!g->sky.on || i!=g->sky.roof) look(g,i);
 }
 static bool ag_here(int actor) { return !dm_on || models[actor][0]; }
-static ad_body body_of(const ar_game *g, const ad_sprite *s, bool dying,const ag_monster *m,uint32_t ms) {   /* what burns is always the small cubes */
-    const int t = dying ? 1 : tier_of(g);
-    const vx_frame *v=vx_select(m,ms);
-    if(v && v->skin) {
-        const int o=t?0:VX_P;
-        return (ad_body){&v->pic[t],v->pal,v->dep+o,v->lit+o,v->skin,NULL,DM_FINE*48/v->pic[t].n,1,NULL};
-    }
-    if(v) {
-        int o=t?0:VX_P;
-        return (ad_body){&v->pic[t],v->pal,v->dep+o,v->lit+o,NULL,NULL,1,1,v->volume+(t?0:VX_C)};
-    }
-    const size_t at = (size_t)(s->tier[t].px - AR_ART);
-    const ad_art *fine = &s->tier[t + 1];   /* the next finer size of the sprite: two pixels to a cube, each way */
-    return (ad_body){&s->tier[t], s->pal, DEEP + at, LIT + at, g->skin ? fine->px : NULL, NULL, fine->n / s->tier[t].n, 1, NULL};
+static ad_body body_of(const ad_sprite *s, const ag_monster *m, uint32_t ms) {
+    const vx_frame *v = vx_select(m, ms);
+    if (v) return (ad_body){&v->pic, v->pal, v->dep, v->lit, v->skin, NULL, DM_FINE, 1};
+    const size_t at = (size_t)(s->tier[SMALL].px - AR_ART);
+    const ad_art *fine = &s->tier[SMALL + 1];   /* the next finer size of the sprite: two pixels to a cube, each way */
+    return (ad_body){&s->tier[SMALL], s->pal, DEEP + at, LIT + at, fine->px, NULL, fine->n / s->tier[SMALL].n, 1};
 }
 static go_wounds WOUND[AG_MAX];
 static void make_pics(void);
@@ -364,7 +355,6 @@ void ag_init(ar_game *g, const ar_lens *l, float ox, float oy, const float up[3]
     memcpy(g->up, up, sizeof g->up);
     fx_crack_clear(), fx_splash_clear();
     memset(BIT, 0, sizeof BIT), memset(CHUNK, 0, sizeof CHUNK), memset(WOUND, 0, sizeof WOUND);
-    g->grid = 48, g->skin = true;
     g->rng = 0x6b8b4567u, g->reach = .5f, g->wall = -1;
     new_run(g);
 }
@@ -550,11 +540,7 @@ static void mark(ag_monster *m, float u, float v, uint32_t ms, int spray, uint32
 }
 /* n pellets, scattered afresh every shot; wide: screen pixels. The ones that land on the body leave a mark; misses leave nothing. */
 static int blast(ar_game *g, ag_monster *m, uint32_t *off, const ad_sprite *s, const ad_spot *a, const ad_flat *f, const ad_solid *so, float x, float y, uint32_t ms, int n, float wide) {
-    ad_body body = so->near.ok ? body_of(g, s, false,m,ms) : (ad_body){0};
-    if (body.volume && (!m->actor || boss(m)) && WOUND[m-g->m].any) {
-        const ad_body clean=body;
-        go_dress(&WOUND[m-g->m],go_kind(m),&clean,ad_filled(clean.art),&body);
-    }
+    const ad_body body = so->near.ok ? body_of(s, m, ms) : (ad_body){0};
     const float ux = a->hx - a->fx, uy = a->hy - a->fy, q = 1 / (ux * ux + uy * uy);
     uint32_t r = (g->shots * 2654435761u ^ ms) | 1;
     int hits = 0;
@@ -954,9 +940,9 @@ static void gibs(ar_game *g, int i, uint32_t ms, const float from[3], float forc
     const ad_sprite *s = &KIND[m->kind].art[4];
     const bool body = solid_kind(m->kind);
     const vx_frame *model=vx_select(m,ms);
-    const ad_art *a = model ? &model->pic[tier_of(g)] : &s->tier[body ? tier_of(g) : 0];
+    const ad_art *a = model ? &model->pic : &s->tier[body ? SMALL : 0];
     const int n = a->n, kind = go_kind(m), z = body ? GO_N / n : 0;
-    const uint8_t *deep = model ? model->dep+(tier_of(g)?0:VX_P) : body ? DEEP + (a->px - AR_ART) : NULL;
+    const uint8_t *deep = model ? model->dep : body ? DEEP + (a->px - AR_ART) : NULL;
     const uint32_t *pal = body ? go_pal(kind, model ? model->pal : s->pal) : s->pal;
     const go_wounds *w = &WOUND[i];
     const frame_t f = frame_of(g, i, ms);
@@ -1058,8 +1044,8 @@ static void make_lump(ar_game *g, lump_t *l, int which, int kind, float u, float
     static uint8_t in[S][S][S];   /* 0 nothing, 1 meat, 2 bone */
     static const float HALF[3][3] = {{.165f, .135f, .120f}, {.190f, .150f, .120f}, {.100f, .190f, .095f}};
     const uint32_t *pal = go_pal(kind, s->pal);
-    l->n = 0, l->cell = (g->grid >= 48 ? .034f : .046f) * mu;
-    const float c = g->grid >= 48 ? .034f : .046f, hx = HALF[which][0] / c, hy = HALF[which][1] / c, hz = HALF[which][2] / c;
+    l->n = 0, l->cell = .034f * mu;
+    const float c = .034f, hx = HALF[which][0] / c, hy = HALF[which][1] / c, hz = HALF[which][2] / c;
     const int seed = (int)(dice(g) & 15);
     memset(in, 0, sizeof in);
     for (int z = -H; z <= H; z++)
@@ -1370,11 +1356,7 @@ static void aim(ar_game *g, uint32_t ms, const ar_se3 *pose, float ax, float ay,
         if (q >= 0) {
             const ad_solid so = solid(g, pose, X, m, at[i].dist, ms);
             float u, v;
-            ad_body b = body_of(g, &KIND[m->kind].art[0], false,m,ms);
-            if (b.volume && (!m->actor || boss(m)) && WOUND[i].any) {
-                const ad_body clean=b;
-                go_dress(&WOUND[i],go_kind(m),&clean,ad_filled(clean.art),&b);
-            }
+            const ad_body b = body_of(&KIND[m->kind].art[0], m, ms);
             if (!m->alive || m->beam < .5f || !so.near.ok || !ad_hit_solid(&b, &so, ax, ay, &u, &v)) continue;
         }
         const float out = q >= 0 ? m->tall * OUT_M * .7f : .03f * g->unit;
@@ -1601,79 +1583,6 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
         else hit = speed > .7f * g->unit && was < (tall_one(g, m) ? 1.9f : 1.1f) * g->unit && miss < .5f * g->unit && (d < AG_RAM_M * g->unit || t < .03f);
         if (hit) ram(g, i, ms, p);
     }
-}
-/* lap times. An opening is flown through when the camera goes from in front of it to behind it, near its middle. Its markers are out of the picture by then, so
- * what was last seen goes on for a moment; if it is in front of you again right after, you only flew up to it and that did not count */
-static void race_gate(ar_game *g, int i, uint32_t at) {
-    if (g->race.last_at && g->race.last_gate == i && at - g->race.last_at < 2500) return;
-    g->race.last_gate = i, g->race.last_at = at;
-    if (!g->race.on) {
-        if (g->race.cand_at && g->race.cand != i && at - g->race.cand_at < AG_RACE_MS)
-            g->race.on = true, g->race.first = g->race.cand, g->race.from = g->race.cand_at, g->race.others = 1, g->race.laps = 0, g->race.best = g->race.lap = 0;
-        g->race.cand = i, g->race.cand_at = at ? at : 1;
-        say(g, AGE_GATE);
-        return;
-    }
-    if (i != g->race.first || !g->race.others) { g->race.others += i != g->race.first, say(g, AGE_GATE); return; }
-    g->race.lap = at - g->race.from, g->race.from = at, g->race.others = 0, g->race.laps++, g->race.lap_ms = at ? at : 1;
-    const bool best = !g->race.best || g->race.lap < g->race.best;
-    if (best) g->race.best = g->race.lap;
-    say(g, best && g->race.laps > 1 ? AGE_BEST : AGE_LAP);
-}
-static void race_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
-    if (g->race.off) return;
-    float c[3] = {0, 0, 0};
-    if (pose) eye_at(pose, c);
-    for (int i = 0; i < g->n; i++) {
-        ag_monster *m = &g->m[i];
-        if (!m->through || m->turns) continue;
-        if (pose && m->wall == g->wall) {
-            float X[3], o[3], r[3] = {0, 0, 0}, up = m->tall * .5f;
-            where(g, i, ms, X), side_of(g, m, o);
-            if (m->life > 0) for (int k = 0; k < 3; k++) X[k] = m->floor[k];
-            for (int k = 0; k < 3; k++) r[0] += (c[k] - X[k]) * m->side[k], r[1] += (c[k] - X[k]) * g->up[k], r[2] += (c[k] - X[k]) * o[k];
-            r[1] = m->life > 0 ? r[1] < .3f * g->unit ? r[1] - .3f * g->unit : r[1] > m->life * g->unit ? r[1] - m->life * g->unit : 0 : r[1] - up;   /* a doorway: anywhere between floor and sheets */
-            const uint32_t dt = ms - m->gate_ms;
-            for (int k = 0; k < 3; k++) m->gate_v[k] = !m->gate_ms || dt > 250 ? 0 : dt ? m->gate_v[k] + ((r[k] - m->gate_r[k]) / (float)dt * 1000 - m->gate_v[k]) * .3f : m->gate_v[k], m->gate_r[k] = r[k];
-            m->gate_ms = ms ? ms : 1;
-            if (m->gate_at && r[2] > .35f * g->unit) m->gate_at = 0;   /* no, it is still ahead of you */
-        }
-        if (!m->gate_ms) continue;
-        if (!m->gate_at && ms - m->gate_ms < 1100 && m->gate_r[2] < 1.9f * g->unit) {
-            const float s = (float)(ms - m->gate_ms) * .001f, out = m->gate_r[2] + m->gate_v[2] * s;
-            if (out <= .05f * g->unit && m->gate_v[2] < -.6f * g->unit) {
-                const float t = -m->gate_r[2] / m->gate_v[2], x = m->gate_r[0] + m->gate_v[0] * t, y = m->gate_r[1] + m->gate_v[1] * t;
-                const uint32_t at = m->gate_ms + (uint32_t)(int)(t * 1000);
-                if (x * x + y * y < .75f * .75f * g->unit * g->unit) m->gate_at = at ? at : 1;
-                else m->gate_ms = 0;   /* past it, not through it */
-            }
-        }
-        if (m->gate_at && (int32_t)(ms - m->gate_at) >= 350) {
-            const uint32_t at = m->gate_at;
-            m->gate_at = 0, m->gate_ms = 0, race_gate(g, i, at);
-        }
-    }
-    if (g->race.on && ms - g->race.last_at > AG_RACE_MS) g->race.on = false, g->race.cand_at = 0;
-}
-static void clock_text(char *s, size_t n, uint32_t t, bool fine) {
-    if (fine) snprintf(s, n, "%u:%02u.%02u", (unsigned)(t / 60000), (unsigned)(t / 1000 % 60), (unsigned)(t / 10 % 100));
-    else snprintf(s, n, "%u:%02u.%u", (unsigned)(t / 60000), (unsigned)(t / 1000 % 60), (unsigned)(t / 100 % 10));
-}
-/* top right: out of the way of what you shoot at */
-static void draw_race(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
-    if (g->race.off || !g->race.on || g->nbox + 1 >= AG_BOXES) return;
-    char s[24], t[16];
-    const int x = p->clip.x1 - 10;
-    const bool fresh = g->race.lap_ms && g->race.laps && ms - g->race.lap_ms < 2500, best = fresh && g->race.lap == g->race.best && g->race.laps > 1;
-    clock_text(t, sizeof t, fresh ? g->race.lap : ms - g->race.from, fresh);
-    snprintf(s, sizeof s, best ? "BEST LAP" : "LAP %d", g->race.laps + (fresh ? 0 : 1));
-    ad_box b = text(p, s, x - text_w(s, 2), 34, 2, best ? 0xff9bee42u : 0xffffbf39u);
-    b = ad_join(b, text(p, t, x - text_w(t, 3), 52, 3, best ? 0xff9bee42u : fresh ? 0xffffd23fu : 0xffffffffu));
-    if (g->race.best) {
-        clock_text(t, sizeof t, g->race.best, true), snprintf(s, sizeof s, "BEST %s", t);
-        b = ad_join(b, text(p, s, x - text_w(s, 1), 78, 1, 0xff9bee42u));
-    }
-    keep(g, g->hud_box[4] = b, all);
 }
 /* it is hit for hp, by one of the newer guns. off: pieces that came loose. from: what blows it to bits if this kills it, or NULL: it burns away */
 static void harm(ar_game *g, int i, uint32_t ms, int hp, uint32_t off, const float *from, int splat, ag_weapon source) {
@@ -2030,7 +1939,7 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
     const int light = d < 2 ? 256 : d > 9 ? 120 : (int)(256 - (d - 2) * 19.4f);
     const ad_sprite *art = &KIND[m->kind].art[picture(m, ms)];
     const uint32_t dead = m->alive ? 0 : ms - m->dead_at, lie = m->alive ? 0 : lie_ms(m);
-    const fx_state f = {m->alive ? m->beam : 1, dead > lie && !solid_kind(m->kind) ? (float)(dead - lie) / (float)burn_ms(m) : 0, m->vis, ms, (uint32_t)i * 7 + (m->alive ? 0 : m->dead_at), solid_kind(m->kind) ? (m->alive ? g->grid : GO_N) : 24};
+    const fx_state f = {m->alive ? m->beam : 1, dead > lie && !solid_kind(m->kind) ? (float)(dead - lie) / (float)burn_ms(m) : 0, m->vis, ms, (uint32_t)i * 7 + (m->alive ? 0 : m->dead_at), solid_kind(m->kind) ? GO_N : 24};
     const bool fx = f.in < 1 || f.out > 0 || f.here < 1;
     ad_box b = {0, 0, 0, 0};
     if (f.out >= 1 || f.here <= 0) return b;
@@ -2039,13 +1948,13 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
     const ad_solid so = fl->ok ? solid(g, pose, X0, m, at->dist, ms) : (ad_solid){{.ok = false}, {.ok = false}};
     if (so.near.ok) {
         const int kind = go_kind(m);
-        const ad_body whole = body_of(g, art, !m->alive,m,ms);
+        const ad_body whole = body_of(art, m, ms);
         ad_body body = whole;
         if (dm_on && m->actor) {   /* Doom's own way of dying, and then it glows away */
             static const go_wounds WHOLE = {.any = true};
             const float gone = m->alive ? 0 : dm_burnt(m, ms);
             if (gone > 0) go_dress(&WHOLE, kind, &whole, ad_filled(whole.art), &body), go_burn(&body, .5f, .9f, gone, ms);
-        } else if ((!m->actor || !vx_roster || !m->alive || boss(m)) && WOUND[i].any) go_dress(&WOUND[i], kind, &whole, ad_filled(whole.art), &body);
+        } else if ((!m->actor || !dm_on || !m->alive || boss(m)) && WOUND[i].any) go_dress(&WOUND[i], kind, &whole, ad_filled(whole.art), &body);
         if (!m->alive && !(dm_on && m->actor)) go_burn(&body, m->last_hit[0], m->last_hit[1], (float)dead / AG_BURN_MS, ms);
         body.pal = go_pal(kind, whole.pal);
         if (m->alive && m->zap_at && ms - m->zap_at < 140 && ms / 34 & 1) {   /* lit up from inside, bones and all */
@@ -2068,7 +1977,7 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
         }
         if (fx) {
             const ad_sprite cubes = {{*body.art}, 1, body.pal}, *now = fx_make(&cubes, fl->size, &f);
-            body.art = &now->tier[0], body.pal = now->pal, body.volume = NULL;
+            body.art = &now->tier[0], body.pal = now->pal;
         }
         if (g->shade && f.in >= .7f && f.here >= 1) {   /* the light comes from above and a little from the left: its shadow lies on the wall, down and to the right */
             float P[3], r[3], u[3];
@@ -2401,7 +2310,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
     const uint32_t dt = g->last_ms && ms - g->last_ms < 100 ? ms - g->last_ms : 0;
     rocket_step(g, ms);
     if (g->gun) bolt_step(g, ms);
-    if (g->gun) ram_step(g, ms, pose, p), race_step(g, ms, pose);
+    if (g->gun) ram_step(g, ms, pose, p);
     if (g->sky.on && g->sky.phase==SKY_OPEN) {
         g->want=false;
         if (ms-g->sky.phase_at>=3000) new_run(g), say(g,AGE_AGAIN);   /* out and home: the next run */
@@ -2436,7 +2345,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if ((fire && arm == AG_PLASMA) || loose) bolt(g, ms, loose ? AG_BFG : arm, NULL);
         if (fire && arm == AG_ZAP) g->beam[0] = ax, g->beam[1] = ay;
         if (fire && arm == AG_RAIL) g->ray_wall = -99;
-        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used), draw_race(g, ms, p, &used);
+        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used);
         return gun_last(g, ms, p, used, false);
     }
     /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
@@ -2610,6 +2519,6 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         if (b.x1 > b.x0 && b.y1 > b.y0) g->shown++;
         used = ad_join(used, b);
     }
-    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used), draw_race(g, ms, p, &used);
+    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used);
     return gun_last(g, ms, p, used, g->shown > 0);
 }

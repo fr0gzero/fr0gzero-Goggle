@@ -4,15 +4,14 @@
  * The tracker (in the recorder process, src/record/fr0g_ar_tap.c) leaves the camera's newest position and speed in
  * shared memory. This thread works out where the camera will be when the picture is shown and draws the monsters.
  *
- * 7.4 put the game on a layer of its own in the display chip (fr0g_layer.c). Flown on 23 Dec 2026: that channel ignores see-through, so
- * everything around the monsters came out black, the live picture included. 7.5: never used; the game is mixed into the HUD's picture.
+ * A layer of its own in the display chip is no use for this: that channel ignores see-through, so everything around the monsters came out
+ * black, the live picture included (flown on 23 Dec 2026). The game is mixed into the HUD's picture instead.
  * The game is drawn at half size, 640 x 360, doubled here and mixed into the HUD's framebuffer: only the rows that changed, and
  * the HUD calls in here for each row it draws, so that the monsters go straight back on and nothing blinks.
  *
  * Visual only. It reads two radio channels, the trigger and the weapon; nothing goes back to the quad or the radio.
  */
 #include "fr0g_ar_show.h"
-#include "fr0g_layer.h"
 #include "fr0g_ar_snd.h"
 #include "ar/ar_cast.h"
 #include "fr0g_ar_cowl.h"
@@ -35,7 +34,6 @@
 
 #include "ar/ar_fx.h"
 #include "ar/ar_game.h"
-#include "ar/ar_import.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
 #include "core/fr0g_alive.h"
@@ -64,8 +62,6 @@ static volatile bool on, want;       // want: the monsters are waiting for the s
 #define MAXB (AG_BOXES + 5)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
 static uint32_t *plane, *under;      // monsters, at half size (0 = nothing here); the HUD's own pixels in the picture area
-static const bool layer = false;     // NEVER true as it is: it blacks out the pilot's view (see the top)
-static uint8_t cover[H][GX1 - GX0];  // where the HUD has something, in the game's columns: the game leaves these out of its layer
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
 static uint32_t *fb_row[H];          // where each row went last time (follows the screen-shift that protects the OLEDs)
 static bool video;                   // the HUD is in its 720p layout
@@ -247,45 +243,6 @@ static uint32_t put_cowl(cowl_box r) {   // a piece of the screen again, whole: 
     }
     return px;
 }
-// the same for the layer: only what changed since this page was last drawn on
-typedef struct {
-    ad_box b[MAXB];
-    int n, glow;
-} page_t;
-static page_t pages[LAY_PAGES];
-static uint32_t put_page(int k) {
-    page_t *o = &pages[k];
-    uint16_t *to = layer_page(k);
-    uint32_t px = 0;
-    ad_box d = {0, 0, 0, 0};
-    for (int i = 0; i < n_now; i++)
-        d = ad_join(d, now_b[i]);
-    for (int i = 0; i < o->n; i++)
-        d = ad_join(d, o->b[i]);
-    if (glow_now || o->glow)
-        d = (ad_box){GX0, 0, GX1, GH};
-    for (int y = d.y0; y < d.y1; y++) {
-        int16_t s[2 * MAXB][2];
-        static uint16_t line[GW];
-        int n = spans(y, now_b, n_now, o->b, o->n, s);
-        const uint32_t back = glows(y, glow_now) ? GLOW : 0;
-        if (back || glows(y, o->glow))
-            s[0][0] = GX0, s[0][1] = GX1, n = 1;
-        const uint32_t *restrict p = plane + y * GW;
-        const uint8_t *restrict c0 = cover[2 * y] - GX0, *restrict c1 = cover[2 * y + 1] - GX0;
-        for (int i = 0; i < n; i++) {
-            const int x0 = s[i][0], x1 = s[i][1];
-            for (int x = x0; x < x1; x++) {
-                const uint32_t v = p[x] ? p[x] : back;
-                line[x] = (uint16_t)(((v >> 16 & 0x8000) | (v >> 9 & 0x7c00) | (v >> 6 & 0x3e0) | (v >> 3 & 31)) & ((c0[x] | c1[x]) ? 0 : 0xffff));
-            }
-            memcpy(to + y * LAY_W + x0, line + x0, (size_t)(x1 - x0) * 2);
-            px += (uint32_t)(x1 - x0);
-        }
-    }
-    o->n = n_now, o->glow = glow_now, memcpy(o->b, now_b, sizeof(ad_box) * (size_t)n_now);
-    return px;
-}
 static uint32_t ago(uint32_t at) {
     const int32_t d = (int32_t)((uint32_t)(ar_now_us() / 1000) - at);   // `at` is made odd, so that it is never 0: it can be a millisecond ahead
     return on && at ? (uint32_t)(d < 0 ? 0 : d) : 1u << 30;
@@ -295,8 +252,8 @@ volatile bool fr0g_ar_osd_trigger;
 bool fr0g_ar_on(void) { return on; }
 static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
 bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
-void fr0g_ar_lock(void) {   // on a layer of its own the game and the HUD never wait for each other
-    if (on && !layer)
+void fr0g_ar_lock(void) {
+    if (on)
         pthread_mutex_lock(&mx);
 }
 // The HUD hands over x0..x1 of one row. Only that stretch is looked at: a thin frame down the side of the picture used to drag the whole row
@@ -311,17 +268,6 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     const int p0 = x0 > PX ? x0 : PX, p1 = x1 < PX + PW ? x1 : PX + PW;
     if (p1 <= p0)
         return false;
-    if (layer) {
-        uint8_t *c = cover[y] - GX0;
-        int x = p0;   // a bit for each of the two screen pixels: a stretch can begin or end between them
-        if (x & 1)
-            c[x / 2] = (uint8_t)((c[x / 2] & 1) | (EMPTY(hud[x]) ? 0 : 2)), x++;
-        for (; x + 1 < p1; x += 2)
-            c[x / 2] = (uint8_t)((EMPTY(hud[x]) ? 0 : 1) | (EMPTY(hud[x + 1]) ? 0 : 2));
-        if (x < p1)
-            c[x / 2] = (uint8_t)((c[x / 2] & 2) | (EMPTY(hud[x]) ? 0 : 1));
-        return false;
-    }
     int a = p0, b = p1;   // where there is HUD in this stretch
     while (a < b && EMPTY(hud[a]))
         a++;
@@ -375,13 +321,13 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     return true;
 }
 void fr0g_ar_unlock(void) {
-    if (on && !layer)
+    if (on)
         pthread_mutex_unlock(&mx);
 }
 
 // The HUD copies the whole screen in one go, which can take longer than a picture lasts. Called between its rows: if the monsters are waiting, they go first
 void fr0g_ar_breathe(void) {
-    if (!on || !want || layer)
+    if (!on || !want)
         return;
     pthread_mutex_unlock(&mx);
     for (int i = 0; i < 30 && want; i++)
@@ -453,19 +399,6 @@ static void lights_step(uint32_t ms) {
     else if (ms - other > (want_it ? 150u : fr0g_rs_age() > 1000 ? 5000u : 150u))
         lights_off = want_it, other = 0;
 }
-static void lap_note(void) {   // every lap goes on the card, in AR/laps.txt. fr0g_note writes on a thread of its own
-    char when[24] = "";
-    const time_t t = time(NULL);
-    struct tm tm;
-    if (localtime_r(&t, &tm))
-        strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
-    const uint32_t l = game.race.lap, b = game.race.best;
-    fr0g_note(AR_DIR "/laps.txt", "%s  lap %d  %u:%02u.%02u  best %u:%02u.%02u\n", when, game.race.laps, (unsigned)(l / 60000), (unsigned)(l / 1000 % 60), (unsigned)(l / 10 % 100), (unsigned)(b / 60000), (unsigned)(b / 1000 % 60), (unsigned)(b / 10 % 100));
-}
-enum { PACK_OK, PACK_BUSY, PACK_MADE, PACK_NONE, PACK_BAD };
-static volatile int pack, pack_done;   // the monster pack; and how far making it has got, in percent
-static const char *volatile pack_bad;
-static char pack_path[300];
 /* With a Doom file on the card every monster has its own voice, and things sound when they do in Doom: the shotgun's pump is part of its bang */
 static bool doom_sound(ag_event e, int who) {
     if (!fr0g_ar_snd_doom() || !ag_doom()) return false;
@@ -496,23 +429,6 @@ static bool doom_sound(ag_event e, int who) {
     default: return false;
     }
 }
-static ad_box pack_note(const ad_plane *p, uint64_t now) {   // what he has to know about it. Nothing once it is there, and never for long: he may be flying
-    static uint64_t from;
-    static int was = PACK_OK;
-    char a[48], b[64] = "";
-    if (pack != was) was = pack, from = now;
-    if (was == PACK_BUSY)
-        snprintf(a, sizeof a, "LOADING VOXEL DOOM %d%%", pack_done), snprintf(b, sizeof b, "ONLY THE FIRST TIME");
-    else if (was == PACK_OK || now - from > 12000000)
-        return (ad_box){0, 0, 0, 0};
-    else if (was == PACK_NONE)
-        snprintf(a, sizeof a, "NO MONSTERS YET"), snprintf(b, sizeof b, "COPY VOXEL DOOM INTO AR ON THE CARD");
-    else
-        snprintf(a, sizeof a, "VOXEL DOOM FAILED TO LOAD"), snprintf(b, sizeof b, "%s", pack_bad ? pack_bad : "");
-    for (char *c = b; *c; c++)
-        if (*c >= 'a' && *c <= 'z') *c -= 32;
-    return ag_notice(p, a, b);
-}
 static void *show_proc(void *arg) {
     (void)arg;
     ar_share *sh = ar_share_open();
@@ -521,9 +437,7 @@ static void *show_proc(void *arg) {
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -6);   // ahead of the menus and the HUD, behind the camera
     const ad_plane p = {plane, GW, {GX0, 0, GX1, GH}};
     fx_splash_make(&p);
-    int page = 0;
     uint32_t part_px = 0;
-    uint64_t quiet = 0;   // since when there has been nothing on the layer
     uint32_t seen = 0, n = 0, late = 0, wmax = 0, shown_n = 0, box_n = 0;
     ad_box guns[14] = {{0, 0, 0, 0}};
     uint32_t gi = 0, ticked = 0, behind = 0, took = 3000, on_time = 0;
@@ -569,7 +483,7 @@ static void *show_proc(void *arg) {
         const bool active=!room.sky || ag_visible(&last_tag,now,news && detected && fresh);
         const bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
         static ar_steady steady;   // follows the spot where this wall's monster hangs
-        const uint64_t lead = (uint64_t)room.lead_us + (layer ? 8000 : 0);   // a finished picture waits for the next refresh, half of one on average
+        const uint64_t lead = (uint64_t)room.lead_us;
         if (ok) {
             float X[3] = {0, 0, 0};
             for (int i = 0; i < room.nmon; i++)
@@ -635,13 +549,7 @@ static void *show_proc(void *arg) {
         }
         game.flat = room.flat;
         const bool was_playing=game.gun;
-        if (pack == PACK_MADE) {   // here, between two pictures, where nobody is drawing them
-            const bool in = ag_voxels_load(AR_DIR "/voxels.bin");
-            if (in && room.sky) ag_looks(&game);
-            pack_bad = in ? NULL : "the pack is damaged";
-            pack = in ? PACK_OK : PACK_BAD;
-        }
-        const bool ready=pack == PACK_OK && room.gun && !lights_off && t_live && now-t_live<700000;
+        const bool ready=room.gun && !lights_off && t_live && now-t_live<700000;
         const uint32_t game_ms=(uint32_t)(now/1000);
         if (ok)
             game.wall = wall;
@@ -677,17 +585,15 @@ static void *show_proc(void *arg) {
         trig &= active && !lights_off;
         if(!active) game.want=false, game.charge_at=0;
         const uint64_t c0 = ar_now_us();
-        if (!layer) {
-            want = true;
-            pthread_mutex_lock(&mx);
-            want = false;
-        }
+        want = true;
+        pthread_mutex_lock(&mx);
+        want = false;
         const uint64_t cl = ar_now_us();
         for (int i = 0; i < n_now; i++)
             ad_wipe(&p, old_b[i] = now_b[i]);
         n_old = n_now, n_now = 0, glow_old = glow_now;
         const int drop_was = cowl_prep();
-        if(pack != PACK_OK || (room.sky && !game.gun)) {
+        if(room.sky && !game.gun) {
             ag_hide(&game);
             fight_at=ev_shot=ev_kill=ev_got=ev_hurt=ev_light=0;
             ev_gun=false;
@@ -767,14 +673,7 @@ static void *show_proc(void *arg) {
             case AGE_RAM: fr0g_ar_snd_play(ARS_THUD, 0, 255), fr0g_ar_snd_play(ARS_BLAST, 20, 190), fr0g_ar_snd_play(ARS_BURST, 70, 240); break;
             case AGE_ROAR: fr0g_ar_snd_play(ARS_ROAR, 200, 230); break;
             case AGE_FALL: fr0g_ar_snd_play(ARS_FALL, 150, 230); break;
-            case AGE_GATE: fr0g_ar_snd_play(ARS_GATE, 0, 200); break;
-            case AGE_LAP:
-            case AGE_BEST:
-                fr0g_ar_snd_play(ARS_LAP, 0, 220);
-                if (game.ev[i] == AGE_BEST)
-                    fr0g_ar_snd_play(ARS_BEST, 350, 190);
-                if (!game.sky.on) lap_note();
-                break;
+            case AGE_BEST: fr0g_ar_snd_play(ARS_LAP, 0, 220), fr0g_ar_snd_play(ARS_BEST, 350, 190); break;
             case AGE_GAT: fr0g_ar_snd_play(ARS_GAT, 0, 170); break;
             case AGE_SWAP: fr0g_ar_snd_play(ARS_RACK, 60, 110); break;
             case AGE_BOX:
@@ -788,22 +687,7 @@ static void *show_proc(void *arg) {
         }
         if (active && (!room.sky || game.gun) && !lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
-        if (pack != PACK_OK && video) {
-            const ad_box b = pack_note(&p, now);
-            if (b.x1 > b.x0) now_b[n_now++] = b;
-        }
-        if (layer) {
-            const bool see = video && fr0g_hud_in_view();
-            quiet = n_now || glow_now ? 0 : quiet ? quiet : now;
-            if (see && (!quiet || now - quiet < 200000)) {
-                page = (page + 1) % LAY_PAGES;
-                part_px += put_page(page);
-                c2 = ar_now_us();
-                layer_show(page);
-                c3 = ar_now_us();
-            } else
-                layer_hide();   // menus, another picture size, or nothing to show
-        } else {
+        {
             ad_box dirty = {0, 0, 0, 0};
             for (int i = 0; i < n_now; i++)
                 dirty = ad_join(dirty, now_b[i]);
@@ -864,13 +748,12 @@ static void *show_proc(void *arg) {
         }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;
-        if (!layer)
-            pthread_mutex_unlock(&mx);
+        pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
-                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), layer ? "own layer" : room.cubes < 36 ? "big cubes" : "small cubes", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
+                      n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), "sprites", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
             if(room.sky && room.wheel) {
                 if(wheel_min<=wheel_max)
                     fr0g_note(AR_DIR "/show.txt","wheel CH%d %s %.3f..%.3f moves %u unlocked %d selected %s\n",
@@ -894,17 +777,6 @@ static void *show_proc(void *arg) {
     return NULL;
 }
 void pilot_faces(const uint8_t *art, const uint32_t *pal);   // fr0g_pilot.c
-// The monsters are Cheello's Voxel Doom. It isn't in the build: he copies the download into AR on the card, and the first start makes voxels.bin of it
-static void *pack_proc(void *arg) {
-    (void)arg;
-    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);   // behind everything: he may be flying
-    const char *bad = ai_import(pack_path, AR_DIR "/voxels.bin", &pack_done);
-    fr0g_note(AR_DIR "/show.txt", "voxel doom: %s, from %s\n", bad ? bad : "ready", pack_path);
-    pack_bad = bad;
-    __sync_synchronize();
-    pack = bad ? PACK_BAD : PACK_MADE;
-    return NULL;
-}
 static void load_faces(void) {   // the frog in the light of the muzzle flash, from the card: the app has no room for him
     FILE *f = fopen(AR_DIR "/faces.bin", "rb");
     if (!f)
@@ -935,9 +807,9 @@ void fr0g_ar_start(void) {
     ag_init(&game, &room.lens, GX0, 0, room.up, room.unit);   // the tracker's picture and the game's have the same pixels
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms, game.reach = room.reach;
-    game.hostile = room.hostile, game.race.off = room.no_race;
+    game.hostile = room.hostile;
     cowl_init();
-    game.grid = room.cubes, game.shade = room.shade, game.skin = room.skin;
+    game.shade = room.shade;
     for (int i = 0; i < room.nmon; i++)
         if (ag_add(&game, (ag_kind)room.mon_kind[i], room.mon[i], room.mon[i] + 3, room.mon[i][6])) {
             game.m[game.n - 1].wall = room.mon_wall[i], game.m[game.n - 1].turns = room.mon_turns[i], game.m[game.n - 1].any = room.mon_any[i], game.m[game.n - 1].through = room.mon_through[i], ag_size(&game, game.n - 1, room.mon_scale[i]);
@@ -962,17 +834,14 @@ void fr0g_ar_start(void) {
         return;
     }
     static const char *const CARD[] = {AR_DIR, "/mnt/extsd"};
-    const char *doom = ag_doom_load(CARD, 2, !room.voxels);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
-    pack = !room.voxels || ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
+    const char *doom = ag_doom_load(CARD, 2);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
     if (room.sky) ag_looks(&game);
-    fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", room.voxels ? "voxels" : ag_doom() ? "Doom's own" : "the free ones");
+    fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", ag_doom() ? "Doom's own" : "the free ones");
     fr0g_ar_snd_start();
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;
     fr0g_alive_start();
     pthread_t t;
     pthread_create(&t, NULL, show_proc, NULL);
-    if (pack == PACK_BUSY && !pthread_create(&t, NULL, pack_proc, NULL))
-        pthread_detach(t);
     LOGI("fr0g AR: %d markers, %d monsters", room.ntag, room.nmon);
 }

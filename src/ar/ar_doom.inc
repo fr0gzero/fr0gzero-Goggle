@@ -1,4 +1,4 @@
-/* Doom's own monsters, out of the Doom file on the player's card. Every frame becomes a model like Voxel Doom's, only flat: the sprite itself on a body of
+/* Doom's own monsters, out of the Doom file on the player's card. Every frame becomes a model: the sprite itself on a body of
  * cubes that bulges out a little. The shareware has five of them; the others then stay away, and a Baron is the boss */
 enum { DM_DIE_MS = 145, DM_LIE_MS = 900, DM_BURN_MS = 1100, DM_FINE = 4 };
 static bool dm_on;
@@ -45,25 +45,22 @@ static vx_frame *dm_frame(const aw_pic *a, const uint8_t *ix, float s, float flo
             if (x >= 0 && x < a->w) v->skin[j * F + i] = ix[y * a->w + x];
         }
     }
-    for (int t = 0; t < 2; t++) {   /* the cubes under it: whatever there is most of */
-        const int n = t ? 48 : 24, z = F / n, off = t ? 0 : VX_P;
-        uint8_t *px = v->px + off;
-        v->pic[t] = (ad_art){(uint8_t)n, px};
-        for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++) {
-                uint8_t many[256] = {0};
-                int full = 0, top = 0;
-                for (int j = 0; j < z; j++)
-                    for (int i = 0; i < z; i++) {
-                        const uint8_t c = v->skin[(y * z + j) * F + x * z + i];
-                        if (c && (full++, ++many[c] > many[top])) top = c;
-                    }
-                px[y * n + x] = (uint8_t)(full * 5 >= z * z * 2 ? top : 0);
-            }
-        ad_make_body(&v->pic[t], pal, (float)n * .24f, v->dep + off, v->lit + off);
-        ad_cubes(n, 7 * n / 24, v->dep + off, v->lit + off);
-        for (int i = 0; i < n * n; i++) v->lit[off + i] = (uint8_t)(11 + (v->lit[off + i] - 10) / 4);   /* the shading is in the sprite already */
-    }
+    enum { n = 48, z = F / n };
+    v->pic = (ad_art){n, v->px};
+    for (int y = 0; y < n; y++)   /* the cubes under it: whatever there is most of */
+        for (int x = 0; x < n; x++) {
+            uint8_t many[256] = {0};
+            int full = 0, top = 0;
+            for (int j = 0; j < z; j++)
+                for (int i = 0; i < z; i++) {
+                    const uint8_t c = v->skin[(y * z + j) * F + x * z + i];
+                    if (c && (full++, ++many[c] > many[top])) top = c;
+                }
+            v->px[y * n + x] = (uint8_t)(full * 5 >= z * z * 2 ? top : 0);
+        }
+    ad_make_body(&v->pic, pal, (float)n * .24f, v->dep, v->lit);
+    ad_cubes(n, 14, v->dep, v->lit);
+    for (int i = 0; i < n * n; i++) v->lit[i] = (uint8_t)(11 + (v->lit[i] - 10) / 4);   /* the shading is in the sprite already */
     return v;
 }
 static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
@@ -124,7 +121,7 @@ static int dm_monsters(aw_wads *w) {
     if (!n) return 0;
     dm_boss = models[A_SPIDER][0] ? A_SPIDER : models[A_CYBER][0] ? A_CYBER : A_BARON;
     if (dm_boss != A_SPIDER) dm_actor(w, A_SPIDER, dm_boss);
-    dm_on = vx_roster = true;
+    dm_on = true;
     return n;
 }
 /* somebody who isn't in this file sends the one who is most like him */

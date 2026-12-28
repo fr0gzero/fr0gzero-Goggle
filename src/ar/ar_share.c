@@ -39,7 +39,7 @@ static int kind_of(const char *k) { return k[0] == 'b' || !strncmp(k, "cy", 2) ?
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->cubes = 48, r->skin = true, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9, r->dvr_sound = 100;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9, r->dvr_sound = 100;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -62,6 +62,12 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->lead_us = (int)(v[0] * 1000);
         else if (sscanf(l, "dvr_sound %d", &id) == 1)
             r->dvr_sound = id < 0 ? 0 : id > 200 ? 200 : id;
+        else if (sscanf(l, "dvr_music %d", &id) == 1)
+            r->dvr_music = id != 0;
+        else if (sscanf(l, "music %d", &id) == 1)
+            r->music = id < 0 ? 0 : id > 200 ? 200 : id;
+        else if (sscanf(l, "tally %d", &id) == 1)
+            r->tally = id < 0 ? 0 : id;
         else if (sscanf(l, "flat %d", &id) == 1)
             r->flat = id != 0;
         else if (sscanf(l, "panels %d", &id) == 1)
@@ -72,8 +78,6 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->green = id != 0;
         else if (sscanf(l, "fireballs %d", &id) == 1)
             r->hostile = id != 0;
-        else if (sscanf(l, "cubes %d", &id) == 1)
-            r->cubes = id < 36 ? 24 : 48;
         else if (sscanf(l, "shade %d", &id) == 1)
             r->shade = id != 0;
         else if (!strncmp(l,"buddy ",6)) {
@@ -107,12 +111,6 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->wheel = id != 0;
         else if (sscanf(l, "marker_mm %d", &id) == 1 && id >= 60 && id <= 400)   // for the lines below it. The cube has its own
             half = (float)id * .0005f;
-        else if (sscanf(l, "voxels %d", &id) == 1)
-            r->voxels = id != 0;
-        else if (sscanf(l, "race %d", &id) == 1)
-            r->no_race = id == 0;
-        else if (sscanf(l, "skin %d", &id) == 1)
-            r->skin = id != 0;
         else if (sscanf(l, "osd_trigger %d", &id) == 1)
             r->osd_trigger = id < 0 ? 0 : id > 2 ? 2 : id;
         else if (sscanf(l, "gun %d", &id) == 1)

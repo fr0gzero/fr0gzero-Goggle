@@ -424,18 +424,8 @@ static inline int meet(const ad_body *b, uint32_t lim, int32_t s, int32_t t, int
     for (int k = steps, at = 255; k >= 0; k--, s += ds, t += dt, at -= fall) {
         if ((uint32_t)s >= lim || (uint32_t)t >= lim) continue;
         const int i = (t >> 16) * n + (s >> 16);
-        if (b->volume) {
-            /* Trace through actual occupied cells. The same samples drive hit tests.
-             * A wound clips the outer layers and replaces the cut surface colour. */
-            static const uint8_t depth[14]={18,36,54,72,91,109,127,145,163,182,200,218,236,255};
-            if(!px[i] || deep[i]<depth[steps==13?k:2*k+1]) continue;
-            uint8_t cell=b->volume[k*n*n+i];
-            if(!cell && px[i]<AD_GLOWS) continue;
-            *colour=px[i]>=AD_GLOWS ? px[i] : cell;
-        } else {
-            if (!px[i] || (deep[i] < at && k)) continue;
-            *colour=px[i];
-        }   /* on the wall itself anything in the picture counts: glows and sparks have no depth */
+        if (!px[i] || (deep[i] < at && k)) continue;
+        *colour = px[i];   /* on the wall itself anything in the picture counts: glows and sparks have no depth */
         *side = FRONT, *hs = s, *ht = t;
         if (deep[i] - at > fall && k < steps) {   /* came in below its top, so through a wall: the one between this cube and the one the ray was over before */
             const int32_t os = s - ds, ot = t - dt;
@@ -500,12 +490,12 @@ known:;
             pal[k][i] = 0xff000000u | (uint32_t)R << 16 | (uint32_t)G << 8 | (uint32_t)B;
         }
     }
-    const int steps = s->volume ? (n==48?13:6) : steps_for(f, n), fall = 254 / steps;
+    const int steps = steps_for(f, n), fall = 254 / steps;
     const uint32_t lim = (uint32_t)n << 16;
     const float N = (float)n * 65536.0f, per = 1 / (float)steps;
     static uint32_t line[4][2048];   /* one for each row that shares a look into the body: the picture on a cube's face is finer than that */
     const float mid = (float)(st - 1) * .5f;
-    const int32_t rim = (s->volume || !s->skin) && size >= 4.5f * (float)n ? (int32_t)(1.15f * N / size) : 0;   /* a cube big enough to see gets a light edge on top and a dark one below and to the right, a pixel wide */
+    const int32_t rim = !s->skin && size >= 4.5f * (float)n ? (int32_t)(1.15f * N / size) : 0;   /* a cube big enough to see gets a light edge on top and a dark one below and to the right, a pixel wide */
     int16_t run[1024][2];
     for (int y = b.y0; y < b.y1; y += st) {
         const float yc = (float)y + (float)(st - 1) * .5f;
@@ -588,7 +578,7 @@ known:;
     return b;
 }
 bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v) {
-    const int n = s->art->n, steps = s->volume ? (n==48?13:6) : steps_for(f, n);
+    const int n = s->art->n, steps = steps_for(f, n);
     float a, b, c, d;
     ad_flat_map(f->near.to, x, y, &a, &b), ad_flat_map(f->far.to, x, y, &c, &d);
     if (fabsf(a) > 4 || fabsf(b) > 4 || fabsf(c) > 4 || fabsf(d) > 4) return false;

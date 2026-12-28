@@ -1,6 +1,6 @@
 #pragma once
 #include "core/fr0g_target.h"
-// fr0gOS HUD internals shared between the themes (fr0g_hud.c = Science Teal LCARS, fr0g_gouache.c = gouache almanac)
+// fr0gOS HUD internals shared between the themes (fr0g_apex.c = Apex, fr0g_cab.c = Retro)
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -90,10 +90,6 @@ void aa_ring(f3cv_t *c, float cx, float cy, float r, float w, lv_color_t col, fl
 void aa_glow(f3cv_t *c, float x, float y, float r, lv_color_t col, float a);
 void aa_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col, float a);
 void aa_poly(f3cv_t *c, const float *xs, const float *ys, int n, float w, lv_color_t col, float a);
-void fr0g_pinball_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_pinball_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_scope_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_scope_tick(uint32_t ms, int64_t card_t, bool show);
 void fr0g_tlm_tick(uint32_t ms);
 void fr0g_tlm_crsf(const uint8_t *f, int len);
 void fr0g_modes_io(uint32_t ms, bool armed);   // 6.6g: the learned mode switches, read/written off the link
@@ -132,18 +128,6 @@ typedef struct {
 } fr0g_boot_t;
 extern fr0g_boot_t BOOT;
 
-void fr0g_gouache_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_gouache_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_amber_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_amber_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_arcade_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_arcade_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_swiss_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_swiss_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_pit_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_pit_tick(uint32_t ms, int64_t card_t, bool show);
-void fr0g_an_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_an_tick(uint32_t ms, int64_t card_t, int theme);   // 0 glass, 1 blueprint, 2 night vision, -1 off
 
 // battery colour ramp, all themes: base >= 3.70 V/cell, yellow >= 3.50, orange >= 3.30, red flashing below.
 // Runs on a smoothed cell voltage so a punch-out sag doesn't flash the colours.
@@ -186,8 +170,6 @@ void alert_make(alert_t *a, lv_obj_t *p, const lv_font_t *big, const lv_font_t *
 void alert_tick(alert_t *a, uint32_t ms, bool suppress, lv_color_t red, lv_color_t yel, lv_color_t ink);
 int fr0g_low_batt(void);          // 0 fine, 1 low, 2 critical
 bool fr0g_low_blink(uint32_t ms); // false = the "off" half of the low-battery blink
-void fr0g_navy_create(uint8_t fhd, lv_obj_t *parent);
-void fr0g_navy_tick(uint32_t ms, int64_t card_t, bool show);
 // ---- fr0gOS 4.1 boot console (fr0g_dos.c)
 #define DOS_COLS 60
 #define DOS_ROWS 20

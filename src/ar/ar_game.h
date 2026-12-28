@@ -71,8 +71,6 @@ typedef struct {
     uint32_t stag_at;                        /* staggering since: fly into it. 0 = no */
     uint32_t ram_ms;                         /* while it does: when it was last seen, where from the camera, and how fast that changes a second */
     float ram_r[3], ram_v[3];
-    uint32_t gate_ms, gate_at;               /* the opening it hangs in, for the lap times: when it was last in view; flown through, waiting to be sure */
-    float gate_r[3], gate_v[3];              /* from there to the camera: right, up, out. And how fast that changes a second */
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
 typedef enum { SKY_GUNS, SKY_BOSS, SKY_KEY, SKY_EXIT, SKY_OPEN } sky_phase;
@@ -145,8 +143,7 @@ typedef struct {
     uint32_t rng;
     struct { bool on; int wall; float a[3], b[3]; uint32_t at; } rocket;       /* on its way from a to b, always for AG_FLY_MS */
     struct { bool on; int wall; float p[3]; uint32_t at; } boom[2];
-    int grid;                                /* cubes across: 24 big ones, or 48 small ones */
-    bool shade, skin;                        /* a shadow on the wall; the fine sprite on the faces of the cubes */
+    bool shade;                              /* a shadow on the wall */
     bool hostile;                            /* they throw fireballs */
     ag_ball ball[AG_BALLS];
     int ball_wall;
@@ -157,9 +154,6 @@ typedef struct {
     ag_pool ram_gun;                         /* what that filled up; AG_HEALTH = nothing was needed */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
-    /* lap times: the openings are the gates. It starts by itself with the second one flown through, counted from the first; a lap is done when you are through
-     * the first again and have been through another since. AG_RACE_MS without a gate: it is over */
-    struct { bool off, on; int cand, first, last_gate, others, laps; uint32_t cand_at, from, last_at, lap, best, lap_ms; } race;
     ad_box hud_box[5];                       /* ammo counter, message, health, the warning, lap times: they sit still on the screen, so the tracker has to know */
     uint32_t cubes;                          /* loose cubes in the air, for the logs */
     ad_box gun_box;                          /* where the gun was drawn last frame, for the tracker; empty when it's away */
@@ -174,7 +168,6 @@ typedef struct {
 #define AG_BALL_HURTS 20
 #define AG_STAGGER 50                        /* percent of its health left: it staggers */
 #define AG_BOSS_STAGGER 25                   /* the boss: a lot less, and only flying into it finishes it */
-#define AG_RACE_MS 45000
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
 #define AG_RAM_M .35f                        /* metres from the camera to its middle: you have hit it */
 #define AG_RAM_MS 1500                       /* the words stay up this long */
@@ -204,7 +197,6 @@ typedef struct {
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */
 void ag_cast(ar_game *g,int i,int tag);
 void ag_looks(ar_game *g);                   /* once, after the model pack: monsters to stand in for the ones it doesn't have */
-const uint32_t *ag_item_icon(int slot);
 /* A predicted pose alone must never keep the game on screen outdoors. */
 static inline bool ag_visible(uint64_t *seen,uint64_t now,bool fresh_tag) {
     if(fresh_tag) *seen=now;
@@ -222,8 +214,7 @@ bool ag_can(const ar_game *g, ag_weapon w);   /* enough left for one shot */
 int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
-bool ag_voxels_load(const char *path);
-const char *ag_doom_load(const char *const *dirs, int n, bool monsters);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */
+const char *ag_doom_load(const char *const *dirs, int n);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */
 int ag_doom_boss(void);                      /* whose pictures and voice the boss has */
 bool ag_doom(void);                          /* the monsters are Doom's own */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */

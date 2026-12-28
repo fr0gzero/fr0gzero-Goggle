@@ -62,7 +62,6 @@ bool ag_sky_start(ar_game *g, int roof, int door) {
         m->home[k] += g->up[k] * (top - m->tall * (48 - BODY[AG_BOSS].top) / 48);
     g->sky.roof = roof;
     g->sky.door = door;
-    g->race.off = true;
     if (!g->respawn_ms) g->respawn_ms = 5000;
     sky_reset(g);
     return true;

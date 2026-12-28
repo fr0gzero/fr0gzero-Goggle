@@ -57,7 +57,7 @@ static bool dm_shot(aw_wads *w, int pic, const char *name) {   /* what flies: it
 static struct { bool shotgun, gat, rocket, super, boom, blood, fly; } dm_has;
 bool ag_doom(void) { return dm_on; }
 int ag_doom_boss(void) { return dm_boss; }
-const char *ag_doom_load(const char *const *dirs, int n, bool monsters) {
+const char *ag_doom_load(const char *const *dirs, int n) {
     static char names[80];
     aw_wads *w = aw_open(dirs, n);
     if (!w) return NULL;
@@ -84,7 +84,7 @@ const char *ag_doom_load(const char *const *dirs, int n, bool monsters) {
     dm_has.fly = fd_take(w, FD_BLUD + 3, "MISLA5");
     dm_has.boom = aw_has(w, "MISLD0");
     dm_has.blood = fd_take(w, FD_BLUD, "BLUDC0") & fd_take(w, FD_BLUD + 1, "BLUDB0") & fd_take(w, FD_BLUD + 2, "BLUDA0");
-    if (monsters) dm_monsters(w);
+    dm_monsters(w);
     aw_close(w);
     return names;
 }

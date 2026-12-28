@@ -55,20 +55,20 @@ typedef struct {
     int nsee;                  /* what can be seen from where, baked by bake_sight.py; 0 = everything from everywhere */
     float see[256][3];
     uint32_t see_mask[256];
-    int cubes;                 /* how many cubes tall a monster's picture is: 24 big ones or 48 small ones */
-    bool voxels;               /* Voxel Doom from the card, instead of the sprites in the game */
-    bool shade, skin;          /* the monsters throw a shadow on the wall; the sprite's own fine picture on the cubes */
+    bool shade;                /* the monsters throw a shadow on the wall */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     bool sky, wheel;
     int start_guns;                          // how many of the nine guns you have at the start, 2 to 9. Below 9, marker 08 gives you the next one
     int roof_id, exit_id;
-    bool no_race;              /* no lap times */
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     float reach;               /* metres: how close to fly to pick shells up */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;
     int dvr_sound;             /* the game's sound in the recording, percent; 0 = none */
+    int music;                 /* the level music from DOOM1.WAD, percent; 0 = none */
+    bool dvr_music;            /* and whether that is in the recording too */
+    int tally;                 /* so many kills in a flight, and Doom's level-complete screen comes up when you disarm; 0 = never */
     bool ok;
 } ar_room;
 bool ar_room_load(ar_room *r, const char *path);
