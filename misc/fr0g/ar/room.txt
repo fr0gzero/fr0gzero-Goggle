@@ -37,7 +37,7 @@ over 5 guard
 cube maw 240 300 300 300 48 49 50 51 52
 
 # the full game: the cube is marker 48, the locked door is marker 4
-sky 48 4
+sky 48
 # how many of the nine guns you start with. 2 = the chainsaw and the shotgun, and you find the rest
 start_guns 2
 # so many kills, and the boss comes. Shoot him down to half, go at him with the saw, shoot him down to the last tenth, and once more
@@ -63,7 +63,7 @@ tally 2
 
 # 0 = they don't shoot back
 fireballs 1
-respawn_ms 5000
+respawn_ms 10000
 reach 0.3
 gun 1
 flat 1

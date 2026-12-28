@@ -27,7 +27,7 @@ start_guns 2
 # kills until the boss comes
 boss_kills 10
 reach 0.3
-respawn_ms 5000
+respawn_ms 10000
 # the low bar at the bottom, ammo, guns and health: 1 = up with the gun, 2 = always, 0 = the small old numbers
 panels 1
 # markers are looked for in the picture's green: pink and blue ink are pale in black and white. 0 = in its brightness, as before
