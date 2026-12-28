@@ -68,6 +68,7 @@ typedef struct {
     float reach;               /* metres: how close to fly to pick shells up */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;
+    int dvr_sound;             /* the game's sound in the recording, percent; 0 = none */
     bool ok;
 } ar_room;
 bool ar_room_load(ar_room *r, const char *path);

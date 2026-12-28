@@ -20,6 +20,7 @@
 #include "vi2venc_live.h"
 #include "../ar/ar_share.h"
 #include "fr0g_ar_tap.h"
+#include "fr0g_ar_rec.h"
 
 void show_version(int argc, char *argv[]) {
     if ((argc > 1) && (strcmp(argv[1], "-v") == 0)) {
@@ -248,7 +249,25 @@ inline static bool record_isArecording(RecordContext_t *recCtx) {
     return record_isGoing(recCtx->vv) && recCtx->params.enableAudio;
 }
 
+// fr0gOS live AR: the game's sound. Which file it is for, and since when there is a picture in that
+static uint32_t ar_clock(void *context, uint32_t *base) {
+    RecordContext_t *r = (RecordContext_t *)context;
+    pthread_mutex_lock(&r->mutex);
+    const uint32_t gen = r->ff != NULL && r->arStream >= 0 && r->nbFramesTotal > 0 ? r->arGen : 0;
+    *base = r->arBase;
+    pthread_mutex_unlock(&r->mutex);
+    return gen;
+}
+static void ar_sound(void *context, uint8_t *data, int len, uint32_t gen, uint64_t pts) {
+    RecordContext_t *r = (RecordContext_t *)context;
+    pthread_mutex_lock(&r->mutex);
+    if (r->ff != NULL && r->arStream >= 0 && r->nbFramesTotal > 0 && r->arGen == gen)
+        ffpack_input(r->ff, r->arStream, data, len, true, pts);
+    pthread_mutex_unlock(&r->mutex);
+}
+
 void record_stop(RecordContext_t *recCtx) {
+    ar_rec_stop();
     if (recCtx->params.enableAudio) {
         bool aoplay = ai2ao_playing(recCtx->ao);
         ai2aenc_stop(recCtx->aa, !aoplay);
@@ -383,6 +402,8 @@ int record_start(RecordContext_t *recCtx) {
         }
         recCtx->nbAudioStreamIndex = streamIndex;
     }
+    recCtx->arStream = !recCtx->params.enableAudio && ar_rec_prepare() ? ar_rec_stream(ff) : -1;
+    recCtx->arGen++;
 
     recCtx->tickBegin = get_tickCount();
     recCtx->nbFramesTotal = 0;
@@ -456,6 +477,8 @@ int record_start(RecordContext_t *recCtx) {
     }
 
     ar_tap_start(recCtx->vv->viDev, recCtx->vv->viChn);   // fr0gOS live AR (only with /mnt/extsd/AR on the card)
+    if (recCtx->arStream >= 0)
+        ar_rec_start(recCtx, ar_clock, ar_sound);
     return SUCCESS;
 
 failed:
@@ -555,6 +578,8 @@ bool record_pack(RecordContext_t *recCtx) {
         }
         recCtx->nbAudioStreamIndex = streamIndex;
     }
+    recCtx->arStream = recCtx->arStream >= 0 ? ar_rec_stream(ff) : -1;
+    recCtx->arGen++;
 
     if (ffpack_start(ff) != 0) {
         goto failed;
@@ -608,6 +633,7 @@ int vv_onFrame(void *vvPtr, uint8_t *frameData, int frameLen, VencFrameType_e fr
             return 0;
         }
         recCtx->ptsBase = pts;
+        recCtx->arBase = (uint32_t)ar_now_us();
 
 #if (0)
         VencSpspps_t veHeader = {NULL, 0, false};

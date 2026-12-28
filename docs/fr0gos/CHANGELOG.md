@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.1 (test build)
+
+- **The boss fight.** While he is there nobody else is. Every other place has a backpack instead: fly within 85 cm of it for a fifth of a second and all your ammo is full, and it's back three seconds later. The cube gives no ammo any more, and nothing appears under it but the boss, and the key at the end.
+- **You finish him by flying through him.** Shooting wears him down to his last tenth. Then he staggers and stays that way until you go through him. Shooting a blue orb back at him still staggers him for eight seconds before that, and flying through him then takes most of his health.
+- **The game's sound is in the DVR recording**, straight from the game, without a microphone. `dvr_sound` in `room.txt` is how loud, 0 = off. If the goggles' own DVR audio is on, they record that instead.
+
 ## 10.0
 
 - **It's Doom now.** Monsters, guns, shots, blood, pick-ups, letters and sounds come straight out of the Doom file on the card. The release brings `DOOM1.WAD`, the shareware, which id Software lets anyone pass on: zombieman, shotgun guy, imp, demon and Baron of Hell, who is also the boss. Every monster walks, attacks, dies and is blown to bits like in Doom, and has its own voice.

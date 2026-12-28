@@ -102,6 +102,9 @@ typedef struct
     uint32_t nbFramesLive;
     uint64_t ptsBaseLive;
     VencSpspps_t spspps;
+
+    int      arStream;   // fr0gOS live AR: the game's sound in this file, -1 = none
+    uint32_t arGen, arBase;   // which file, and when its first picture came in
 } RecordContext_t;
 
 #ifdef __cplusplus

@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "ar/ar_cast.h"
+#include "ar/ar_ring.h"
 #include "ar/ar_share.h"
 #include "ar/ar_wad.h"
 
@@ -224,6 +225,7 @@ static void *player(void *arg) {
     static const char *const DEV[] = {"hw:audiocodec", "plughw:audiocodec", "default"};
     static int16_t buf[2 * CHUNK];
     int told = 0;
+    ar_ring *ring = ar_ring_open(AR_RING_PATH);   // the recorder takes it from here
     for (;;) {
         while (!live)
             usleep(50000);
@@ -248,8 +250,13 @@ static void *player(void *arg) {
         route(true);
         note("playing on %s", DEV[d]);
         int bad = 0;
+        if (ring)
+            for (int i = 0; i < 20; i++)   // what was in there before is over
+                ar_ring_put(ring, NULL, CHUNK, (uint32_t)ar_now_us());
         while (live && bad < 20) {
             fr0g_ar_snd_mix(buf, CHUNK);
+            if (ring)
+                ar_ring_put(ring, buf, CHUNK, (uint32_t)ar_now_us());
             const long w = a.writei(pcm, buf, CHUNK);
             if (w >= 0)
                 bad = 0;
@@ -258,6 +265,8 @@ static void *player(void *arg) {
         }
         if (bad >= 20)
             note("the sound card stopped taking sound"), sleep(3);
+        if (ring)
+            ar_ring_mark(ring, ring->w, (uint32_t)ar_now_us(), false);
         a.close(pcm);
         route(false);
     }

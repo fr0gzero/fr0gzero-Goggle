@@ -46,6 +46,9 @@ weapon_cycle 0
 # shoot with normal ELRS and Betaflight, read from the OSD. 0 = off, 2 = only the OSD
 osd_trigger 1
 
+# the game's sound in your DVR recordings, percent. 0 = off, up to 200. If the goggles' own DVR audio is on, they record that instead
+dvr_sound 100
+
 # 0 = Doom's own sprites, from the Doom file in AR (DOOM1.WAD, or your own DOOM2.WAD). 1 = Voxel Doom monsters, if you copied its download into AR
 voxels 0
 # 48 = small cubes, 24 = big ones (easier on the goggles)
