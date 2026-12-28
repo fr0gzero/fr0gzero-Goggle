@@ -157,10 +157,10 @@ static void dm_place(ar_game *g, int i) {
     if (m->life > 0 || m->free > 0) {
         const float under = m->life - .18f;   /* half a sheet of paper, and a little */
         const bool fly = flies(id);
-        float h = fly ? (id == A_CACO ? .85f : .60f) : fminf((float)dm_box[id].tall * 1.8f / 55, m->free > 0 ? 2 : under), foot = 0;
-        for (int k = 0; k < 10; k++, h *= .97f) {
+        float h = fly ? (m->spot == 3 ? 1.6f : id == A_CACO ? .85f : .60f) : fminf((float)dm_box[id].tall * 1.8f / 55, m->free > 0 ? 2 : under), foot = 0;
+        for (int k = 0; k < 20; k++, h *= .97f) {
             foot = m->life > 0 ? fly ? fmaxf(0, under - h) : 0 : -h / 2;
-            if (m->free <= 0 || dm_clear(id, h / (float)(l1 - t1 + 1), foot, m->life > 0 ? m->life : 0, m->free / 2)) break;
+            if (m->free <= 0 || dm_clear(id, h / (float)(l1 - t1 + 1), foot, m->life > 0 ? m->life : 0, m->free * (m->spot == 3 ? .45f : .5f))) break;
         }
         to = h * g->unit / (float)(l1 - t1 + 1), lift = foot * g->unit - to * (float)(47 - l1);
         for (int k = 0; k < 3; k++) m->home[k] = m->floor[k];

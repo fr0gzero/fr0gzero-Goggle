@@ -35,7 +35,7 @@ ar_share *ar_share_open(void) {
 }
 // the monsters' pictures, 48 rows each: how tall the whole picture is in metres, and the first and the last row with something in it. As in ar_game.c
 static const struct { float tall; int top, low; } BODY[8] = {{.36f, 0, 47}, {.85f, 13, 46}, {.85f, 13, 45}, {.75f, 4, 43}, {1, 3, 45}, {1.9f, 3, 47}, {2.1f, 3, 47}, {1.75f, 2, 46}};
-static int kind_of(const char *k) { return k[0] == 'b' || !strncmp(k, "cy", 2) ? 7 : k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : k[0] == 'z' ? 5 : k[0] == 'i' ? 6 : 1; }   // centipede, eye, maw, skull, guard, zombie, imp (Freedoom's serpent), boss (or cyber)
+static int kind_of(const char *k) { return !strcmp(k, "caco") ? 1 : k[0] == 'b' || !strncmp(k, "cy", 2) ? 7 : k[0] == 'c' ? 0 : k[0] == 'm' ? 2 : k[0] == 's' ? 3 : k[0] == 'g' ? 4 : k[0] == 'z' ? 5 : k[0] == 'i' ? 6 : 1; }   // centipede, eye, maw, skull, guard, zombie, imp (Freedoom's serpent), boss (or cyber)
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
@@ -143,6 +143,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
         } else if (strncmp(l, "ring ", 5) == 0 || strncmp(l, "gate ", 5) == 0) {   // a gate: the same, round an opening to fly through
             // ring <monster> <width> <height> <markers>: four round the monster (top left, top right, bottom left, bottom right) or two either side of it.
+            // "caco" and two sheets: always a Cacodemon, as big as fits between them
             // Metres between the middles of the sheets. Near enough is fine: the tracker works out where they really hang
             int m[4];
             const int n = sscanf(l, "%*s %15s %f %f %d %d %d %d", k, v, v + 1, m, m + 1, m + 2, m + 3) - 3;
@@ -156,7 +157,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
             const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
-            if (n == 2) r->mon_spot[r->nmon] = 2, r->mon_free[r->nmon] = fmaxf(.3f, v[0] * .96f - .25f);   // sheets of paper are 21 cm wide, and seldom hang quite as far apart as that
+            if (n == 2) r->mon_spot[r->nmon] = strcmp(k, "caco") ? 2 : 3, r->mon_free[r->nmon] = fmaxf(.3f, v[0] * .96f - .25f);   // sheets of paper are 21 cm wide, and seldom hang quite as far apart as that
             r->mon_through[r->nmon] = l[0] == 'g', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0;
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));

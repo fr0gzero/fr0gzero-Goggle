@@ -17,7 +17,9 @@ wall 8 guard 0.52 0.12 0 0
 
 # TWO SHEETS, full size against a wall. Only for monsters that stand. Metres: floor to the middle of the sheets, then middle to middle
 stand imp 1.60 1.5 16 17
-stand zombie 1.60 1.5 20 21
+
+# TWO SHEETS, full size against a wall, and always a big Cacodemon between them. Metres: middle to middle, then 0
+ring caco 1.5 0 20 21
 
 # TWO SHEETS, full size in a real doorway. Only for monsters that stand. You can fly through these, so never on a wall, window or glass
 door zombie 1.60 1.5 58 59

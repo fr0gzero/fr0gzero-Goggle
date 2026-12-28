@@ -35,6 +35,7 @@ fireballs 1
 # cube <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <underside>   a box hanging from the roof, the monster under it. Millimetres
 # box  <monster> <black> <width> <height> <depth> <front> <right> <back> <left> <top>         the same on the floor, the monster above it
 # monsters you can fly right through, for openings only (fr0gOS_fly_through_sheets.pdf). At half health they flash red: ram them. So do the ones on a box
+# ring caco 1.5 0 20 21   two sheets with always a Cacodemon between them, as big as fits
 # gate <monster> <width> <height> <markers>   like ring, one sheet either side of the opening
 # over <marker> <monster>                     like wall, the sheet over the opening
 # door <monster> <height> <gap> <left> <right>   as big as life, over a doorway: it stands on the floor under two sheets, and you can fly through it.

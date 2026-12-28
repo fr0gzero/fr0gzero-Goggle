@@ -39,7 +39,7 @@ typedef struct {
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
-    uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies */
+    uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies, 3 = a big Cacodemon */
     float free;                              /* between two sheets with this much room, metres; 0 = not */
     float life, floor[3];                    /* as big as life: metres from its markers down to the floor, and that spot on the floor. 0: hangs under its marker */
     bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */

@@ -8,6 +8,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 - **Doom's music**: the title tune until you arm for the first time, another level's song every flight, and the level-complete tune in between
 - Monsters stay exactly on their spot. They stand on the floor under a single sheet, as big as life, and fit between two sheets without covering them
 - Only what stands goes in a doorway, only what flies in a gap in the air
+- Sheets 20 and 21, full size on a wall: always a Cacodemon, as big as fits between them (`ring caco 1.5 0 20 21`)
 - Monsters are drawn with all of the screen's pixels, twice as fine as before
 - Being hit is a red pulse round the edge of the picture. No more cracks
 - Glory kills leave the picture clear, and you have to get closer for those and for pick-ups

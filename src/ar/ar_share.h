@@ -48,7 +48,7 @@ typedef struct {
     bool mon_turns[AR_MONS];        /* there is nothing behind it: it turns to look at you */
     bool mon_through[AR_MONS];      /* it hangs in an opening or in the air: you can fly right through it */
     float mon_life[AR_MONS];        /* more than 0: as big as life, feet on the floor, this many metres under the middle of its markers */
-    uint8_t mon_spot[AR_MONS];      /* who may be there: 0 = anybody, 1 = only what stands (a doorway), 2 = only what flies (a gap with nothing under it) */
+    uint8_t mon_spot[AR_MONS];      /* who may be there: 0 = anybody, 1 = only what stands (a doorway), 2 = only what flies (a gap with nothing under it), 3 = a big Cacodemon and nobody else */
     float mon_free[AR_MONS];        /* more than 0: between two sheets, with so many metres from paper to paper */
     bool mon_any[AR_MONS];          /* "any": another monster every time, or something for a gun */
     bool cycle;                     /* every move of the gun switch is one gun on; else each place of it is a gun */

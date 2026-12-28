@@ -31,13 +31,13 @@ static const uint8_t rotation[]={
 };
 static bool ag_here(int actor);
 static bool flies(int actor) { return actor==A_CACO || actor==A_SOUL; }
-static bool suits(const ag_monster *m,int actor) { return !m->spot || (m->spot==2)==flies(actor); }   /* nothing that stands hangs in the air, and a doorway is for what stands */
+static bool suits(const ag_monster *m,int actor) { return m->spot==3 ? actor==A_CACO : !m->spot || (m->spot==2)==flies(actor); }   /* nothing that stands hangs in the air, and a doorway is for what stands */
 static void next_actor(ag_monster *m) {
     static const uint8_t fly[]={A_CACO,A_SOUL};
-    const uint8_t *all=m->spot==2?fly:rotation;
-    const unsigned n=m->spot==2?sizeof fly:sizeof rotation;
+    const uint8_t *all=m->spot>=2?fly:rotation;
+    const unsigned n=m->spot>=2?sizeof fly:sizeof rotation;
     unsigned i=0;
-    if(m->actor==A_SOUL && m->spot!=2) return;   /* he keeps his hole in the door */
+    if(m->actor==A_SOUL && m->spot<2) return;   /* he keeps his hole in the door */
     while(i<n && all[i]!=m->actor) i++;
     for(unsigned k=1;k<=n;k++) {   /* only the ones there are pictures of */
         const int a=all[(i+k)%n];
@@ -67,7 +67,7 @@ void ag_cast(ar_game *g,int i,int tag) {
     if ((unsigned)tag>=sizeof by_tag || !by_tag[tag] || i<0 || i>=g->n) return;
     ag_monster *m=&g->m[i];
     m->actor=by_tag[tag];
-    if(!suits(m,m->actor)) m->actor=m->spot==2?A_CACO:A_ZOMBIE;
+    if(!suits(m,m->actor)) m->actor=m->spot>=2?A_CACO:A_ZOMBIE;
     m->any=false;
     m->hp=full_hp(m);
 }
