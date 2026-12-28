@@ -26,6 +26,7 @@ typedef struct {
     float size;
     bool ok;                        /* false also when seen from behind the wall */
 } ad_flat;
+ad_flat ad_place_card(float x, float y, float size, float ux, float uy, bool mirror);   /* a picture held up to the camera: it can be anywhere, any size and turned, but never bent */
 ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float feet[3], const float right[3], const float up[3], float tall);
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough);   /* rough: half the look-ups each way, for what is mostly hidden */
 /* The same monster as a body: it bulges out from the wall between two flat pictures of it, `far` on the wall and `near` as far out as it comes.

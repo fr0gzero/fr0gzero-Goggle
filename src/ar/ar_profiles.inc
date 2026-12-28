@@ -10,7 +10,7 @@ static const ag_profile enemy[A_ITEMS] = {
     [A_SHOT]     = {30,460,1,0,2500,5},
     [A_ZOMBIE]   = {20,430,1,0,2400,7},
     [A_IMP]      = {60,400,1,0,2000,12},
-    [A_SPIDER]   = {3000,360,6,115,1100,4},
+    [A_SPIDER]   = {4000,560,3,430,1700,16},   /* the boss, whoever plays him: three at a time */
     [A_HEAVY]    = {70,420,5,130,1850,4},
     [A_KNIGHT]   = {500,440,1,0,1950,18},
     [A_BARON]    = {1000,390,1,0,1700,22},
@@ -31,11 +31,15 @@ static const uint8_t rotation[]={
 };
 static bool ag_here(int actor);
 static bool flies(int actor) { return actor==A_CACO || actor==A_SOUL; }
-static bool suits(const ag_monster *m,int actor) { return m->spot==3 ? actor==A_CACO : !m->spot || (m->spot==2)==flies(actor); }   /* nothing that stands hangs in the air, and a doorway is for what stands */
+static bool big_one(int a) { return a==A_MANCUBUS || a==A_BARON || a==A_KNIGHT || a==A_ARACH; }
+static const uint8_t bigs[]={A_MANCUBUS,A_KNIGHT,A_ARACH,A_BARON};
+/* a doorway is eighty centimetres wide: these would be no bigger than dogs in it */
+static bool too_wide(int a) { return a==A_MANCUBUS || a==A_ARACH; }
+static bool suits(const ag_monster *m,int actor) { if(m->spot==5) return big_one(actor); if(m->spot<2 && m->through && too_wide(actor)) return false; return m->spot==3 ? actor==A_CACO : !m->spot || (m->spot==2)==flies(actor); }   /* nothing that stands hangs in the air, and a doorway is for what stands */
 static void next_actor(ag_monster *m) {
     static const uint8_t fly[]={A_CACO,A_SOUL};
-    const uint8_t *all=m->spot>=2?fly:rotation;
-    const unsigned n=m->spot>=2?sizeof fly:sizeof rotation;
+    const uint8_t *all=m->spot==5?bigs:m->spot>=2?fly:rotation;
+    const unsigned n=m->spot==5?sizeof bigs:m->spot>=2?sizeof fly:sizeof rotation;
     unsigned i=0;
     if(m->actor==A_SOUL && m->spot<2) return;   /* he keeps his hole in the door */
     while(i<n && all[i]!=m->actor) i++;
@@ -44,7 +48,7 @@ static void next_actor(ag_monster *m) {
         if(suits(m,a) && ag_here(a)) { m->actor=a; return; }
     }
 }
-static ag_pool ammo_for(int actor) {
+__attribute__((unused)) static ag_pool ammo_for(int actor) {
     switch(actor) {
     case A_ZOMBIE: case A_SPIDER: case A_HEAVY: case A_SS: return AG_BULLET;
     case A_CYBER: case A_REVENANT: case A_MANCUBUS: return AG_RKT;
@@ -59,15 +63,12 @@ void ag_cast(ar_game *g,int i,int tag) {
         [28]=A_CYBER,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
         [66]=A_DEMON,[67]=A_HEAVY,[68]=A_REVENANT,[69]=A_SS
     };
-    if(tag==8 && i>=0 && i<g->n) {   /* 08 hands out the guns, and when you have them all: ammo, health and berserk, in turn */
-        g->sky.supply=i+1;
-        g->m[i].any=false;
-        return;
-    }
+    if(i<0 || i>=g->n) return;
+    if(g->m[i].spot==4) { g->m[i].any=false; if(tag==8) g->sky.shop=i+1; return; }   /* things to pick up, and nobody. 08 is where the guns are */
     if ((unsigned)tag>=sizeof by_tag || !by_tag[tag] || i<0 || i>=g->n) return;
     ag_monster *m=&g->m[i];
     m->actor=by_tag[tag];
-    if(!suits(m,m->actor)) m->actor=m->spot>=2?A_CACO:A_ZOMBIE;
+    if(!suits(m,m->actor)) m->actor=m->spot>=2?A_CACO:A_KNIGHT;
     m->any=false;
     m->hp=full_hp(m);
 }

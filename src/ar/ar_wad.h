@@ -11,6 +11,7 @@ void aw_close(aw_wads *w);
 const char *aw_names(const aw_wads *w);                    /* "DOOM2.WAD DOOM1.WAD" */
 bool aw_has(const aw_wads *w, const char *name);
 bool aw_get(aw_wads *w, const char *name, aw_pic *o);
+bool aw_frame_side(aw_wads *w, const char *who, char frame, int side, aw_pic *o);
 bool aw_frame(aw_wads *w, const char *who, char frame, aw_pic *o);   /* a monster seen from the front: POSS, 'A' */
 bool aw_sound(aw_wads *w, const char *name, int8_t **v, int *n, int *rate);
 bool aw_raw(aw_wads *w, const char *file, const char *with, const char *name, uint8_t **b, uint32_t *n);   /* the bytes; the caller frees them */

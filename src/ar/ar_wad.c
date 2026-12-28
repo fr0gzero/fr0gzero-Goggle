@@ -111,13 +111,15 @@ bool aw_get(aw_wads *w, const char *name, aw_pic *o) {
     return false;
 }
 /* POSSA1 is frame A from the front, POSSA0 from everywhere, and SPIDA1D1 is A from the front and, turned round, D */
-bool aw_frame(aw_wads *w, const char *who, char frame, aw_pic *o) {
+/* side: 1 = from the front, then round him to his left, 45 degrees at a time, up to 8. Some sides are another one in the mirror */
+bool aw_frame_side(aw_wads *w, const char *who, char frame, int side, aw_pic *o) {
+    const char q = (char)('0' + side);
     memset(o, 0, sizeof *o);
     for (int i = 0; w && i < w->n; i++)
         for (int k = w->w[i].n - 1; k >= 0; k--) {
             const lump *l = &w->w[i].l[k];
             if (strncasecmp(l->name, who, 4)) continue;
-            const bool plain = l->name[4] == frame && (l->name[5] == '1' || l->name[5] == '0'), turned = l->name[6] == frame && (l->name[7] == '1' || l->name[7] == '0');
+            const bool plain = l->name[4] == frame && (l->name[5] == q || (side == 1 && l->name[5] == '0')), turned = l->name[6] == frame && (l->name[7] == q || (side == 1 && l->name[7] == '0'));
             if ((!plain && !turned) || !picture(w->w[i].f, *l, w->w[i].pal, o)) continue;
             if (!plain) {
                 for (int y = 0; y < o->h; y++)
@@ -128,6 +130,7 @@ bool aw_frame(aw_wads *w, const char *who, char frame, aw_pic *o) {
         }
     return false;
 }
+bool aw_frame(aw_wads *w, const char *who, char frame, aw_pic *o) { return aw_frame_side(w, who, frame, 1, o); }
 /* format 3, the rate, how many, 16 bytes of padding, the samples (0..255), 16 more */
 bool aw_sound(aw_wads *w, const char *name, int8_t **v, int *n, int *rate) {
     for (int i = 0; w && i < w->n; i++) {

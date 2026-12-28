@@ -9,6 +9,7 @@
  */
 #include "fr0g_ar_tap.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -189,9 +190,29 @@ static void *track_proc(void *arg) {
             if (v)
                 T.sh->motion = m;
             T.sh->wall = T.room.walls ? T.live->at : -1;
+            int sw = -1;
+            ar_motion two;
+            T.sh->sok = ar_live_side(T.live, &two, &sw);
+            if (T.sh->sok)
+                T.sh->side = two, T.sh->swall = sw;
             T.sh->valid = v, T.sh->pic = (uint32_t)t, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
             __sync_synchronize();
             T.sh->seq++;
+        }
+        if (T.sh && T.room.walls && T.n_track % 30 == 0) {   // twice a second: have the sheets turned out to hang somewhere else?
+            bool moved = false;
+            for (int i = 0; i < T.live->n && i < 64; i++) {
+                const ar_wall *w = &T.live->wall[T.live->group[i]];
+                const float *l = w->l[T.live->slot[i]];
+                if (w->m < 2 || w->m > AR_WM || (w->seen < 20 && !T.live->known[T.live->group[i]]))
+                    continue;
+                if (fabsf(T.sh->hang[i][0] - l[0]) + fabsf(T.sh->hang[i][1] - l[1]) + fabsf(T.sh->hang[i][2] - l[2]) > .012f)
+                    memcpy(T.sh->hang[i], l, 12), moved = true;
+            }
+            if (moved) {
+                __sync_synchronize();
+                T.sh->hung++;
+            }
         }
         T.n_track++;
         if (T.live->pose.state != AR_TRACKING)
@@ -220,7 +241,7 @@ static void report(void) {
     spread(f, "waiting for a frame", T.wait, T.ng);
     spread(f, "copy the picture and give the frame back", T.copy, T.ng);
     spread(f, "marker reader + tracker", T.work, T.nw);
-    fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d, put right by several markers %d times\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches, T.live->jumps);
+    fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d, put right by several markers %d times, half sheets %d, other wall taken %d, tilts put right %d\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches, T.live->jumps, T.live->halves, T.live->swaps, T.live->tilts);
     for (int g = 0; g < AR_WALL; g++) {   // where the sheets of a wall turned out to hang
         const ar_wall *w = &T.live->wall[g];
         if (w->m < 2 || !w->seen)
@@ -263,7 +284,18 @@ void ar_tap_start(int viDev, int viChn) {
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
     if (T.room.walls)
         ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false);
+    for (int i = 0; i < T.room.nmon && T.room.walls; i++) {   // whoever is nearest the crosshair counts: this is about where they are
+        const float up = T.room.unit;
+        float X[3] = {T.room.mon[i][0], T.room.mon[i][1], T.room.mon[i][2]};
+        if (T.room.mon_spot[i] == 4) X[0] = 0, X[1] = -.36f * up;
+        else if (T.room.mon_life[i] > 0) X[1] = (.9f - T.room.mon_life[i]) * up;
+        else if (T.room.mon_spot[i] >= 2) X[0] = X[1] = 0;
+        else if (T.room.mon_turns[i]) X[1] -= .2f * up;
+        ar_live_aim(T.live, T.room.mon_wall[i], X);
+    }
     T.sh = ar_share_open();
+    if (T.sh)
+        memset(T.sh->hang, 0, sizeof T.sh->hang), T.sh->sok = 0;
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);
     T.run = true;
@@ -284,7 +316,7 @@ void ar_tap_stop(void) {
     AW_MPI_VI_DisableVirChn(T.dev, T.chn);
     AW_MPI_VI_DestoryVirChn(T.dev, T.chn);
     if (T.sh)
-        T.sh->valid = 0;
+        T.sh->valid = 0, T.sh->sok = 0;
     report();
     for (int i = 0; i < 3; i++)
         free(T.buf[i]);

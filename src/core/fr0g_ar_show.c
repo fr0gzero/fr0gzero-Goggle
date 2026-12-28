@@ -187,10 +187,12 @@ static int spans(int y, const ad_box *a, int na, const ad_box *b, int nb, int16_
 // back somewhere else, twice a second (Tom, 28 Dec 2026, one marker). So a window stays open in everything we draw, just where the marker is
 static int16_t win[GH][2];           // on each row of the game's, from where to where; the same twice = no window
 static int win_y0, win_y1;
-static void window(const ar_se3 *pose, int wall) {
-    for (int y = win_y0; y < win_y1; y++)
-        win[y][0] = win[y][1] = 0;
-    win_y0 = GH, win_y1 = 0;
+static void window(const ar_se3 *pose, int wall, bool more) {   // more: another wall's as well
+    if (!more) {
+        for (int y = win_y0; y < win_y1; y++)
+            win[y][0] = win[y][1] = 0;
+        win_y0 = GH, win_y1 = 0;
+    }
     if (!pose)
         return;
     for (int m = 0; m < room.ntag; m++) {
@@ -243,6 +245,38 @@ static void window(const ar_se3 *pose, int wall) {
 #define DUSK 0xff14110fu   // the monsters' shadow: every second pixel, like a chessboard, so half the wall still shows
 // Doom's bar (fr0g_ar_cowl.c), in two halves. It lies low, behind the HUD and the gun, in front of everything else.
 // The game leaves its plane empty there, so whoever writes a row only has to fill the gaps with them
+static void spot_of(int wall, float X[3]) {   // the middle of whoever is at this wall now
+    X[0] = X[1] = X[2] = 0;
+    for (int i = 0; i < game.n; i++) {
+        const ag_monster *m = &game.m[i];
+        if (m->wall != wall || m->summoned || (room.sky && m->spot == 4) || (room.sky && i == game.sky.guard && game.sky.phase != SKY_GUNS) || (room.sky && i == game.sky.roof && game.sky.phase == SKY_GUNS))
+            continue;
+        for (int k = 0; k < 3; k++)
+            X[k] = m->home[k] + room.up[k] * m->tall * .5f;
+        return;
+    }
+    for (int k = 0; k < 3; k++)
+        X[k] = -.36f * room.up[k] * room.unit;
+}
+/* the sheets hang where the tracker has found them, not where the room file says: the holes for them go there, and whoever stands between two has that much room */
+static void sheets_moved(const ar_share *sh) {
+    float at[64][2] = {{0}};
+    for (int m = 0; m < room.ntag && m < 64; m++) {
+        const float *h = sh->hang[m], c = cosf(h[2]), s = sinf(h[2]);
+        float(*X)[3] = room.tag[m];
+        if (h[0] == 0 && h[1] == 0)
+            continue;
+        const float half = hypotf(X[1][0] - X[0][0], X[1][1] - X[0][1]) * .5f;
+        static const float S[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+        for (int k = 0; k < 4; k++)
+            X[k][0] = h[0] + half * (c * S[k][0] - s * S[k][1]), X[k][1] = h[1] + half * (s * S[k][0] + c * S[k][1]);
+        at[m][0] = h[0], at[m][1] = 1;
+    }
+    for (int a = 0; a < room.ntag && a < 64; a++)
+        for (int b = a + 1; b < room.ntag && b < 64; b++)
+            if (room.tag_wall[a] == room.tag_wall[b] && at[a][1] > 0 && at[b][1] > 0)
+                ag_room(&game, room.tag_wall[a], fmaxf(.3f, fabsf(at[a][0] - at[b][0]) * .98f / room.unit - .25f));
+}
 static bool cowl_on;
 static int cowl_drop = COWL_H;       // so far below their place: 0 = up, COWL_H = out of sight
 static bool cowl_at(int Y, int side, int a, int b, int *x0, int *x1, const uint32_t **px) {   // what they have on screen row Y between a and b
@@ -578,8 +612,10 @@ static void *show_proc(void *arg) {
             usleep(500);
             continue;
         }
-        ar_motion m = {0};
+        ar_motion m = {0}, m2 = {0};
         if (!stalled) m=sh->motion;
+        const int wall2 = !stalled && sh->sok ? (int)sh->swall : -1;
+        if (wall2 >= 0) m2 = sh->side;
         const bool v = !stalled && sh->valid, detected=!stalled && sh->tags>0;
         const int wall = stalled ? -1 : sh->wall;
         __sync_synchronize();
@@ -592,22 +628,35 @@ static void *show_proc(void *arg) {
         const bool fresh=v && now-m.t<90000 && !lights_off;
         const bool active=!room.sky || ag_visible(&last_tag,now,news && detected && fresh);
         const bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
-        static ar_steady steady;   // follows the spot where this wall's monster hangs
+        static ar_steady follow[2];   // follow the spot where a wall's monster stands: the wall that counts, and the other one in view
+        static int follow_wall[2] = {-1, -1};
+        static uint32_t hung;
+        if (news && sh->hung != hung)
+            hung = sh->hung, sheets_moved(sh);
+        if (follow_wall[0] != wall && follow_wall[1] == wall) {   // they have changed places: each goes on where it was
+            const ar_steady t = follow[0];
+            follow[0] = follow[1], follow[1] = t, follow_wall[1] = follow_wall[0], follow_wall[0] = wall, steady_wall = wall;
+        }
+#define steady follow[0]
         const uint64_t lead = (uint64_t)room.lead_us;
         if (ok) {
-            float X[3] = {0, 0, 0};
-            for (int i = 0; i < game.n; i++)
-                if (game.m[i].wall == wall && !game.m[i].summoned) {   // the middle of whoever is there now
-                    for (int k = 0; k < 3; k++)
-                        X[k] = game.m[i].home[k] + room.up[k] * game.m[i].tall * .5f;
-                    break;
-                }
+            float X[3];
+            spot_of(wall, X);
             if (steady_wall != wall)
-                steady.on = false, steady_wall = wall;
+                steady.on = false, steady_wall = follow_wall[0] = wall;
             if (news)
                 ar_steady_step(&steady, &m.p, m.t, X);
         } else
             steady.on = false;
+        if (wall2 >= 0 && wall2 != wall && !lights_off) {
+            float X[3];
+            spot_of(wall2, X);
+            if (follow_wall[1] != wall2)
+                follow[1].on = false, follow_wall[1] = wall2;
+            if (news)
+                ar_steady_step(&follow[1], &m2.p, m2.t, X);
+        } else if (wall2 != wall)
+            follow[1].on = false;
         if (!due)
             continue;   // the tracker was late, that picture has been drawn already: it only counts for the next one
         ticked = tick, t_draw = now;
@@ -634,6 +683,11 @@ static void *show_proc(void *arg) {
             behind += old > 0;
             if (!ar_steady_next(&steady, old + (delay < 2 ? 2 : (int)(delay + .5f)), &pose))
                 ar_motion_at(&m, now + lead, &pose);
+        }
+        {
+            const int old = clock ? (int)((tick - (uint32_t)m2.t + 8333) / 16667) : 0;
+            game.side_on = room.sky && ok && wall2 >= 0 && wall2 != wall && follow[1].on && now - m2.t < 90000 && ar_steady_next(&follow[1], old + (delay < 2 ? 2 : (int)(delay + .5f)), &game.spose);
+            game.swall = wall2;
         }
         if (!stalled && sh->frames != live_n)
             live_n = sh->frames, t_live = now;
@@ -724,7 +778,9 @@ static void *show_proc(void *arg) {
         } else ag_frame(&game, (uint32_t)(now / 1000), ok ? &pose : NULL, trig, GW / 2, AR_AIM_Y(GH), &p);
         for (n_hi = 0; n_hi < game.nhi; n_hi++)
             hi_now = ad_join(hi_now, hi_b[n_hi] = game.hi_box[n_hi]);
-        window(ok ? &pose : game.ghost ? &game.gpose : NULL, ok ? wall : game.gwall);
+        window(ok ? &pose : game.ghost ? &game.gpose : NULL, ok ? wall : game.gwall, false);
+        if (game.side_on)
+            window(&game.spose, game.swall, true);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
         if (clock) {
@@ -743,7 +799,7 @@ static void *show_proc(void *arg) {
         bool red;
         glow_now = game.gun && ok ? ag_flash(&game, (uint32_t)(now / 1000), &red) : 0;
         if (glow_now)
-            glow_c = red ? 0xffd81410u : 0xffffd23fu;
+            glow_c = red ? 0xffd81410u : 0xffffe08au;
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
         if (ready)
@@ -946,7 +1002,7 @@ void fr0g_ar_start(void) {
             if (room.mon_life[i] > 0) ag_life(&game, game.n - 1, room.mon_life[i]);
         }
     if (room.sky) {
-        game.sky.start = room.start_guns;
+        game.sky.start = room.start_guns, game.sky.need = room.boss_kills;
         int roof = -1, door = -1;
         for (int i = 0; i < game.n; i++)
             for (int j = 0; j < room.ntag; j++) {

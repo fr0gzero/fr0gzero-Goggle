@@ -8,7 +8,7 @@
 /* the crosshair, and where the shots go: this much of the picture's height below its middle. h: how many rows the picture has */
 #define AR_AIM_DROP 15
 #define AR_AIM_Y(h) ((h) / 2 + (h) * AR_AIM_DROP / 100)
-#define AR_MAGIC      0x46524736u
+#define AR_MAGIC      0x46524737u
 typedef struct {
     uint32_t magic;
     /* tracker -> HUD. seq is odd while being written */
@@ -16,6 +16,11 @@ typedef struct {
     ar_motion motion;
     int32_t wall;              /* which marker the position is for, when each is a wall of its own; -1 = one room */
     uint32_t valid, frames, tags, track_us, wait_us, period_us;
+    ar_motion side;            /* a second wall in view, and where the camera is by that one */
+    int32_t swall;
+    uint32_t sok;
+    float hang[64][3];         /* where each sheet hangs on its wall: x, y, turn. Learned from pictures with two of them in it */
+    uint32_t hung;             /* goes up when they change */
     /* HUD -> tracker: where we drew lately, in 1280 x 720 pixels, so it isn't followed as scenery */
     volatile uint32_t box_seq;
     int16_t box[6][4];
@@ -48,7 +53,7 @@ typedef struct {
     bool mon_turns[AR_MONS];        /* there is nothing behind it: it turns to look at you */
     bool mon_through[AR_MONS];      /* it hangs in an opening or in the air: you can fly right through it */
     float mon_life[AR_MONS];        /* more than 0: as big as life, feet on the floor, this many metres under the middle of its markers */
-    uint8_t mon_spot[AR_MONS];      /* who may be there: 0 = anybody, 1 = only what stands (a doorway), 2 = only what flies (a gap with nothing under it), 3 = a big Cacodemon and nobody else */
+    uint8_t mon_spot[AR_MONS];      /* who may be there: 0 = anybody, 1 = only what stands (a doorway), 2 = only what flies (a gap with nothing under it), 3 = a big Cacodemon and nobody else, 4 = nobody, things to pick up (full game) */
     float mon_free[AR_MONS];        /* more than 0: between two sheets, with so many metres from paper to paper */
     bool mon_any[AR_MONS];          /* "any": another monster every time, or something for a gun */
     bool cycle;                     /* every move of the gun switch is one gun on; else each place of it is a gun */
@@ -62,6 +67,7 @@ typedef struct {
     bool hostile;              /* fireballs */
     bool sky, wheel;
     int start_guns;                          // how many of the nine guns you have at the start, 2 to 9. Below 9, marker 08 gives you the next one
+    int boss_kills;                          // so many, and he comes
     int roof_id, exit_id;
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     float reach;               /* metres: how close to fly to pick shells up */

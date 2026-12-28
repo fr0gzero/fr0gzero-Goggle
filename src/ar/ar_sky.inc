@@ -1,24 +1,29 @@
 /* Sky Cube. Game state and pixel art only. All distances below are virtual. */
 #define SKY_RAGE_MS 12000u
-/* Marker 08 measures range to the floating weapon, independent of the roof cube. */
-#define SKY_WEAPON_REACH_M 0.55f
-#define SKY_WEAPON_RESET_M 0.90f
-#define SKY_GIFT_MS 8000u     /* so long until the next thing is there */
+#define SKY_REACH_M .55f      /* so near to pick something up, */
+#define SKY_AWAY_M .95f       /* and so far away, or out of sight, before there is anything new */
+#define SKY_GIFT_MS 6000u     /* so long until the next thing is there */
+#define SKY_NEED 10           /* kills until the boss comes */
+#define SKY_HALF 50           /* percent of his health: he staggers for the first time, */
+#define SKY_LOW 10            /* and for the last */
 static void eye_at(const ar_se3 *p, float c[3]);
+static bool sky_store(const ar_game *g, int i) { return g->sky.on && g->m[i].spot == 4; }   /* a place with things */
 static bool sky_hide(const ar_game *g, int i) {
     const sky_state *s = &g->sky;
     if (!s->on) return false;
     if (s->phase == SKY_OPEN) return true;
-    if (i+1==s->supply) return true;
+    if (sky_store(g, i)) return true;
     if (i == s->roof) return s->phase != SKY_BOSS;
-    if (s->phase == SKY_BOSS) return true;   /* the other places are ammo stations now */
+    if (s->phase == SKY_BOSS) return true;   /* he fights alone. Everywhere else there are things to pick up */
+    if (i == s->guard) return s->phase != SKY_GUNS;
     if (i == s->door && s->phase >= SKY_KEY) return true;
     return g->m[i].kind == AG_BOSS;
 }
 static void sky_reset(ar_game *g) {
     sky_state *s = &g->sky;
     const int roof = s->roof, door = s->door, start = s->start>2 ? s->start : 2;
-    *s = (sky_state){.on=true, .roof=roof, .door=door, .start=start, .unlocked=start, .base_n=s->base_n, .supply=s->supply};
+    const float U[3] = {s->under[0], s->under[1], s->under[2]};
+    *s = (sky_state){.on=true, .roof=roof, .door=door, .guard=s->guard, .shop=s->shop, .start=start, .unlocked=start, .base_n=s->base_n, .need=s->need, .under={U[0], U[1], U[2]}};
     g->n=s->base_n;
     g->dial.at=0; g->dial.source=0;
     g->want=false;
@@ -39,6 +44,7 @@ static void sky_reset(ar_game *g) {
         m->hp = full_hp(m);
         m->ram_ms = m->stag_at = m->zap_at = m->fire_at = m->wind_at = 0;
         m->hurt_at = m->dead_at = m->drop_at = m->shown_at = m->nhit = 0;
+        m->turn_ms = 0, m->rot = 0;
         m->beam = m->vis = m->burnt = m->lean = m->squash = m->lean_v = m->squash_v = 0;
         m->gibbed = m->rammed = m->treat = false;
         go_clear(&WOUND[i]);
@@ -53,6 +59,7 @@ bool ag_sky_start(ar_game *g, int roof, int door) {
     ag_monster *m = &g->m[roof];
     if (m->home[1] >= 0) return false; /* reject a floor box */
     const float top = m->tall * (48 - BODY[m->kind].top) / 48;
+    for (int k = 0; k < 3; k++) g->sky.under[k] = m->home[k] + g->up[k] * top;
     m->kind = AG_BOSS;
     m->actor=A_SPIDER;
     g->sky.base_n=g->n;
@@ -62,24 +69,26 @@ bool ag_sky_start(ar_game *g, int roof, int door) {
         m->home[k] += g->up[k] * (top - m->tall * (48 - BODY[AG_BOSS].top) / 48);
     g->sky.roof = roof;
     g->sky.door = door;
+    g->sky.guard = -1;
+    if (g->sky.need < 1) g->sky.need = SKY_NEED;
+    if (g->n < AG_MAX) {   /* until the boss comes, one of the big ones keeps his place under the box */
+        ag_monster *b = &g->m[g->n];
+        *b = *m, b->kind = AG_GUARD, b->actor = A_MANCUBUS, b->spot = 5, b->through = b->turns = true, b->life = b->free = 0, b->dressed = 0;
+        g->sky.guard = g->n++, g->sky.base_n = g->n;
+    }
     if (!g->respawn_ms) g->respawn_ms = 5000;
     sky_reset(g);
     return true;
 }
-static bool sky_ready(const sky_state *s) {
-    return s->phase==SKY_GUNS && !s->supplied && (s->unlocked<AG_WEAPONS || (s->supply && s->stocked));
-}
-static void supply_point(const ar_game *g,float X[3]) {
-    const ag_monster *m=&g->m[g->sky.supply-1];
-    for(int k=0;k<3;k++) X[k]=m->home[k]+m->tall*.5f*g->up[k];
-}
-/* The boss. Shooting only wears him down: at the end he staggers and stays that way until you fly through him */
-#define SKY_LOW 10   /* percent of his health */
+/* The boss. Shooting only wears him down: at half he staggers, and stays that way until you have been at him with the saw. Then he goes on, a wreck, until there
+ * is a tenth left, and the second time is the end of him */
 #define SKY_PACK_M .55f
 #define SKY_PACK_MS 200u
 #define SKY_PACK_BACK_MS 3000u
 static bool sky_boss(const ar_game *g, const ag_monster *m) { return g->sky.on && m == &g->m[g->sky.roof]; }
-static bool sky_low(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_BOSS && g->m[g->sky.roof].hp * 100 <= enemy[A_SPIDER].hp * SKY_LOW; }
+static int sky_floor(const ar_game *g) { return enemy[A_SPIDER].hp * (g->sky.cuts ? SKY_LOW : SKY_HALF) / 100; }   /* shots can't take him below this */
+static bool sky_low(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_BOSS && g->m[g->sky.roof].hp <= sky_floor(g); }
+static void sky_hold(const ar_game *g, ag_monster *m) { if (sky_boss(g, m) && m->hp < sky_floor(g)) m->hp = sky_floor(g); }
 /* everybody else leaves when he comes, and is back a moment after he has gone */
 static void sky_clear(ar_game *g, uint32_t ms) {
     for (int i = 0; i < g->n; i++) {
@@ -91,13 +100,14 @@ static void sky_clear(ar_game *g, uint32_t ms) {
         m->treat = m->rage_drop = false, m->vis = 0;
     }
 }
-static bool sky_angry(const ar_game *g) {
-    return g->sky.on && g->sky.phase == SKY_BOSS && g->m[g->sky.roof].hp * 5 < enemy[A_SPIDER].hp;
+static bool sky_angry(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_BOSS && g->sky.cuts; }
+static float turn_speed(const ar_game *g, const ag_monster *m) {   /* radians a second */
+    return !g->sky.on ? 3.5f : sky_boss(g, m) ? (sky_angry(g) ? .75f : .55f) : .45f;
 }
 static void sky_kill(ar_game *g, int i, int gun, uint32_t ms) {
     sky_state *s = &g->sky;
+    (void)gun;
     if (!s->on || g->down) return;
-    if (i+1==s->supply) return;
     if (i == s->roof) {
         s->phase = SKY_KEY;
         s->phase_at = ms;
@@ -106,14 +116,14 @@ static void sky_kill(ar_game *g, int i, int gun, uint32_t ms) {
         memset(g->ball,0,sizeof g->ball);
         return;
     }
-    if (s->phase != SKY_GUNS || (unsigned)gun >= AG_WEAPONS || !owns(g,gun)) return;
-    s->credited |= 1u << gun;
-    if (s->credited == (1u<<AG_WEAPONS)-1) {
+    if (s->phase != SKY_GUNS) return;
+    if (++s->kills >= s->need) {
         s->phase = SKY_BOSS;
         s->phase_at = ms;
         s->rage_at = 0;
-        s->pack = 0, memset(s->taken, 0, sizeof s->taken);
-        memcpy(g->ammo,LOAD,sizeof LOAD);
+        s->cuts = 0, s->chip_hp = g->m[s->roof].hp = full_hp(&g->m[s->roof]);
+        g->m[s->roof].turn_ms = 0;
+        sky_clear(g, ms);
         say(g,AGE_ROAR);
     }
 }
@@ -124,76 +134,110 @@ static bool sky_near(const ar_game *g, const ar_se3 *pose, const float X[3], flo
     return d < reach*reach*g->unit*g->unit && ar_project(&g->lens,pose,X,&u,&v) &&
         u >= 0 && u < 480 && v >= 0 && v < 360;
 }
-static void pack_point(const ar_game *g, int i, float X[3]) {
-    const ag_monster *m = &g->m[i];
-    for (int k = 0; k < 3; k++) X[k] = m->home[k] + m->tall * .5f * g->up[k];
-}
-/* The boss is here: there is a backpack at every other place, and it fills up everything. Back again soon after */
-static void packs_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
+/* Another gun: the next one you haven't got, loaded, and in your hands */
+static void sky_gun(ar_game *g, uint32_t ms) {
     sky_state *s = &g->sky;
-    for (int i = 0; i < g->n; i++) {
-        if (i != s->roof && (g->m[i].alive || g->m[i].drop_at)) { sky_clear(g, ms); break; }   /* and nobody else */
+    if (s->unlocked >= AG_WEAPONS) return;
+    g->next = (ag_weapon)AG_ORDER[s->unlocked++];
+    g->ammo[GUN[g->next].pool] = LOAD[GUN[g->next].pool];
+    s->wheel_set = false;   /* in his hands until he turns the wheel */
+    g->flip_at = s->new_at = ms ? ms : 1;
+    say(g, AGE_BOX);
+}
+/* how full are the guns you have? the emptiest pool, and how full that is */
+static float sky_ammo(const ar_game *g, int *pool) {
+    float least = 1;
+    int p = AG_SHELL;
+    for (int w = 0; w < AG_WEAPONS; w++) {
+        if (w == AG_SAW || !owns(g, w)) continue;
+        const float q = (float)g->ammo[GUN[w].pool] / (float)LOAD[GUN[w].pool];
+        if (q < least) least = q, p = GUN[w].pool;
     }
-    for (int i = 0; i < s->base_n; i++) if (s->taken[i] && ms - s->taken[i] >= SKY_PACK_BACK_MS) s->taken[i] = 0;
-    g->over_at = g->down ? g->over_at : 0;   /* there is always more to be had */
-    int near = 0;
-    if (g->gun && !g->down && pose && memcmp(g->ammo, LOAD, sizeof LOAD)) {
-        float c[3], best = SKY_PACK_M * SKY_PACK_M * g->unit * g->unit;
-        eye_at(pose, c);
-        for (int i = 0; i < s->base_n; i++) {
-            if (i == s->roof || g->m[i].wall != g->wall || g->m[i].wall == g->m[s->roof].wall || s->taken[i]) continue;
-            float X[3], d = 0;
-            pack_point(g, i, X);
-            for (int k = 0; k < 3; k++) d += (c[k] - X[k]) * (c[k] - X[k]);
-            if (d < best) best = d, near = i + 1;
-        }
+    if (pool) *pool = p;
+    return least;
+}
+/* What do you need most? Each place gives another one of those, so there is a choice. gun: this is where the guns are */
+static int sky_wish(const ar_game *g, int nth, bool gun) {
+    int w[8], n = 0;
+    const bool guns = g->sky.unlocked < AG_WEAPONS;
+    const float ammo = sky_ammo(g, NULL);
+    if (g->hp <= 35) w[n++] = GIFT_HEALTH;
+    if (gun && guns && !(g->hp <= 35 && nth == 0)) return GIFT_GUN;
+    if (ammo < .3f) w[n++] = GIFT_AMMO;
+    if (guns) w[n++] = GIFT_GUN;
+    if (g->hp <= 70 && g->hp > 35) w[n++] = GIFT_HEALTH;
+    if (ammo < .8f && ammo >= .3f) w[n++] = GIFT_AMMO;
+    if (!n) {
+        if (g->hp < 100) w[n++] = GIFT_HEALTH;
+        if (ammo < 1) w[n++] = GIFT_AMMO;
+        w[n++] = g->sky.phase == SKY_BOSS ? GIFT_NONE : GIFT_RAGE;
     }
-    if (near) {
-        if (s->pack != near) s->pack = near, s->pack_at = ms;
-        s->pack_seen = ms;
-        if (ms - s->pack_at < SKY_PACK_MS) return;
+    return w[nth % n];
+}
+static void sky_give(ar_game *g, int what, uint32_t ms) {
+    sky_state *s = &g->sky;
+    if (what == GIFT_GUN) sky_gun(g, ms);
+    if (what == GIFT_GUN || what == GIFT_AMMO) {   /* there is ammo in the box with the gun as well */
         memcpy(g->ammo, LOAD, sizeof LOAD);
-        s->taken[near - 1] = s->refill_at = ms ? ms : 1;
-        s->pack = 0;
-        say(g, AGE_BOX);
-    } else if (s->pack && (ms - s->pack_seen > 250 || g->down)) s->pack = 0;   /* a marker lost for a moment doesn't matter */
+        if (what == GIFT_AMMO) s->refill_at = ms ? ms : 1, say(g, AGE_BOX);
+    } else if (what == GIFT_HEALTH) g->hp = 100, g->got = AG_HEALTH, g->got_amount = 0, g->got_at = ms ? ms : 1, say(g, AGE_BOX);
+    else if (what == GIFT_RAGE) s->rage_at = ms ? ms : 1, g->charge_at = 0, g->want = false, say(g, AGE_ROAR);
+}
+static void store_point(const ar_game *g, int i, float X[3]) {   /* under a sheet with things: right below it, and a little out from the wall. Anywhere else: where he stands */
+    const ag_monster *m = &g->m[i];
+    float o[3];
+    side_of(g, m, o);
+    for (int k = 0; k < 3; k++) X[k] = sky_store(g, i) ? (o[k] * .16f - g->up[k] * .36f) * g->unit : m->home[k] + m->tall * .5f * g->up[k];
+}
+static bool store_open(const ar_game *g, int i) {   /* are there things here at all just now? */
+    if (i == g->sky.roof || i == g->sky.guard || i >= g->sky.base_n) return false;
+    return sky_store(g, i) ? g->sky.phase != SKY_OPEN : g->sky.phase == SKY_BOSS;
+}
+/* The places with things: every sheet by itself on a wall; and while the boss is there, all the others too */
+static void stores_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
+    sky_state *s = &g->sky;
+    float c[3] = {0};
+    if (pose) eye_at(pose, c);
+    int nth = 0;
+    for (int i = 0; i < s->base_n; i++) {
+        if (!store_open(g, i)) { s->place[i].what = GIFT_NONE, s->place[i].at = 0; continue; }
+        const int me = nth++;
+        const bool here = g->gun && !g->down && pose && g->wall == g->m[i].wall;
+        float d = 99;
+        if (here) {
+            float X[3], q = 0;
+            store_point(g, i, X);
+            for (int k = 0; k < 3; k++) q += (c[k] - X[k]) * (c[k] - X[k]);
+            d = sqrtf(q) / g->unit;
+            if (d < SKY_AWAY_M) s->place[i].seen = ms;
+        }
+        s->place[i].near = s->place[i].seen && ms - s->place[i].seen < 500;
+        const bool boss_ = s->phase == SKY_BOSS;
+        if (s->place[i].taken && (ms - s->place[i].taken < (boss_ ? SKY_PACK_BACK_MS : SKY_GIFT_MS) || (s->place[i].near && !boss_))) { s->place[i].at = 0; continue; }
+        s->place[i].taken = 0;
+        if (!s->place[i].near && (!s->place[i].look || ms - s->place[i].look > 400)) {   /* it follows what you need, but never changes under your nose */
+            s->place[i].look = ms ? ms : 1;
+            s->place[i].what = (uint8_t)sky_wish(g, me, i + 1 == s->shop);
+        }
+        if (d < SKY_REACH_M && s->place[i].what != GIFT_NONE) {
+            if (!s->place[i].at) s->place[i].at = ms ? ms : 1;
+            if (ms - s->place[i].at < SKY_PACK_MS) continue;
+            const int what = s->place[i].what;
+            sky_give(g, what, ms);
+            s->place[i].taken = ms ? ms : 1, s->place[i].what = GIFT_NONE, s->place[i].at = s->place[i].look = 0;
+        } else s->place[i].at = 0;
+    }
 }
 static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
     sky_state *s = &g->sky;
     if (!s->on) return;
-    if (s->phase == SKY_BOSS) { s->touching = false; packs_step(g, pose, ms); return; }
-    if (s->rage_at && ms-s->rage_at >= SKY_RAGE_MS) s->rage_at = 0;
-    /* Only one pickup per approach. Brief tracking gaps do not restock it. */
-    if(s->supply && s->phase==SKY_GUNS) {
-        float X[3];
-        supply_point(g,X);
-        bool here=g->gun && !g->down && pose && g->wall==g->m[s->supply-1].wall;
-        if(here && sky_near(g,pose,X,SKY_WEAPON_RESET_M)) s->supply_seen=ms;
-        else if(ms-s->supply_seen>=800) s->supplied=false;
-        s->stocked=!s->gift_at || ms-s->gift_at>=SKY_GIFT_MS;
-        if(s->unlocked>=AG_WEAPONS && !s->supply_at) {   /* nothing you have no use for */
-            if(s->gift==0 && !memcmp(g->ammo,LOAD,sizeof LOAD)) s->gift=1;
-            if(s->gift==1 && g->hp>=100) s->gift=2;
-        }
-        if(sky_ready(s) && here && sky_near(g,pose,X,SKY_WEAPON_REACH_M)) {
-            if(!s->supply_at) s->supply_at=ms;
-            if(ms-s->supply_at>=250) {
-                s->supplied=true;
-                s->supply_at=0;
-                if(s->unlocked<AG_WEAPONS) {
-                    g->next=(ag_weapon)AG_ORDER[s->unlocked++];
-                    g->ammo[GUN[g->next].pool]=LOAD[GUN[g->next].pool];
-                    g->flip_at=ms;
-                    say(g,AGE_BOX);
-                } else {
-                    if(s->gift==0) memcpy(g->ammo,LOAD,sizeof LOAD), s->refill_at=ms?ms:1, say(g,AGE_BOX);
-                    else if(s->gift==1) g->hp=100, g->got=AG_HEALTH, g->got_amount=0, g->got_at=ms?ms:1, say(g,AGE_BOX);
-                    else s->rage_at=ms?ms:1, g->charge_at=0, g->want=false, say(g,AGE_ROAR);
-                    s->gift=(s->gift+1)%3, s->gift_at=ms?ms:1, s->stocked=false;
-                }
-            }
-        } else s->supply_at=0;
+    stores_step(g, pose, ms);
+    if (s->phase == SKY_BOSS) {
+        s->touching = false, g->over_at = g->down ? g->over_at : 0;   /* there is always more to be had */
+        for (int i = 0; i < g->n; i++) if (i != s->roof && (g->m[i].alive || g->m[i].drop_at)) { sky_clear(g, ms); break; }   /* and nobody else */
+        return;
     }
+    if (s->rage_at && ms-s->rage_at >= SKY_RAGE_MS) s->rage_at = 0;
     if (!g->gun || g->down || !pose || s->phase == SKY_OPEN) {
         s->touching = false;
         if (g->gun && s->phase == SKY_KEY && ms-s->phase_at > 600) s->away = true;
@@ -205,7 +249,7 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
     float D[3];
     for (int k=0;k<3;k++) D[k] = door->home[k] + g->up[k]*door->tall*.5f;
     const bool exit = s->phase == SKY_EXIT && g->wall == door->wall && sky_near(g,pose,D,1.75f);
-    if (!(exit || (hub && (s->phase == SKY_GUNS || (s->phase == SKY_KEY && s->away))))) {
+    if (!(exit || (hub && s->phase == SKY_KEY && s->away))) {
         s->touching = false;
         return;
     }
@@ -218,63 +262,86 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
         for(int i=0;i<g->n;i++) g->m[i].drop_at=0;
         memset(g->ball,0,sizeof g->ball);
         say(g,AGE_BEST);
-    } else if (s->phase == SKY_KEY) {
+    } else {
         g->keys = 2;
         s->phase = SKY_EXIT;
         s->phase_at = ms;
         say(g,AGE_BOX);
-    } else {
-        if (!s->supply && sky_ready(s)) {
-            g->next = (ag_weapon)AG_ORDER[s->unlocked++];
-            g->flip_at = ms;
-            say(g,AGE_BOX);
-        }
     }
     s->touching = false;
 }
+/* the saw is out: for good, for the berserk, or for the one cut */
+static bool sawing(const ar_game *g, uint32_t ms) { return g->ram_at && ms - g->ram_at < AG_SAW_MS; }
 static ad_box sky_saw(const ar_game *g, uint32_t ms, const ad_plane *p) {
-    const bool cutting=g->held || (g->sky.saw_at && ms-g->sky.saw_at<150);
-    const int f=(cutting?2:0)+(ms/(cutting?58:145)%2);
-    const float k=1-g->lift;
-    return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2,p->clip.y1-(g->cowl?17:0)+(cutting?(int)(ms/21%3):0)+(int)(k*k*80*GZ));
+    const bool one = sawing(g, ms), cutting=one || g->held || (g->sky.saw_at && ms-g->sky.saw_at<150);
+    const int f=(cutting?2:0)+(ms/(cutting?42:145)%2);
+    float k=1-g->lift, dx=0;
+    if (one) {   /* up in no time, a swing across, and away again */
+        const float t=(float)(ms-g->ram_at);
+        k=t<60?1-t/60:t>AG_SAW_MS-130?(t-(AG_SAW_MS-130))/130:0;
+        dx=t<70?70:t<230?70-150*(t-70)/160:-80+60*fminf(1,(t-230)/200);
+    }
+    return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2+(int)dx,p->clip.y1-(g->cowl?17:0)-(one?22:0)+(cutting?(int)(ms/21%3):0)+(int)(k*k*110*GZ));
 }
-/* No words along the top any more (9.9.1): the bar at the bottom underlines each gun that has had its kill. Only the boss's health is up there, while he is about */
+/* The boss's health, along the top. The part he has just lost stays bright for a moment and then runs out, and there is a mark where you have to go at him */
 static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     sky_state *s=&g->sky;
     const ag_monster *b=&g->m[s->roof];
-    const int x=p->clip.x0+6, y=5;
     if (s->phase != SKY_BOSS) return;
-    if (g->wall == b->wall) s->met_at = ms ? ms : 1;
-    if (!s->met_at || ms-s->met_at >= 15000) return;
-    const int max=enemy[A_SPIDER].hp;
+    const int w=252, h=15, x=(p->clip.x0+p->clip.x1)/2-w/2, y=17, in=w-6, max=enemy[A_SPIDER].hp;
+    const float dt=g->last_ms && ms-g->last_ms<100?(float)(ms-g->last_ms):16;
     if (b->hp < s->chip_hp && !s->chip_at) s->chip_at=ms;
-    if (s->chip_at && ms-s->chip_at > 360) s->chip_hp=b->hp,s->chip_at=0;
-    fd_blit(p,FD_WELL,x,y,198,13,0);
-    block(p,x+2,y+2,194,9,0xff481225);
-    block(p,x+2,y+2,194*s->chip_hp/max,9,0xffffd78b);
-    block(p,x+2,y+2,194*b->hp/max,9,ms-b->hurt_at<85?0xffffeddd:sky_angry(g)?0xfff73717:0xffca2350);
-    for(int k=1;k<10;k++) block(p,x+2+194*k/10,y+2,1,9,0xff401b30);
-    g->hud_box[4]=fit(p,(ad_box){x,y,x+198,y+13});
+    if (s->chip_at && ms-s->chip_at > 320) {
+        s->chip_hp-=(int)(dt*(float)max*.0007f)+1;
+        if (s->chip_hp<=b->hp) s->chip_hp=b->hp,s->chip_at=0;
+    }
+    const uint32_t in_=ms-s->phase_at;   /* it fills up when he comes */
+    const int show=in_<900?max*(int)in_/900:max, hp=b->hp<show?b->hp:show, chip=s->chip_hp<show?s->chip_hp:show;
+    const char *name=dm_boss==A_CYBER?"CYBERDEMON":dm_boss==A_BARON?"BARON OF HELL":"SPIDER MASTERMIND";
+    ad_box a=text(p,name,x+w/2-text_w(name,1)/2,y-11,1,0xffffd27au);
+    block(p,x,y,w,h,0xff0a0606u), block(p,x+1,y+1,w-2,h-2,0xff6b625au), block(p,x+2,y+2,w-4,h-4,0xff150808u);
+    const int full=in*hp/max, lost=in*chip/max;
+    const bool hit=b->hurt_at && ms-b->hurt_at<90, down=b->stag_at!=0;
+    static const uint32_t RED[5]={0xffff6a4au,0xffe8301cu,0xffc81c10u,0xffa0120au,0xff700a06u}, GOLD[5]={0xfffff0a0u,0xffffd848u,0xfff0b41cu,0xffc88a10u,0xff8a5a08u};
+    for(int r=0;r<h-6;r++) {
+        const uint32_t *c=down && ms/160&1?GOLD:RED;
+        if(lost>full) block(p,x+3+full,y+3+r,lost-full,1,r<3?0xffffe9b0u:0xffe0a050u);
+        block(p,x+3,y+3+r,full,1,hit?0xffffd8c8u:c[r*5/(h-6)]);
+    }
+    for(int k=1;k<20;k++) block(p,x+3+in*k/20,y+3,1,h-6,0xff2a0c0cu);
+    if(!s->cuts) block(p,x+3+in*SKY_HALF/100-1,y,2,h,0xffffd27au);
+    block(p,x+3+in*SKY_LOW/100-1,y,2,h,0xffffd27au);
+    g->hud_box[4]=fit(p,ad_join(a,(ad_box){x,y,x+w,y+h}));
     keep(g,g->hud_box[4],all);
 }
-static void packs_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane *p, ad_box *all) {
+/* what lies at the places of this wall */
+static void stores_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane *p, ad_box *all) {
+    static const struct { uint8_t pic; const char *name; } GIFT[] = {{0, ""}, {0, ""}, {FD_BPAKA0, "AMMO"}, {FD_MEDIA0, "HEALTH"}, {FD_PSTRA0, "BERSERK"}};
     const sky_state *s = &g->sky;
     for (int i = 0; i < s->base_n && g->nbox < AG_BOXES - 12; i++) {
         const ag_monster *m = &g->m[i];
-        if (i == s->roof || m->wall != g->wall || m->wall == g->m[s->roof].wall) continue;
-        const uint32_t away = s->taken[i] ? ms - s->taken[i] : SKY_PACK_BACK_MS;
-        if (away < SKY_PACK_BACK_MS - 800) continue;
+        if (m->wall != g->wall || !store_open(g, i)) continue;
+        const uint32_t back = s->phase == SKY_BOSS ? SKY_PACK_BACK_MS : SKY_GIFT_MS, away = s->place[i].taken ? ms - s->place[i].taken : back;
+        const int what = s->place[i].what;
+        if (away < back - 800 || (away >= back && what == GIFT_NONE) || (s->place[i].taken && s->place[i].near)) continue;
         float X[3], u, v;
-        pack_point(g, i, X);
+        store_point(g, i, X);
         if (!ar_project(&g->lens, pose, X, &u, &v) || u < -40 || u > 520 || v < -40 || v > 400) continue;
         const float depth = pose->R[6] * X[0] + pose->R[7] * X[1] + pose->R[8] * X[2] + pose->t[2];
         const int size = (int)fminf(84, fmaxf(28, 58 * g->unit / fmaxf(.01f, depth))), x = (int)(u + g->ox), y = (int)(v + g->oy) + (int)(3 * sinf((float)ms * .005f));
         ad_box area;
-        if (away < SKY_PACK_BACK_MS) area = fd_sprite(p, FD_TFOGA0 + (int)(away - (SKY_PACK_BACK_MS - 800)) / 80 % 10, x, y, size, size);
-        else {
-            const bool full = !memcmp(g->ammo, LOAD, sizeof LOAD);
-            area = fd_sprite(p, FD_BPAKA0, x, y, size, size);
-            if (!full) area = ad_join(area, text(p, "AMMO", x - text_w("AMMO", 1) / 2, y + size / 2 + 3, 1, 0xffffcb65u));
+        if (away < back) area = fd_sprite(p, FD_TFOGA0 + (int)(away - (back - 800)) / 80 % 10, x, y, size, size);
+        else if (what == GIFT_GUN) {
+            const int arm = AG_ORDER[s->unlocked < AG_WEAPONS ? s->unlocked : AG_WEAPONS - 1], id = fd_weapon(arm);
+            if (id >= 0) area = fd_sprite(p, id, x, y, size * 3 / 2, size * 4 / 5);
+            else {
+                const int k = s->unlocked - 1;
+                area = pixels(p, BAR_GUN[k].px, BAR_GUN[k].w, BAR_GUN[k].h, x - BAR_GUN[k].w, y - BAR_GUN[k].h, 2, false);
+            }
+            area = ad_join(area, text(p, AG_NAME[arm], x - text_w(AG_NAME[arm], 1) / 2, y + size / 2 + 3, 1, 0xffffcb65u));
+        } else {
+            area = fd_sprite(p, GIFT[what].pic, x, y, size, size);
+            area = ad_join(area, text(p, GIFT[what].name, x - text_w(GIFT[what].name, 1) / 2, y + size / 2 + 3, 1, 0xffffcb65u));
         }
         keep(g, area, all);
     }
@@ -282,17 +349,13 @@ static void packs_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_pla
 static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p,ad_box *all) {
     sky_state *s=&g->sky;
     if (!s->on || !g->gun || !pose || g->nbox>=AG_BOXES-12) return;
-    if (s->phase==SKY_BOSS) { packs_draw(g,ms,pose,p,all); return; }
+    stores_draw(g,ms,pose,p,all);
+    if (s->phase==SKY_BOSS) return;
     const ag_monster *door=&g->m[s->door];
     const bool exit=g->wall==door->wall && s->phase>=SKY_KEY;
-    bool supply=s->supply && g->wall==g->m[s->supply-1].wall;
-    if(supply && !sky_ready(s)) return;
-    if (!exit && !supply && (g->wall!=g->m[s->roof].wall || s->phase>=SKY_EXIT)) return;
+    if (!exit && (g->wall!=g->m[s->roof].wall || s->phase!=SKY_KEY)) return;
     float X[3],u,v;
     for(int k=0;k<3;k++) X[k]=exit?door->home[k]+g->up[k]*door->tall*.5f:s->hub[k];
-    if(supply) supply_point(g,X);
-    const bool offer=(supply || !s->supply) && sky_ready(s);
-    if(!exit && !offer && s->phase!=SKY_KEY) return;   /* no ammo at the cube */
     if(!ar_project(&g->lens,pose,X,&u,&v) || u < -60 || u>540 || v < -80 || v>440) return;
     int x=(int)(u+g->ox),y=(int)(v+g->oy);
     if (exit) {
@@ -316,23 +379,7 @@ static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p
         keep(g,area,all);
     } else {
         y+=(int)(3*sinf(ms*.005f));
-        ad_box area={0};
-        if(s->phase==SKY_KEY) {
-            area=fd_sprite(p,FD_BKEYA0+(ms/180)%2,x,y,46,50);
-        } else if(offer) {
-            static const struct { int pic; const char *name; } GIFT[3]={{FD_BPAKA0,"AMMO"},{FD_MEDIA0,"HEALTH"},{FD_PSTRA0,"BERSERK"}};
-            const bool gun=s->unlocked<AG_WEAPONS;
-            const int arm=gun?AG_ORDER[s->unlocked]:0,id=gun?fd_weapon(arm):0;
-            if(!gun) {
-                area=fd_sprite(p,GIFT[s->gift].pic,x,y,48,48);
-                area=ad_join(area,text(p,GIFT[s->gift].name,x-text_w(GIFT[s->gift].name,1)/2,y+27,1,0xffffcb65u));
-            } else if(id>=0) area=fd_sprite(p,id,x,y,94,48);
-            else {
-                int k=s->unlocked-1;
-                area=pixels(p,BAR_GUN[k].px,BAR_GUN[k].w,BAR_GUN[k].h,
-                            x-BAR_GUN[k].w,y-BAR_GUN[k].h,2,false);
-            }
-        }
+        ad_box area=fd_sprite(p,FD_BKEYA0+(ms/180)%2,x,y,46,50);
         keep(g,area,all);
     }
 }

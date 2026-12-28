@@ -21,9 +21,8 @@ extern const char *const AG_NAME[AG_WEAPONS];
 typedef struct { bool on; ag_weapon w; int wall; float b[3]; uint32_t at; } ag_bolt;   /* on its way from the gun to b; wall -99: nowhere, it is only seen. Also what is left of one: a splash */
 typedef struct {                             /* a fireball on its way */
     bool on, missed, shot, big;              /* shot: a zombie's bullet, small and quick; big: the boss threw it */
-    bool returning, reflect, homing, missile;
+    bool homing, missile;
     uint8_t damage;
-    uint32_t return_at;
     uint8_t colour;                          /* fire, plasma, acid */
     float p[3], v[3];                        /* on the wall's own map; room units, and per second */
     uint32_t burst_at;                       /* it has hit something; 0 = still flying */
@@ -39,7 +38,7 @@ typedef struct {
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
-    uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies, 3 = a big Cacodemon */
+    uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies, 3 = a big Cacodemon, 4 = nobody: things to pick up, 5 = one of the big ones, under the box */
     float free;                              /* between two sheets with this much room, metres; 0 = not */
     float life, floor[3];                    /* as big as life: metres from its markers down to the floor, and that spot on the floor. 0: hangs under its marker */
     bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */
@@ -73,29 +72,30 @@ typedef struct {
     uint32_t stag_at;                        /* staggering since: fly into it. 0 = no */
     uint32_t ram_ms;                         /* while it does: when it was last seen, where from the camera, and how fast that changes a second */
     float ram_r[3], ram_v[3];
+    uint8_t rot;                             /* which side of him you see: 0 = the front, then 45 degrees at a time to his left */
+    bool turning;
+    uint32_t turn_ms;
     uint8_t sight;                           /* 0..6: counts up while in sight, down while a wall is in the way; drawn from 3 */
 } ag_monster;
+enum sky_gift { GIFT_NONE, GIFT_GUN, GIFT_AMMO, GIFT_HEALTH, GIFT_RAGE };
 typedef enum { SKY_GUNS, SKY_BOSS, SKY_KEY, SKY_EXIT, SKY_OPEN } sky_phase;
 typedef struct {
-    bool on, pierced, away, touching, wheel_set;
+    bool on, away, touching, wheel_set;
     int roof, door, unlocked, wheel;
-    uint16_t credited;
-    int base_n, corpse, supply;
+    int shop;                                /* the place where the guns are, counted from 1; 0 = none */
+    int guard;                               /* the big one under the box, before the boss; -1 = none */
+    int base_n, corpse;
     uint8_t corpse_kind;
-    uint32_t supply_at, supply_seen, refill_at;
-    bool supplied, stocked;
-    int gift;                                /* what the weapon place has once you own every gun: 0 = ammo, 1 = health, 2 = berserk, and round again */
-    uint32_t gift_at;                        /* the last one was taken; 0 = never */
     sky_phase phase;
-    uint32_t phase_at, rage_at, touch_at, saw_at, last_reflect;
-    float hub[3];
+    uint32_t phase_at, rage_at, touch_at, saw_at, refill_at, new_at;   /* new_at: another gun was found */
+    float hub[3], under[3];                  /* under: the middle of the box's lower side */
+    int kills, need;                         /* so many until the boss comes */
+    int cuts;                                /* the boss: how many times you have been at him with the saw. The second one finishes him */
     int chip_hp;
     uint32_t chip_at;
     int start;                               /* guns at the start of a run */
     uint32_t met_at;                         /* the boss was last in view */
-    int pack;                                /* the ammo station you are at, counted from 1; 0 = none */
-    uint32_t pack_at, pack_seen;             /* since when, and last seen there */
-    uint32_t taken[AG_MAX];                  /* when each station was last emptied; 0 = it is full */
+    struct { uint8_t what; bool near; uint32_t taken, at, seen, look; } place[AG_MAX];   /* a place with things: what it has now (enum sky_gift), when the last was taken, since when you are at it */
 } sky_state;
 typedef struct {
     sky_state sky;
@@ -157,7 +157,16 @@ typedef struct {
     int hp;                                  /* yours, 0..100 */
     uint32_t hurt_at;
     bool down;                               /* killed: over_at says when */
-    uint32_t ram_at, rams;                   /* the last one flown into, and how many in a row */
+    uint32_t ram_at, rams;                   /* the last one you were at with the saw, and how many in a row */
+    float ram_xy[2];                         /* where on the screen */
+    bool ram_boss;
+    float eye_v[3];                          /* how fast you fly, along this wall's own axes, a second */
+    uint32_t eye_ms;
+    ar_se3 last_pose;
+    bool seen_pose, sawed;                   /* sawed: the saw was out for a cut a moment ago */
+    bool side_on;                            /* a second wall in view: whose, and where you are at it. Its monsters are drawn, and leave you alone */
+    int swall;
+    ar_se3 spose;
     ag_pool ram_gun;                         /* what that filled up; AG_HEALTH = nothing was needed */
     float reach;                             /* metres: come this close to the shells to pick them up */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
@@ -176,15 +185,17 @@ typedef struct {
 #define AG_STAGGER 50                        /* percent of its health left: it staggers */
 #define AG_BOSS_STAGGER 25                   /* the boss: a lot less, and only flying into it finishes it */
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
-#define AG_RAM_M .22f                        /* metres from the camera to its middle: you have hit it. More for a big one */
-#define AG_RAM_MS 900                        /* the words stay up this long */
+#define AG_RAM_M .30f                        /* metres from the camera to its middle: near enough for the saw. More for a big one */
+#define AG_SAW_MS 620                        /* the saw is out this long, and then the gun is back */
+#define AG_RAM_MS 700                        /* the cut across the screen, and what splashes on the glass */
 #define AG_RAM_ROW_MS 20000                  /* the next one within this long counts as in a row */
 #define AG_RAM_HP 25
 #define AG_HURT_HP 50                        /* below this they drop health packs */
 #define AG_LOW_HP 30                         /* below this the warning stays on the screen */
 #define AG_MED_HP 50                         /* what a health pack gives */
 #define AG_TREAT_MS 30000                    /* one that hangs there instead of a monster waits this long to be found */
-#define AG_PICKUP_MS 5000u
+#define AG_PICKUP_MS 6000u
+#define AG_GUN_MS_LEFT 15000u                /* a gun lies there longer */
 #define AG_LEFT_MS 1000                      /* what they leave is gone once it has been off the screen this long */
 #define AG_DOWN_MS 7000                      /* killed: a new run starts by itself after this long, so the message never stays in the way */
 #define AG_GAT_MS 100                        /* minigun: one bullet every so often; MK5-1's LEDs run at the same pace */
@@ -227,6 +238,7 @@ int ag_doom_boss(void);                      /* whose pictures and voice the bos
 bool ag_doom(void);                          /* the monsters are Doom's own */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
+void ag_room(ar_game *g, int wall, float free);   /* the two sheets of this wall leave so much room between them, now that they have been seen to hang there */
 void ag_spot(ar_game *g, int i, int spot, float free);   /* after ag_add, before ag_life */
 void ag_life(ar_game *g, int i, float under);   /* as big as life, standing on the floor that is this many metres under its markers */
 void ag_size(ar_game *g, int i, float scale);   /* after ag_add: 1 = full size */

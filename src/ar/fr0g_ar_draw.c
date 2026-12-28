@@ -256,6 +256,22 @@ ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, 
     f.ok = area > 50 && f.size >= 5 && f.size < 3000;
     return f;
 }
+ad_flat ad_place_card(float x, float y, float size, float ux, float uy, bool mirror) {   /* x, y: its middle; ux, uy: which way is up on the screen, length 1 */
+    ad_flat f = {0};
+    const float h = size * .5f, rx = -uy, ry = ux, sgn = mirror ? -1.f : 1.f;
+    static const float C[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+    for (int i = 0; i < 4; i++) f.q[i][0] = x + h * (rx * C[i][0] + ux * C[i][1]), f.q[i][1] = y + h * (ry * C[i][0] + uy * C[i][1]);
+    float *m = f.from, *o = f.to;
+    m[0] = sgn * size * rx, m[1] = -size * ux, m[2] = x - .5f * (m[0] + m[1]);
+    m[3] = sgn * size * ry, m[4] = -size * uy, m[5] = y - .5f * (m[3] + m[4]);
+    m[6] = m[7] = 0, m[8] = 1;
+    o[0] = m[4], o[1] = -m[1], o[2] = m[1] * m[5] - m[2] * m[4];
+    o[3] = -m[3], o[4] = m[0], o[5] = m[2] * m[3] - m[0] * m[5];
+    o[6] = o[7] = 0, o[8] = m[0] * m[4] - m[1] * m[3];
+    if (o[8] < 0) for (int i = 0; i < 9; i++) o[i] = -o[i];   /* mirrored: the same point, and always in front */
+    f.size = size, f.ok = size >= 5 && size < 3000;
+    return f;
+}
 /* the part of a picture that has anything in it, with a pixel to spare: the art sits in a much bigger empty square. Looked up once per picture */
 struct ad_fresh ad_fresh[2];
 const uint8_t *ad_filled(const ad_art *a) {

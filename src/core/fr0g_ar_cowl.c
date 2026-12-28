@@ -51,8 +51,6 @@ static void slot(const ar_game *g,int pos,int x,int width,int current) {
     } else if(weapon==AG_SAW) centred("ON",mid,34,2,0xffffd475u);
     else digits(g->ammo[pool[weapon]],mid,34,9,13,FD_STYSNUM0);
     digits(pos+1, x+7,4,8,10,FD_STYSNUM0);
-    if(g->sky.credited&(1u<<weapon))
-        for(int i=x+5;i<x+width-5;i++) cowl_px[49][i]=cowl_px[50][i]=0xff84f764u;
 }
 int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
     const bool rage=g->sky.rage_at!=0;
@@ -61,8 +59,9 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
     (void)ms;
     const uint64_t inv=(uint64_t)g->ammo[0]|(uint64_t)g->ammo[1]<<8|(uint64_t)g->ammo[2]<<16|
         (uint64_t)g->ammo[3]<<24|(uint64_t)weapon<<32|(uint64_t)g->sky.unlocked<<36|
-        (uint64_t)g->sky.credited<<40|(uint64_t)g->sky.on<<50;
-    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp,g->keys};
+        (uint64_t)g->sky.on<<50;
+    const int left=g->sky.on && g->sky.phase==SKY_GUNS?1+g->sky.kills:0;   /* the kills so far, until the boss comes */
+    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp,g->keys+256*left};
     int n=0;
     for(int part=0;part<PARTS;part++) {
         if(now[part]==prev[part]) continue;
@@ -89,7 +88,11 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
             if(part==HEALTH) digits(hp,mid,5,24,29,FD_STTNUM0);
             if(part==KEY) {
                 if(g->keys&2) fd_sprite(&screen,FD_BKEYA0,mid,27,29,42);
-                else centred("KEY",mid,23,1,0xffc2bcb2u);
+                else if(left) {
+                    char t[12];
+                    snprintf(t,sizeof t,"%d/%d",g->sky.kills,g->sky.need);
+                    centred("BOSS",mid,15,1,0xffa89c8cu), centred(t,mid,29,fd_width(t,2)<=w-4?2:1,0xffe0b860u);
+                } else centred("KEY",mid,23,1,0xffc2bcb2u);
             }
         }
         if(part==NAME) out[n++]=(cowl_box){640,COWL_Y0,x+w,720};

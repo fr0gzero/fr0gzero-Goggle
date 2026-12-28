@@ -39,7 +39,7 @@ static int kind_of(const char *k) { return !strcmp(k, "caco") ? 1 : k[0] == 'b' 
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -107,6 +107,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->sky = true;
         else if (sscanf(l, "start_guns %d", &id) == 1)
             r->start_guns = id < 2 ? 2 : id > 9 ? 9 : id;
+        else if (sscanf(l, "boss_kills %d", &id) == 1 && id > 0 && id < 1000)
+            r->boss_kills = id;
         else if (sscanf(l, "wheel %d", &id) == 1)
             r->wheel = id != 0;
         else if (sscanf(l, "marker_mm %d", &id) == 1 && id >= 60 && id <= 400)   // for the lines below it. The cube has its own
@@ -137,6 +139,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 if (more >= 4 && fabsf(v[3]) <= 3)
                     m[2] += v[3] * r->unit;
             }
+            if (!over) r->mon_spot[r->nmon] = 4;   // a sheet by itself on a wall: in the full game there are things to pick up under it, and nobody
             if (sscanf(l, "%*s %*d %*s floor %f", v) == 1 && v[0] >= 1 && v[0] <= 4)   // "wall 7 zombie floor 1.60": it stands on the floor under the sheet, as big as life. Metres from the floor to the sheet's middle
                 r->mon_life[r->nmon] = v[0], m[0] = 0, m[1] = -v[0] * r->unit;
             memcpy(r->mon[r->nmon++], m, sizeof(m));

@@ -1,5 +1,6 @@
 /* The room tracker gives each wall its own coordinate system. Keep movement,
  * projectiles and temporary actors in that system. No heap work per frame. */
+static float behind(const ag_monster *m);
 static void player_hit(ar_game *g,int damage,uint32_t ms) {
     if(g->down || !damage) return;
     g->hurt_at=ms?ms:1;
@@ -48,9 +49,14 @@ static ag_ball *enemy_bolt(ar_game *g,ag_monster *m,const float s[3],const float
         if(q->on) continue;
         *q=(ag_ball){.on=true,.at=ms,.from=m->mu/g->unit,.colour=colour,
                      .damage=enemy[m->actor].damage};
+        /* where you will be when it gets there, or most of the way to that: fly on straight and it meets you, change your mind and it misses */
+        const float t=speed>8?0:fminf(1.2f,d/speed)*.7f;
+        float to[3],l=0;
+        for(int z=0;z<3;z++) to[z]=c[z]+fmaxf(-1.1f*g->unit,fminf(1.1f*g->unit,g->eye_v[z]*t))-s[z], l+=to[z]*to[z];
+        l=sqrtf(l)/g->unit;
         for(int z=0;z<3;z++) {
             q->p[z]=s[z];
-            q->v[z]=speed*((c[z]-s[z])/fmaxf(d,.05f)+spread*m->side[z]*g->unit);
+            q->v[z]=speed*(to[z]/fmaxf(l,.05f)+spread*m->side[z]*g->unit);
         }
         return q;
     }
@@ -62,6 +68,11 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
     const int id=m->actor;
     const ag_profile *a=&enemy[id];
     const bool hot=id==A_SPIDER && sky_angry(g);
+    if(behind(m)>1.0f) {   /* you are at his side or behind him: he can't, he has to turn round first */
+        m->burst=m->wind_at=0;
+        m->fire_at=ms+350;
+        return;
+    }
     if(d>7) {
         m->burst=m->wind_at=0;
         m->fire_at=ms+300;
@@ -83,27 +94,16 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
     const bool first=!m->burst;
     if(first) m->burst=a->count;
     m->burst--;
-    m->fire_at=ms+(m->burst?(hot?85:a->gap):hot?550:a->rest+dice(g)%320);
+    m->fire_at=ms+(m->burst?(hot?a->gap*3/4:a->gap):hot?a->rest*3/5:a->rest+dice(g)%320);
     if(m->melee) {
         if(d<1.28f) player_hit(g,a->damage+3,ms);
         say_by(g,AGE_RIP,id);
         return;
     }
-    if(id==A_SPIDER && first && (!g->sky.last_reflect || ms-g->sky.last_reflect>=(hot?1250u:3100u))) {
-        ag_ball *q=enemy_bolt(g,m,s,c,d,ms,fminf(2.4f,fmaxf(1.1f,d*.8f)),0,1);
-        if(q) {
-            q->big=q->reflect=true;
-            q->damage=20;
-            g->sky.last_reflect=ms;
-        }
-        m->burst=0;
-        m->fire_at=ms+(hot?520:1100);
-        say_by(g,AGE_FIRE,id);
-        return;
-    }
     if(id==A_SPIDER && dm_on && dm_boss!=A_SPIDER) {   /* a Baron throws green fire, a Cyberdemon rockets */
-        ag_ball *q=enemy_bolt(g,m,s,c,d,ms,2.7f,(chance(g)-.5f)*.22f,dm_boss==A_CYBER?0:2);
-        if(q) q->damage=9,q->missile=dm_boss==A_CYBER;
+        const bool cy=dm_boss==A_CYBER;
+        ag_ball *q=enemy_bolt(g,m,s,c,d,ms,cy?(hot?4.4f:3.8f):2.7f,((int)m->burst-1)*(cy?.05f:.14f),cy?0:2);
+        if(q) q->damage=cy?16:11,q->missile=cy,q->big=true;
         say_by(g,AGE_FIRE,dm_boss);
         return;
     }
