@@ -87,7 +87,7 @@ bool ag_voxels_load(const char *path) {
 }
 static const vx_frame *vx_select(const ag_monster *m,uint32_t ms) {
     int id=vx_roster && m->actor ? m->actor : (int)m->kind;
-    vx_frame **seq=models[id==A_SPECTRE?A_DEMON:id];
+    vx_frame **seq=models[id];
     if(vx_roster && seq[0]) {
         int slot=(ms/145u)%(seq[9]?6:seq[3]?4:seq[1]?2:1);
         if(slot>=4) slot+=4;

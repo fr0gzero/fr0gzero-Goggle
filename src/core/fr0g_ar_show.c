@@ -926,8 +926,10 @@ void fr0g_ar_start(void) {
     }
     const bool saw = ag_saw_load(AR_DIR) || ag_saw_load("/mnt/extsd");
     fr0g_note(AR_DIR "/show.txt", "chainsaw: %s\n", saw ? "from the Doom file on the card" : "the free one, no WAD on the card");
-    pack = ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
+    // 9.9.2: the monsters are the sprites that come with the game, with some depth to them. "voxels 1" in room.txt brings Voxel Doom back
+    pack = !room.voxels || ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
     if (room.sky) ag_looks(&game);
+    fr0g_note(AR_DIR "/show.txt", "monsters: %s\n", room.voxels ? "voxels" : "sprites");
     fr0g_ar_snd_start();
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;

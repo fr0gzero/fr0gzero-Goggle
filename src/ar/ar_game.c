@@ -91,7 +91,8 @@ static void say(ar_game *g, ag_event e) {
     if (g->nev < AG_EVENTS) g->ev[g->nev++] = e;
 }
 /* the floaters have depth: how far out every pixel of their art is, and how it catches the light, beside the art itself */
-#define OUT_M 0.28f          /* how far they stick out from the wall, in body heights */
+#define OUT_M (vx_roster ? .28f : .18f)   /* how far they stick out from the wall, in body heights. A sprite: enough to see that it isn't flat */
+static bool vx_roster;       /* Voxel Doom's monsters are loaded (ar_voxels.inc) */
 #define GAP_M 0.02f
 static uint8_t DEEP[sizeof AR_ART], LIT[sizeof AR_ART];
 #define LEVELS 7             /* cubes deep, at the most: that makes them as deep as they are wide */
@@ -119,7 +120,7 @@ static void look(ar_game *g,int i) {
     static const uint8_t as[A_ITEMS]={
         [A_CACO]=AG_MAW,[A_SHOT]=AG_ZOMBIE,[A_ZOMBIE]=AG_ZOMBIE,[A_HEAVY]=AG_ZOMBIE,[A_SS]=AG_ZOMBIE,
         [A_IMP]=AG_IMP,[A_KNIGHT]=AG_IMP,[A_BARON]=AG_IMP,[A_REVENANT]=AG_IMP,[A_VILE]=AG_SKULL,[A_ARACH]=AG_EYE,
-        [A_DEMON]=AG_GUARD,[A_SPECTRE]=AG_GUARD,[A_MANCUBUS]=AG_GUARD,[A_CYBER]=AG_GUARD
+        [A_DEMON]=AG_GUARD,[A_MANCUBUS]=AG_GUARD,[A_CYBER]=AG_GUARD
     };
     ag_monster *m=&g->m[i];
     if(vx_roster || m->actor<=0 || m->actor>=A_ITEMS || !as[m->actor] || as[m->actor]==m->kind) return;
@@ -345,11 +346,15 @@ bool ag_scroll(ar_game *g,uint32_t ms,int source,float value) {
     const float pos=(value+1)*.5f*count;
     const int slot=pos>=count?count-1:(int)pos;
     if(source!=g->dial.source || count!=g->dial.count) {
+        const bool woke=source!=g->dial.source;
         g->dial.source=source; g->dial.count=count;
         g->dial.anchor=value; g->dial.slot=slot;
+        /* 9.9.2: the gun is the one the wheel is on from the first moment. MK5-1's lights go by where the wheel is, so a
+         * shotgun until the wheel was touched meant the wrong light for every shot until then */
+        if(woke) g->sky.wheel_set=false, ag_select(g,AG_ORDER[slot]);
         return false;
     }
-    const float margin=.012f*count;
+    const float margin=.003f*count;   /* the quad has none at all: any more and the two disagree at the edges. The wheel trembles by a third of this */
     bool crossed=pos<g->dial.slot-margin || pos>=g->dial.slot+1+margin;
     if(!crossed && fabsf(value-g->dial.anchor)<.045f) return false;
     if(crossed) g->dial.slot=slot;
@@ -1983,24 +1988,9 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
         const int kind = go_kind(m);
         const ad_body whole = body_of(g, art, !m->alive,m,ms);
         ad_body body = whole;
-        if ((!m->actor || !m->alive || boss(m)) && WOUND[i].any) go_dress(&WOUND[i], kind, &whole, ad_filled(whole.art), &body);
+        if ((!m->actor || !vx_roster || !m->alive || boss(m)) && WOUND[i].any) go_dress(&WOUND[i], kind, &whole, ad_filled(whole.art), &body);
         if (!m->alive) go_burn(&body, m->last_hit[0], m->last_hit[1], (float)dead / AG_BURN_MS, ms);
         body.pal = go_pal(kind, whole.pal);
-        if(m->actor==A_SPECTRE && m->alive && !m->stag_at) {
-            static uint32_t shade[256];
-            const int drift=(ms/70)%4;
-            for(int k=1;k<256;k++) {
-                uint32_t c=body.pal[k];
-                shade[k]=c ? 0xff000000u|(((c&0xfefefe)>>1)+0x070c14u) : 0;
-            }
-            body.pal=shade;
-            static uint8_t ghost[48*48];
-            static ad_art form;
-            form=(ad_art){body.art->n,ghost};
-            for(int k=0;k<form.n*form.n;k++) ghost[k]=((k+k/form.n+drift)&3)?body.art->px[k]:0;
-            ad_fresh[1]=(struct ad_fresh){ghost,{0,0,form.n,form.n}};
-            body.art=&form;
-        }
         if (m->alive && m->zap_at && ms - m->zap_at < 140 && ms / 34 & 1) {   /* lit up from inside, bones and all */
             static uint32_t cold[256];
             for (int k = 0; k < 256; k++) {

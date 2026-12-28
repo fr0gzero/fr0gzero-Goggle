@@ -56,6 +56,7 @@ typedef struct {
     float see[256][3];
     uint32_t see_mask[256];
     int cubes;                 /* how many cubes tall a monster's picture is: 24 big ones or 48 small ones */
+    bool voxels;               /* Voxel Doom from the card, instead of the sprites in the game */
     bool shade, skin;          /* the monsters throw a shadow on the wall; the sprite's own fine picture on the cubes */
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */

@@ -505,7 +505,7 @@ known:;
     const float N = (float)n * 65536.0f, per = 1 / (float)steps;
     static uint32_t line[4][2048];   /* one for each row that shares a look into the body: the picture on a cube's face is finer than that */
     const float mid = (float)(st - 1) * .5f;
-    const int32_t rim = size >= 4.5f * (float)n ? (int32_t)(1.15f * N / size) : 0;   /* a cube big enough to see gets a light edge on top and a dark one below and to the right, a pixel wide */
+    const int32_t rim = (s->volume || !s->skin) && size >= 4.5f * (float)n ? (int32_t)(1.15f * N / size) : 0;   /* a cube big enough to see gets a light edge on top and a dark one below and to the right, a pixel wide */
     int16_t run[1024][2];
     for (int y = b.y0; y < b.y1; y += st) {
         const float yc = (float)y + (float)(st - 1) * .5f;

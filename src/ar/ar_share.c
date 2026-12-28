@@ -102,6 +102,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->start_guns = id < 2 ? 2 : id > 9 ? 9 : id;
         else if (sscanf(l, "wheel %d", &id) == 1)
             r->wheel = id != 0;
+        else if (sscanf(l, "voxels %d", &id) == 1)
+            r->voxels = id != 0;
         else if (sscanf(l, "race %d", &id) == 1)
             r->no_race = id == 0;
         else if (sscanf(l, "skin %d", &id) == 1)

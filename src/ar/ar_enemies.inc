@@ -44,7 +44,8 @@ static bool summon(ar_game *g,int parent,int actor,ag_kind kind,float offset,uin
 }
 static void enemy_move(ar_game *g,ag_monster *m,const float eye[3],uint32_t ms,uint32_t dt) {
     if(!m->actor || !m->alive || m->stag_at || !dt || m->beam<1 || m->vis<1 ||
-       g->down || m->actor==A_SPIDER || (m->zap_at && ms-m->zap_at<400)) return;
+       g->down || m->actor==A_SPIDER || m->actor==A_DEMON ||   /* 9.9.2: the pinky keeps its place. It bites whoever comes close, but no longer charges out of the wall */
+       (m->zap_at && ms-m->zap_at<400)) return;
     float v[3],h=0,d2=0,r2=0;
     for(int k=0;k<3;k++) {
         v[k]=eye[k]-m->home[k]-m->move[k]-.5f*m->tall*g->up[k];
@@ -53,17 +54,16 @@ static void enemy_move(ar_game *g,ag_monster *m,const float eye[3],uint32_t ms,u
     }
     const bool flying=m->actor==A_CACO;
     const float d=sqrtf(d2)/g->unit;
-    const bool bite=m->actor==A_DEMON || m->actor==A_SPECTRE;
     if(m->wind_at || m->burst) return;
-    float chase=d>(bite?.74f:1.9f)?1:d<.68f?-1:0;
+    float chase=d>1.9f?1:d<.68f?-1:0;
     float step=dt*.001f*enemy[m->actor].speed*g->unit;
-    float strafe=bite?0:.58f*sinf(.0027f*ms+m->actor);
+    float strafe=.58f*sinf(.0027f*ms+m->actor);
     for(int k=0;k<3;k++) {
         const float delta=(v[k]-(flying?0:h*g->up[k]))/fmaxf(.05f*g->unit,d*g->unit);
         m->move[k]+=step*(chase*delta+strafe*m->side[k]);
         r2+=m->move[k]*m->move[k];
     }
-    const float radius=(bite?1.85f:.72f)*g->unit;
+    const float radius=.72f*g->unit;
     if(r2>radius*radius) {
         const float scale=radius/sqrtf(r2);
         for(int k=0;k<3;k++) m->move[k]*=scale;
@@ -96,9 +96,9 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
         return;
     }
     if(!m->burst && !m->wind_at) {
-        m->melee=d<1.12f && (id==A_DEMON || id==A_SPECTRE || id==A_REVENANT ||
+        m->melee=d<1.12f && (id==A_DEMON || id==A_REVENANT ||
                  id==A_IMP || id==A_KNIGHT || id==A_BARON || id==A_CACO);
-        if(!m->melee && (id==A_DEMON || id==A_SPECTRE)) {
+        if(!m->melee && id==A_DEMON) {
             m->fire_at=ms+130;
             return;
         }
