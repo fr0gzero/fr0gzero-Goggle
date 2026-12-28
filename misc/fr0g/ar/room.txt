@@ -8,17 +8,17 @@ up 0 1 0
 unit 1
 lead_ms 45
 
-# ONE SHEET ON A WALL: a monster stands on the floor under it as big as life, or a flying one hangs there. Metres: floor to the middle of the sheet
+# ONE SHEET ON A WALL: a place with things to pick up. A gun you haven't got, ammo, health when you are low, berserk. No monsters. Metres: floor to the middle of the sheet
 wall 6 maw floor 1.60
 wall 7 guard floor 1.60
 wall 9 eye floor 1.60
-# 8 is where the guns are. Once you have them all: ammo, health and berserk, in turn
-wall 8 guard 0.52 0.12 0 0
+# 8 always has the next gun, until you have them all
+wall 8 guard floor 1.60
 
 # TWO SHEETS, full size against a wall. Only for monsters that stand. Metres: floor to the middle of the sheets, then middle to middle
 stand imp 1.60 1.5 16 17
 
-# TWO SHEETS, full size against a wall, and always a big Cacodemon between them. Metres: middle to middle, then 0
+# TWO SHEETS, full size against a wall, and always a big Cacodemon between them, or right below them if they hang less than 1.2 m apart. Metres: middle to middle, then 0
 ring caco 1.5 0 20 21
 
 # TWO SHEETS, full size in a real doorway. Only for monsters that stand. You can fly through these, so never on a wall, window or glass
@@ -32,14 +32,16 @@ gate eye 1.0 0 12 13
 over 4 skull 0.22 0.06 0 -0.03
 over 5 guard
 
-# THE CUBE hanging from the roof: guns, the boss and the key. Millimetres: black square, then the box's width, height and depth
+# THE CUBE hanging from the roof: one of the big ones, then the boss and the key. He turns slowly: fly round behind him. Millimetres: black square, then the box's width, height and depth
 # The small one, 160 mm squares on a 200 mm box:   cube maw 160 200 200 200 48 49 50 51 52
 cube maw 240 300 300 300 48 49 50 51 52
 
 # the full game: the cube is marker 48, the locked door is marker 4
 sky 48 4
-# how many of the nine guns you start with. 2 = earn them one at a time at marker 08
-start_guns 9
+# how many of the nine guns you start with. 2 = the chainsaw and the shotgun, and you find the rest
+start_guns 2
+# so many kills, and the boss comes. Shoot him down to half, go at him with the saw, shoot him down to the last tenth, and once more
+boss_kills 10
 
 # the radio. trigger 9 = AUX 5, weapons 10 = AUX 6. wheel 1 = a dial goes through all the guns
 trigger 9

@@ -32,7 +32,7 @@ static const vx_frame *dm_dead(const ag_monster *m, uint32_t ms) {
     while (k > 0 && !s[k]) k--;
     return s[k] ? s[k] : models[m->actor][0];
 }
-static vx_frame *dm_frame(const aw_pic *a, const uint8_t *ix, float s, float floor_y, float floor_row, const uint32_t *pal) {   /* s: fine pixels to one of Doom's */
+static vx_frame *dm_frame(const aw_pic *a, const uint8_t *ix, float s, float floor_y, float floor_row, const uint32_t *pal, bool whole) {   /* s: fine pixels to one of Doom's */
     enum { F = 48 * DM_FINE };
     vx_frame *v = calloc(1, sizeof *v);
     if (!v || !(v->skin = calloc(F, F))) return free(v), NULL;
@@ -62,6 +62,7 @@ static vx_frame *dm_frame(const aw_pic *a, const uint8_t *ix, float s, float flo
         for (int x = 0; x < n; x++)
             for (int j = y < 2 ? 0 : y - 2; j < n && j <= y + 2 && !v->close[y * n + x]; j++)
                 for (int i = x < 2 ? 0 : x - 2; i < n && i <= x + 2; i++) v->close[y * n + x] |= v->px[j * n + i] != 0;
+    if (!whole) return memset(v->lit, 14, sizeof v->lit), v;   /* only ever drawn as the picture */
     ad_make_body(&v->pic, pal, (float)n * .24f, v->dep, v->lit);
     ad_cubes(n, 14, v->dep, v->lit);
     for (int i = 0; i < n * n; i++) v->lit[i] = (uint8_t)(11 + (v->lit[i] - 10) / 4);   /* the shading is in the sprite already */
@@ -131,7 +132,7 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
             if (part[k][i] == '-' || !p[part[k][i] - 'A'].px || slot >= VX_FRAMES) continue;
             const aw_pic *a = &p[part[k][i] - 'A'];
             uint8_t *ix = dm_numbers(a, pal, used);
-            if (ix) models[id][slot] = dm_frame(a, ix, s, feet, row, pal);
+            if (ix) models[id][slot] = dm_frame(a, ix, s, feet, row, pal, true);
             free(ix);
         }
     for (int r = 0; r < 7; r++)
@@ -139,7 +140,7 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
             const aw_pic *a = &side_[r][k];
             if (!a->px) continue;
             uint8_t *ix = dm_numbers(a, pal, used);
-            if (ix) turned[id][r][k] = dm_frame(a, ix, s, feet, row, pal);
+            if (ix) turned[id][r][k] = dm_frame(a, ix, s, feet, row, pal, false);
             free(ix), free(side_[r][k].px);
         }
     for (int i = 0; i < L; i++) free(p[i].px);
@@ -203,11 +204,12 @@ static void dm_place(ar_game *g, int i) {
         const bool fly = flies(id);
         const bool door = m->spot == 1 && m->through;   /* a real door is two metres high and eighty centimetres wide: he stands in it, with some room over his head */
         float h = fly ? (m->spot == 3 ? 1.6f : id == A_CACO ? .85f : .60f) : fminf((float)dm_box[id].tall * (door ? 1.5f : 1.8f) / 55, door ? 1.7f : m->free > 0 ? 2 : under), foot = 0;
-        if (door) h = fminf(h, 1.05f / dm_wide(id) * (float)(l1 - t1 + 1));
+        if (!fly) h = fminf(h, (door ? 1.05f : 1.7f) / dm_wide(id) * (float)(l1 - t1 + 1));
         for (int k = 0; k < 40; k++, h *= .97f) {
             foot = m->life > 0 ? fly ? fmaxf(0, under - h) : 0 : -h / 2;
             if (m->free <= 0 || dm_clear(id, h / (float)(l1 - t1 + 1), foot, m->life > 0 ? m->life : 0, m->free * (m->spot == 3 ? .45f : .5f))) break;
         }
+        if (m->spot == 3 && h < .95f) h = 1.1f, foot = -h - .17f;   /* the sheets hang too close together for a big one: then right below them */
         to = h * g->unit / (float)(l1 - t1 + 1), lift = foot * g->unit - to * (float)(47 - l1);
         for (int k = 0; k < 3; k++) m->home[k] = m->floor[k];
     } else {

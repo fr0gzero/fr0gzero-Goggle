@@ -27,7 +27,7 @@ static int full_hp(const ag_monster *m) {
 }
 static const uint8_t rotation[]={
     A_SHOT,A_IMP,A_ZOMBIE,A_DEMON,A_HEAVY,A_CACO,A_REVENANT,
-    A_SS,A_KNIGHT,A_ARACH,A_MANCUBUS,A_VILE,A_BARON,A_CYBER
+    A_SS,A_KNIGHT,A_ARACH,A_MANCUBUS,A_VILE,A_BARON
 };
 static bool ag_here(int actor);
 static bool flies(int actor) { return actor==A_CACO || actor==A_SOUL; }
@@ -60,7 +60,7 @@ void ag_cast(ar_game *g,int i,int tag) {
     static const unsigned char by_tag[70] = {
         [4]=A_SOUL,[5]=A_IMP,[6]=A_CACO,[7]=A_SHOT,[8]=A_DEMON,[9]=A_IMP,
         [12]=A_CACO,[14]=A_ARACH,[16]=A_IMP,[20]=A_MANCUBUS,[24]=A_VILE,
-        [28]=A_CYBER,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
+        [28]=A_BARON,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
         [66]=A_DEMON,[67]=A_HEAVY,[68]=A_REVENANT,[69]=A_SS
     };
     if(i<0 || i>=g->n) return;

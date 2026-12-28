@@ -22,6 +22,10 @@ weapons 10
 shade 0
 gun 1
 flat 1
+# so many of the nine guns at the start, 2 to 9
+start_guns 2
+# kills until the boss comes
+boss_kills 10
 reach 0.3
 respawn_ms 5000
 # the low bar at the bottom, ammo, guns and health: 1 = up with the gun, 2 = always, 0 = the small old numbers

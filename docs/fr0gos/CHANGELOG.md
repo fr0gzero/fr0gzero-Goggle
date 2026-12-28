@@ -2,6 +2,19 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.3 (test build)
+
+- **A new way to follow the sheets.** Every black-and-white edge printed on a sheet is used, about eighty of them, not only its four corners. Half a sheet at the edge of the picture will do, and a faint or a blurred one. In simulated flights who stands there is off his place by a third of a pixel, not four and a half
+- **Monsters can't be bent any more.** They are held up to the camera whole and straight, whatever it does, and nothing makes them move from their place
+- **Two walls at once.** Both monsters are drawn, and the one nearest the crosshair is the one you fight
+- The game knows how far apart your sheets really hang, and fits the monster to that. The holes for the sheets are in the right place as well
+- **Melee**: he flashes yellow, you fly up to him, out comes the chainsaw, and your gun is back a moment later
+- You start with the shotgun. Every single sheet on a wall is a place with things: a gun you haven't got, ammo, health when you are low. Kills drop guns too, or ammo for the gun that needs it
+- **One of the big ones waits under the box** and always leaves you a gun. He turns slowly, so fly round him: from the side or behind he can't hit you, and he takes up to twice as much
+- **Ten kills, and the Cyberdemon comes** (a Baron with the shareware), with three rockets at a time, and his health along the top. Half way down he has to have the saw, and once more at the end
+- Rockets fly faster and faster, trail smoke, and are aimed at where you are going. Change your mind and they miss. You can shoot them down
+- Whoever stands in a doorway is a size smaller, and nobody who is wider than the door
+
 ## 10.2 (test build)
 
 - **Doom's level-complete screen** when you disarm after two kills or more: it melts down over the picture with the counters running up, then a kill report, the map, and your high scores. The picture stays in view below and beside it. Arm, and it is gone
