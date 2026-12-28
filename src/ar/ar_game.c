@@ -880,6 +880,25 @@ static bit_t *bit_new(void) {
     }
     return BIT;
 }
+/* Doom's monsters are pictures, and a picture always faces you: seen from above it would be all head. They keep a fifth of the wall's own angle, so that
+ * you see how thick they are. s: to its right, u: up, o: out of the front */
+static void face(const ar_game *g, const ag_monster *m, const float X[3], float s[3], float u[3], float o[3]) {
+    side_of(g, m, o);
+    memcpy(s, m->side, 12), memcpy(u, g->up, 12);
+    if (!dm_on || !m->actor || !g->eye_on || m->wall != g->eye_wall) return;
+    float n[3], v[3], d = 0, l = 0, h = 0, w = 0;
+    for (int k = 0; k < 3; k++) n[k] = g->eye[k] - X[k] - g->up[k] * m->tall * .5f, d += n[k] * n[k];
+    d = sqrtf(d);
+    if (d < .05f * g->unit) return;
+    for (int k = 0; k < 3; k++) n[k] = n[k] / d * .8f + o[k] * .2f, l += n[k] * n[k], h += n[k] * g->up[k];
+    l = sqrtf(l), h /= l;
+    for (int k = 0; k < 3; k++) n[k] /= l, v[k] = g->up[k] - n[k] * h, w += v[k] * v[k];
+    w = sqrtf(w);
+    if (w < .25f) return;   /* right over or under it */
+    for (int k = 0; k < 3; k++) v[k] /= w;
+    memcpy(o, n, 12), memcpy(u, v, 12);
+    s[0] = v[1] * n[2] - v[2] * n[1], s[1] = v[2] * n[0] - v[0] * n[2], s[2] = v[0] * n[1] - v[1] * n[0];
+}
 /* how it stands at this moment: leaning and squashed by what hit it, and, when it is dead, slumping a little. X: its feet. Everything turns round its middle */
 static void lean(const ar_game *g, const ag_monster *m, uint32_t ms, const float X[3], float P[3], float r[3], float u[3]) {
     float a = m->lean, q = m->squash, sink = 0;
@@ -893,9 +912,11 @@ static void lean(const ar_game *g, const ag_monster *m, uint32_t ms, const float
     }
     if (m->alive && m->zap_at && ms - m->zap_at < 160) a += ((int)(ms / 17 * 7 % 5) - 2) * .055f, q += ((int)(ms / 17 * 11 % 5) - 2) * .035f;   /* it can't keep still */
     const float c = cosf(a), s = sinf(a), w = 1 + q * .8f, h = 1 - q;
+    float right[3], up[3], o[3];
+    face(g, m, X, right, up, o);
     for (int k = 0; k < 3; k++) {
         const float mid = X[k] + g->up[k] * (m->tall * .5f - sink);
-        r[k] = (m->side[k] * c - g->up[k] * s) * w, u[k] = (g->up[k] * c + m->side[k] * s) * h;
+        r[k] = (right[k] * c - up[k] * s) * w, u[k] = (up[k] * c + right[k] * s) * h;
         P[k] = mid - u[k] * m->tall * .5f;
     }
 }
@@ -904,7 +925,9 @@ typedef struct { float P[3], r[3], u[3], o[3]; } frame_t;
 static frame_t frame_of(const ar_game *g, int i, uint32_t ms) {
     frame_t f;
     float X[3];
-    where(g, i, ms, X), lean(g, &g->m[i], ms, X, f.P, f.r, f.u), side_of(g, &g->m[i], f.o);
+    where(g, i, ms, X), lean(g, &g->m[i], ms, X, f.P, f.r, f.u);
+    float s[3], u[3];
+    face(g, &g->m[i], X, s, u, f.o);
     return f;
 }
 static bit_t *loose(ar_game *g, int i, uint32_t ms, const frame_t *f, int x, int y, float cells, float out, const float v[3], uint32_t c) {
@@ -1972,8 +1995,8 @@ enum { LAYERS = 3 };
 static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, float dist, uint32_t ms) {
     ad_solid s = {{.ok = false}, {.ok = false}};
     if (!solid_kind(m->kind)) return s;
-    float F[3], r[3], u[3], o[3];
-    lean(g, m, ms, X, F, r, u), side_of(g, m, o);
+    float F[3], r[3], u[3], o[3], s_[3], u_[3];
+    lean(g, m, ms, X, F, r, u), face(g, m, X, s_, u_, o);
     if (m->life > 0) {   /* its feet are a lot further away than the rest of it */
         float c[3], q = 0;
         for (int k = 0; k < 3; k++) c[k] = -(pose->R[k] * pose->t[0] + pose->R[3 + k] * pose->t[1] + pose->R[6 + k] * pose->t[2]), q += (c[k] - X[k]) * o[k];
@@ -1990,8 +2013,9 @@ static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], co
 }
 /* one slice of a monster lying against the wall: 0 on it, LAYERS - 1 the front */
 static ad_flat layer(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, int i) {
-    const float *r = m->side, *u = g->up, t = m->tall * .015f * (float)i;
-    const float P[3] = {X[0] + (r[1] * u[2] - r[2] * u[1]) * t, X[1] + (r[2] * u[0] - r[0] * u[2]) * t, X[2] + (r[0] * u[1] - r[1] * u[0]) * t};
+    float r[3], u[3], o[3], P[3];
+    face(g, m, X, r, u, o);
+    for (int k = 0; k < 3; k++) P[k] = X[k] + (g->up[k] - u[k]) * m->tall * .5f + o[k] * m->tall * .015f * (float)i;
     return ad_place_flat(&g->lens, g->ox, g->oy, pose, P, r, u, m->tall);
 }
 static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const ad_spot *at, const ad_flat *fl, const ad_plane *p) {
@@ -2302,6 +2326,7 @@ static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plan
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
     g->nev = 0;
+    if (pose) eye_at(pose, g->eye), g->eye_wall = g->wall, g->eye_on = true;
     sky_step(g,pose,ms);
     const ag_weapon arm = g->weapon;
     const bool gat = g->gun && arm == AG_MINIGUN, rl = g->gun && arm == AG_ROCKET, keeps = g->gun && GUN[arm].keeps, tap = trigger && !g->held;

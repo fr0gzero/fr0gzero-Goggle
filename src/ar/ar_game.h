@@ -124,6 +124,9 @@ typedef struct {
     } dial;
     float lift;                              /* 0 = gun put away, 1 = up and ready */
     int wall;                                /* whose wall the pose is for; -1 = one room */
+    float eye[3];                            /* where he was last, and at which wall */
+    int eye_wall;
+    bool eye_on;
     bool ghost;                              /* the wall seen a moment ago (by the caller): its monsters thin out there instead of blinking off */
     int gwall;
     ar_se3 gpose;

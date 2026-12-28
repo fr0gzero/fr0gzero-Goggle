@@ -72,6 +72,9 @@ typedef struct {
     int nkf, since;
     uint32_t next_id;
     float depth;          /* typical distance, the first guess for a new corner */
+    float twin[2][8];     /* one marker can be read as tilted two ways. How far off its corners are, on average lately: for the way we have it, and the other */
+    int twin_n, flips;
+    float twin_x[2];      /* the marker that is about */
     int16_t mask[8][4];   /* x0 y0 x1 y1: parts of the picture we drew ourselves; never follow a corner there */
     int nmask;
     int cur, key;         /* picture buffers: newest, last key picture */

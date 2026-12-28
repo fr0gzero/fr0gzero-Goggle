@@ -468,7 +468,7 @@ void ar_pose_init(ar_pose *a, const ar_lens *lens) {
 }
 void ar_pose_reset(ar_pose *a) {
     a->state = AR_LOST, a->nhist = 0, a->weak = a->tagoff = a->proven = 0;
-    a->nkf = a->since = 0;
+    a->nkf = a->since = a->twin_n = 0;
     for (int i = 0; i < AR_MAXP; i++) a->pt[i].w = 0;
 }
 #ifndef NW
@@ -1073,6 +1073,56 @@ static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
     return nref ? off / nref : 0;
 }
 
+/* A small flat square looks nearly the same tilted one way or the other, and what is wrong at the first look used to stay wrong: from then on only the
+ * places near the present one were tried. So with one marker in view the other way is tried as well, in every picture. The corners' errors are averaged
+ * over ten pictures or so, each with its sign: noise goes away in that, and so does the half line an analog picture jumps up and down. What is
+ * left is what a wrong tilt can't explain. True: change over, *p is the place */
+#ifndef TWIN
+#define TWIN .3f     /* and he is more likely to be looking at the wall than along it: this much, in px squared */
+#endif
+static bool twin(ar_pose *a, const obs *o, const ar_ref *r, float f, ar_se3 *p) {
+    ar_se3 c[2];
+    float e1[3], e2[3], n[3], C[3], x[3], nc[3], g[3], ax[3], dR[9], t[3], s[2] = {0, 0}, z[2];
+    const float mx = r[0].X[0] + r[2].X[0], my = r[0].X[1] + r[2].X[1] + 7 * (r[0].X[2] + r[2].X[2]);
+    if (a->twin_n && (fabsf(mx - a->twin_x[0]) > .1f || fabsf(my - a->twin_x[1]) > .1f)) a->twin_n = 0;
+    a->twin_x[0] = mx, a->twin_x[1] = my;
+    c[0] = a->pose;
+    if (solve(o, 4, f, &c[0], 6) < 0) return false;
+    for (int k = 0; k < 3; k++) e1[k] = r[1].X[k] - r[0].X[k], e2[k] = r[3].X[k] - r[0].X[k], C[k] = (r[0].X[k] + r[1].X[k] + r[2].X[k] + r[3].X[k]) * .25f;
+    n[0] = e2[1] * e1[2] - e2[2] * e1[1], n[1] = e2[2] * e1[0] - e2[0] * e1[2], n[2] = e2[0] * e1[1] - e2[1] * e1[0];   /* out of the sheet */
+    const float l = 1 / sqrtf(dot3(n, n));
+    for (int k = 0; k < 3; k++) n[k] *= l;
+    mv(c[0].R, C, x), mv(c[0].R, n, nc);
+    for (int k = 0; k < 3; k++) x[k] += c[0].t[k];
+    const float d2 = dot3(x, x), vn = dot3(x, nc) / d2;
+    for (int k = 0; k < 3; k++) g[k] = 2 * vn * x[k] - nc[k];   /* turned over the line we look along */
+    ax[0] = nc[1] * g[2] - nc[2] * g[1], ax[1] = nc[2] * g[0] - nc[0] * g[2], ax[2] = nc[0] * g[1] - nc[1] * g[0];
+    const float sn = sqrtf(dot3(ax, ax)), an = atan2f(sn, dot3(nc, g));
+    for (int k = 0; k < 3; k++) ax[k] *= sn > 1e-6f ? an / sn : 0;
+    rexp(ax, dR), mm(dR, c[0].R, c[1].R), mv(c[1].R, C, t);
+    for (int k = 0; k < 3; k++) c[1].t[k] = x[k] - t[k];
+    if (solve(o, 4, f, &c[1], 10) < 0) return false;
+    mv(c[1].R, n, g), mv(c[0].R, n, nc);
+    if (dot3(g, nc) > .97f) return false;   /* square on to it: there is only one way */
+    const float w = a->twin_n < 9 ? 1 / (float)(a->twin_n + 1) : .1f;
+    for (int q = 0; q < 2; q++) {
+        for (int i = 0; i < 4; i++) {
+            float u, v;
+            if (!ar_project(&a->lens, &c[q], r[i].X, &u, &v)) u = v = 99;
+            u = fmaxf(-6, fminf(6, u - r[i].u)), v = fmaxf(-6, fminf(6, v - r[i].v));
+            if (!a->twin_n) a->twin[q][2 * i] = a->twin[q][2 * i + 1] = 0;
+            a->twin[q][2 * i] += w * (u - a->twin[q][2 * i]), a->twin[q][2 * i + 1] += w * (v - a->twin[q][2 * i + 1]);
+            s[q] += a->twin[q][2 * i] * a->twin[q][2 * i] + a->twin[q][2 * i + 1] * a->twin[q][2 * i + 1];
+        }
+        z[q] = q ? g[2] : nc[2], s[q] += TWIN * (1 - fabsf(z[q]));
+    }
+    a->twin_n += a->twin_n < 1000;
+    if (a->twin_n < 8 || s[0] < 1.6f * s[1] + .08f) return false;
+    for (int i = 0; i < 8; i++) { const float q = a->twin[0][i]; a->twin[0][i] = a->twin[1][i], a->twin[1][i] = q; }
+    *p = c[1], a->flips++;
+    return true;
+}
+
 ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us, const ar_ref *refs, int nref) {
 #ifndef KEEP_LOST
     if (a->state == AR_LOST && nref < 4 && !(a->pend_n > 0 && t_us - a->pend_us < 200000)) {   /* no place and no marker lately: corners would be work for nothing. The time goes to looking for markers */
@@ -1175,10 +1225,14 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         a->tagoff = tbad > 1 ? a->tagoff + 1 : nref ? 0 : a->tagoff;
         relock = nref >= 4 && (a->tagoff >= 3 || a->doubt >= HARD || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
     }
-    if (!ok || relock) {
+    ar_se3 other;
+    const bool over = ok && nref == 4 && twin(a, o, refs, f, &other);
+    if (nref > 4) a->twin_n = 0;
+    if (!ok || relock || over) {
         ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
+        if (over) p = other;
         if (nref >= 4) {
-            const float r = settle(a, o, nref, f, t_us, &p);
+            const float r = over ? .1f : settle(a, o, nref, f, t_us, &p);
             if (r >= 0) {
                 if (ok) {   /* carry the corners across so they keep their place relative to the camera */
                     float dR[9], dt[3], y[3];   /* world shift: X' = Rn^T (Ro X + to - tn) */
