@@ -8,6 +8,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 - **You finish him by flying through him.** Shooting wears him down to his last tenth. Then he staggers and stays that way until you go through him. Shooting a blue orb back at him still staggers him for eight seconds before that, and flying through him then takes most of his health.
 - **Monsters no longer lie down when you first see them.** One small square marker can be read as tilted two ways, and the wrong one, once chosen, was never looked at again. The tracker now tries the other tilt in every picture and changes over when it fits better. Averaging over pictures also takes out the half line that analog video jumps up and down.
 - Doom's monsters always face you, as in Doom, instead of lying flat along the wall.
+- A monster drops nothing for a gun that is full, and nothing says FULL any more. Ammo lying there goes away once that gun has been filled up by something else.
 - **The game's sound is in the DVR recording**, straight from the game, without a microphone. `dvr_sound` in `room.txt` is how loud, 0 = off. If the goggles' own DVR audio is on, they record that instead.
 
 ## 10.0

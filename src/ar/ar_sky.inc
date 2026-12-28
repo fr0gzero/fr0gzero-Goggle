@@ -262,9 +262,8 @@ static void packs_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_pla
         if (away < SKY_PACK_BACK_MS) area = fd_sprite(p, FD_TFOGA0 + (int)(away - (SKY_PACK_BACK_MS - 800)) / 80 % 10, x, y, size, size);
         else {
             const bool full = !memcmp(g->ammo, LOAD, sizeof LOAD);
-            const char *msg = full ? "FULL" : "AMMO";
             area = fd_sprite(p, FD_BPAKA0, x, y, size, size);
-            area = ad_join(area, text(p, msg, x - text_w(msg, 1) / 2, y + size / 2 + 3, 1, full ? 0xffd0c7b5u : 0xffffcb65u));
+            if (!full) area = ad_join(area, text(p, "AMMO", x - text_w("AMMO", 1) / 2, y + size / 2 + 3, 1, 0xffffcb65u));
         }
         keep(g, area, all);
     }

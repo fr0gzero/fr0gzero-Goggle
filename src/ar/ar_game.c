@@ -737,9 +737,11 @@ static void drop_pos(const ar_game *g, const ag_monster *m, uint32_t ms, float X
     const float fall = m->tall * .55f - 1.8f * g->unit * t * t, lift = fall > rest ? fall : rest;
     for (int i = 0; i < 3; i++) X[i] = m->drop[i] + g->up[i] * lift;
 }
+static bool no_room(const ar_game *g, const ag_monster *m) { return m->drops < AG_POOLS && g->ammo[m->drops] >= LOAD[m->drops]; }
 static void shells_step(ar_game *g, uint32_t ms, const ar_se3 *pose) {
     for (int i = 0; i < g->n; i++) {   /* flown away from: gone for good */
         ag_monster *m = &g->m[i];
+        if (m->actor && m->drop_at && !m->rage_drop && no_room(g, m)) m->drop_at = m->drop_seen = m->item = 0;   /* filled up by something else since */
         if(m->actor && m->drop_at) {
             if(ms-m->drop_at>=AG_PICKUP_MS) {
                 g->expired++;
@@ -816,15 +818,15 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
         int size=(int)fminf(50,fmaxf(22,36*g->unit/fmaxf(.01f,depth)));
         if(m->treat && !m->drop_seen) say(g,AGE_BEAM);
         m->drop_seen=ms?ms:1;
-        ad_box box=fd_sprite(p,art,x,y,size,size);
-        if(m->rage_drop) box=ad_join(box,fd_sprite(p,FD_PSTRA0,x+size/2+10,y,22,22));
-        if(m->actor && m->drops<AG_POOLS) {
+        const bool full=m->actor && no_room(g,m);   /* then it is only here for the berserk pack */
+        ad_box box=fd_sprite(p,full?FD_PSTRA0:art,x,y,size,size);
+        if(m->rage_drop && !full) box=ad_join(box,fd_sprite(p,FD_PSTRA0,x+size/2+10,y,22,22));
+        if(m->actor && m->drops<AG_POOLS && !full) {
             static const char *const name[]={"SHELLS","BULLETS","ROCKET","CELLS"};
             char line[32];
-            bool full=g->ammo[m->drops]>=LOAD[m->drops];
             unsigned left=ms-m->drop_at<AG_PICKUP_MS?(AG_PICKUP_MS-(ms-m->drop_at)+999)/1000:0;
-            snprintf(line,sizeof line,"%s%s  %u",name[m->drops],full?" FULL":"",left);
-            box=ad_join(box,text(p,line,x-text_w(line,1)/2,y+size/2+2,1,full?0xffd0c7b5u:left<=1?0xffff7150u:0xffffd564u));
+            snprintf(line,sizeof line,"%s  %u",name[m->drops],left);
+            box=ad_join(box,text(p,line,x-text_w(line,1)/2,y+size/2+2,1,left<=1?0xffff7150u:0xffffd564u));
         }
         keep(g,box,&used);
     }
@@ -1463,13 +1465,15 @@ static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *fr
     m->item=0;
     m->rage_drop=false;
     if(m->actor && !sky_boss(g,m)) {   /* only the key comes out of the boss */
-        g->dropped++;
         m->drops=ammo_for(m->actor);
-        m->item=m->drops==AG_BULLET?ITEM_CLIP+1:0;
         m->rage_drop=g->sky.phase==SKY_GUNS && !g->down && dice(g)%20==0;
-        memcpy(m->drop,X,sizeof X);
-        m->drop_at=ms?ms:1;
-        m->drop_seen=0;
+        if (m->rage_drop || !no_room(g,m)) {   /* nothing for a gun that is full */
+            g->dropped++;
+            m->item=m->drops==AG_BULLET?ITEM_CLIP+1:0;
+            memcpy(m->drop,X,sizeof X);
+            m->drop_at=ms?ms:1;
+            m->drop_seen=0;
+        }
     } else if (!m->actor && g->gun && !m->drop_at && !leave(g, i, ms) && dice(g) % 5 < 2) gift(g, i, ms);
     if (!g->alive && !g->sky.on) say(g, AGE_CLEAR);
 }
