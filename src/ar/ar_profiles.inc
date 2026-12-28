@@ -29,9 +29,13 @@ static const uint8_t rotation[]={
     A_SHOT,A_IMP,A_ZOMBIE,A_DEMON,A_HEAVY,A_CACO,A_REVENANT,
     A_SS,A_KNIGHT,A_ARACH,A_MANCUBUS,A_VILE,A_BARON,A_CYBER
 };
+static bool ag_here(int actor);
 static void next_actor(ag_monster *m) {
     for(unsigned i=0;i<sizeof rotation;i++) if(rotation[i]==m->actor) {
-        m->actor=rotation[(i+1)%sizeof rotation];
+        for(unsigned k=1;k<=sizeof rotation;k++) {   /* only the ones there are pictures of */
+            m->actor=rotation[(i+k)%sizeof rotation];
+            if(ag_here(m->actor)) break;
+        }
         return;
     }
 }

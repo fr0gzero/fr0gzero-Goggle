@@ -136,7 +136,8 @@ enum {
     FD_HEALTHWELL,
     FD_COUNT
 };
-extern fd_pic fd_img[FD_COUNT];
-extern uint32_t fd_pal[512];
+enum { FD_BLUD=FD_COUNT, FD_SLOTS=FD_COUNT+4 };   /* only there with a Doom file on the card: a hit's blood, and a rocket from behind */
+extern fd_pic fd_img[FD_SLOTS];
+extern uint32_t fd_pal[1024];
 enum { FD_COLOURS = 444 };
 extern const uint8_t fd_glyph[128];

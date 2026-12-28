@@ -5,23 +5,16 @@
 #include <string.h>
 #include <strings.h>
 
-typedef struct { uint32_t at, size; } lump;
+typedef struct { char name[8]; uint32_t at, size; } lump;
+enum { FILES = 5 };
+struct aw_wads {
+    int n;
+    char names[FILES * 14];
+    struct { FILE *f; lump *l; int n, worth; char name[13]; uint8_t pal[768]; } w[FILES];
+};
 static bool rd(FILE *f, uint32_t at, void *to, size_t n) { return !fseek(f, (long)at, SEEK_SET) && fread(to, 1, n, f) == n; }
 static uint32_t u32(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
 static int s16(const uint8_t *b) { return (int16_t)(b[0] | b[1] << 8); }
-static bool look_up(FILE *f, const char *const *name, lump *l, int n) {   /* a name that is there twice: the last one counts, as in Doom */
-    uint8_t h[12], d[16];
-    if (!rd(f, 0, h, 12) || (memcmp(h, "IWAD", 4) && memcmp(h, "PWAD", 4))) return false;
-    const uint32_t count = u32(h + 4);
-    if (count > 100000 || fseek(f, (long)u32(h + 8), SEEK_SET)) return false;
-    memset(l, 0, sizeof *l * (size_t)n);
-    for (uint32_t i = 0; i < count; i++) {
-        if (fread(d, 1, 16, f) != 16) return false;
-        for (int k = 0; k < n; k++)
-            if (!strncasecmp((const char *)d + 8, name[k], 8)) l[k].at = u32(d), l[k].size = u32(d + 4);
-    }
-    return true;
-}
 static bool picture(FILE *f, lump l, const uint8_t *pal, aw_pic *o) {
     if (l.size < 12 || l.size > 200000) return false;
     uint8_t *b = malloc(l.size);
@@ -47,33 +40,108 @@ static bool picture(FILE *f, lump l, const uint8_t *pal, aw_pic *o) {
     if (!ok) free(o->px), o->px = NULL;
     return ok;
 }
-static const char *const NAME[6] = {"SAWGA0", "SAWGB0", "SAWGC0", "SAWGD0", "PLAYPAL", "CSAWA0"};
-bool aw_saw(const char *path, aw_pic hand[4], aw_pic *item) {
-    lump l[6];
-    uint8_t pal[768];
-    memset(hand, 0, sizeof *hand * 4), memset(item, 0, sizeof *item);
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    bool ok = look_up(f, NAME, l, 6) && l[4].size >= 768 && rd(f, l[4].at, pal, 768);
-    for (int i = 0; ok && i < 4; i++) ok = picture(f, l[i], pal, &hand[i]);
-    if (ok) picture(f, l[5], pal, item);   /* nice to have */
-    fclose(f);
-    if (!ok)
-        for (int i = 0; i < 4; i++) free(hand[i].px), hand[i].px = NULL;
-    return ok;
+
+static const lump *look_up(const aw_wads *w, int k, const char *name) {   /* a name that is there twice: the last one counts, as in Doom */
+    for (int i = w->w[k].n - 1; i >= 0; i--)
+        if (!strncasecmp(w->w[k].l[i].name, name, 8)) return &w->w[k].l[i];
+    return NULL;
 }
-const char *aw_find(const char *dir, char *path, int n) {
-    DIR *d = opendir(dir);
-    if (!d) return NULL;
-    bool got = false;
-    for (struct dirent *e; !got && (e = readdir(d));) {
-        const size_t k = strlen(e->d_name);
-        if (k < 5 || e->d_name[0] == '.' || strcasecmp(e->d_name + k - 4, ".wad") || snprintf(path, (size_t)n, "%s/%s", dir, e->d_name) >= n) continue;
-        lump l[6];
-        FILE *f = fopen(path, "rb");
-        got = f && look_up(f, NAME, l, 6) && l[0].size && l[1].size && l[2].size && l[3].size && l[4].size;
-        if (f) fclose(f);
+static bool open_one(aw_wads *w, const char *path, const char *name) {
+    if (w->n == FILES) return false;
+    uint8_t h[12], d[16];
+    FILE *f = fopen(path, "rb");
+    lump *l = NULL;
+    uint32_t count = 0;
+    bool ok = f && rd(f, 0, h, 12) && (!memcmp(h, "IWAD", 4) || !memcmp(h, "PWAD", 4)) && (count = u32(h + 4)) && count <= 20000 && !fseek(f, (long)u32(h + 8), SEEK_SET) && (l = malloc(count * sizeof *l));
+    for (uint32_t i = 0; ok && i < count; i++) ok = fread(d, 1, 16, f) == 16, l[i].at = u32(d), l[i].size = u32(d + 4), memcpy(l[i].name, d + 8, 8);
+    const int k = w->n;
+    if (ok) {
+        w->w[k].f = f, w->w[k].l = l, w->w[k].n = (int)count;
+        snprintf(w->w[k].name, sizeof w->w[k].name, "%s", name);
+        const lump *p = look_up(w, k, "PLAYPAL");
+        ok = p && p->size >= 768 && rd(f, p->at, w->w[k].pal, 768);
     }
-    closedir(d);
-    return got ? path : NULL;
+    static const char *const WORTH[] = {"POSSA1", "SPOSA1", "TROOA1", "SARGA1", "BOSSA1", "HEADA1", "BOS2A1", "CPOSA1", "SKELA1", "FATTA1", "VILEA1", "BSPIA1", "CYBRA1", "SPIDA1D1", "SHT2A0", "PLSGA0", "BFGGA0", "SHTGA0", "SAWGA0"};
+    int worth = 0;
+    for (unsigned i = 0; ok && i < sizeof WORTH / sizeof *WORTH; i++) worth += look_up(w, k, WORTH[i]) != NULL;
+    if (!ok || !worth) {
+        free(l);
+        if (f) fclose(f);
+        memset(&w->w[k], 0, sizeof w->w[k]);
+        return false;
+    }
+    w->w[k].worth = worth, w->n++;
+    for (int i = k; i && w->w[i].worth > w->w[i - 1].worth; i--) {
+        static char t[sizeof w->w[0]];
+        memcpy(t, &w->w[i], sizeof t), w->w[i] = w->w[i - 1], memcpy(&w->w[i - 1], t, sizeof t);
+    }
+    return true;
+}
+aw_wads *aw_open(const char *const *dirs, int n) {
+    aw_wads *w = calloc(1, sizeof *w);
+    char path[300];
+    for (int k = 0; w && k < n; k++) {
+        DIR *d = opendir(dirs[k]);
+        for (struct dirent *e; d && (e = readdir(d));) {
+            const size_t c = strlen(e->d_name);
+            if (c < 5 || e->d_name[0] == '.' || strcasecmp(e->d_name + c - 4, ".wad") || snprintf(path, sizeof path, "%s/%s", dirs[k], e->d_name) >= (int)sizeof path) continue;
+            open_one(w, path, e->d_name);
+        }
+        if (d) closedir(d);
+    }
+    if (w && !w->n) free(w), w = NULL;
+    for (int i = 0; w && i < w->n; i++) strcat(w->names, i ? " " : ""), strcat(w->names, w->w[i].name);
+    return w;
+}
+void aw_close(aw_wads *w) {
+    for (int i = 0; w && i < w->n; i++) fclose(w->w[i].f), free(w->w[i].l);
+    free(w);
+}
+const char *aw_names(const aw_wads *w) { return w->names; }
+bool aw_has(const aw_wads *w, const char *name) {
+    for (int i = 0; w && i < w->n; i++) if (look_up(w, i, name)) return true;
+    return false;
+}
+bool aw_get(aw_wads *w, const char *name, aw_pic *o) {
+    memset(o, 0, sizeof *o);
+    for (int i = 0; w && i < w->n; i++) {
+        const lump *l = look_up(w, i, name);
+        if (l && picture(w->w[i].f, *l, w->w[i].pal, o)) return true;
+    }
+    return false;
+}
+/* POSSA1 is frame A from the front, POSSA0 from everywhere, and SPIDA1D1 is A from the front and, turned round, D */
+bool aw_frame(aw_wads *w, const char *who, char frame, aw_pic *o) {
+    memset(o, 0, sizeof *o);
+    for (int i = 0; w && i < w->n; i++)
+        for (int k = w->w[i].n - 1; k >= 0; k--) {
+            const lump *l = &w->w[i].l[k];
+            if (strncasecmp(l->name, who, 4)) continue;
+            const bool plain = l->name[4] == frame && (l->name[5] == '1' || l->name[5] == '0'), turned = l->name[6] == frame && (l->name[7] == '1' || l->name[7] == '0');
+            if ((!plain && !turned) || !picture(w->w[i].f, *l, w->w[i].pal, o)) continue;
+            if (!plain) {
+                for (int y = 0; y < o->h; y++)
+                    for (int a = 0, b = o->w - 1; a < b; a++, b--) { const uint32_t t = o->px[y * o->w + a]; o->px[y * o->w + a] = o->px[y * o->w + b], o->px[y * o->w + b] = t; }
+                o->x = o->w - o->x;
+            }
+            return true;
+        }
+    return false;
+}
+/* format 3, the rate, how many, 16 bytes of padding, the samples (0..255), 16 more */
+bool aw_sound(aw_wads *w, const char *name, int8_t **v, int *n, int *rate) {
+    for (int i = 0; w && i < w->n; i++) {
+        const lump *l = look_up(w, i, name);
+        uint8_t h[8];
+        if (!l || l->size < 48 || l->size > 400000 || !rd(w->w[i].f, l->at, h, 8) || h[0] != 3 || h[1]) continue;
+        const uint32_t all = u32(h + 4);
+        const int r = h[2] | h[3] << 8;
+        if (all < 40 || all > l->size - 8 || r < 4000 || r > 48000) continue;
+        const int c = (int)all - 32;
+        uint8_t *b = malloc((size_t)c);
+        if (!b || !rd(w->w[i].f, l->at + 24, b, (size_t)c)) { free(b); continue; }
+        for (int k = 0; k < c; k++) b[k] ^= 128;
+        return *v = (int8_t *)b, *n = c, *rate = r, true;
+    }
+    return false;
 }

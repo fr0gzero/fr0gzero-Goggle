@@ -4,7 +4,10 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## 10.0
 
-- **The monsters are the game's own sprites again, with some depth**, instead of voxels. Nothing to copy onto the card. `voxels 1` in `room.txt` brings Voxel Doom back.
+- **It's Doom now.** Monsters, guns, shots, blood, pick-ups, letters and sounds come straight out of the Doom file on the card. The release brings `DOOM1.WAD`, the shareware, which id Software lets anyone pass on: zombieman, shotgun guy, imp, demon and Baron of Hell, who is also the boss. Every monster walks, attacks, dies and is blown to bits like in Doom, and has its own voice.
+- **All of Doom II with your own copy**: put `DOOM2.WAD` from the game you own into `AR`, and the whole cast, the super shotgun, the plasma rifle and the BFG are Doom's too. `DOOM.WAD`, `TNT.WAD` and `PLUTONIA.WAD` work as well. The files are only read. Nothing of them is in this program.
+- What isn't in your Doom file stays as it was: free art from Freedoom and Xonotic. `voxels 1` in `room.txt` brings Voxel Doom back.
+- A new run starts by itself 3 seconds after you get out.
 - **The gun matches the wheel from the start.** It used to begin with the shotgun until the wheel was turned, while MK5-1's lights already went by where the wheel was.
 - The pinky no longer charges out of the wall. It keeps its place and bites if you come close.
 - The spectre is gone.

@@ -1,14 +1,16 @@
 /* Optional FRV1/FRV2 model pack. Loaded once, before the game thread starts.
  * Per frame, 48 x 48 x 14 cells in rear-to-front order, then a half-size
  * copy made here. Colour zero means air, 224 and up belong to game effects. */
-enum { VX_N=48, VX_D=14, VX_P=48*48, VX_C=48*48*14, VX_FRAMES=19 };
+enum { VX_N=48, VX_D=14, VX_P=48*48, VX_C=48*48*14, VX_FILE=19, VX_DIE=20, VX_GIB=30, VX_FRAMES=40 };   /* VX_FILE: the poses in a pack. The rest is Doom's own dying (ar_doom.inc) */
 typedef struct {
     uint32_t pal[256];
-    uint8_t volume[VX_C+VX_C/8], px[VX_P+VX_P/4], dep[VX_P+VX_P/4], lit[VX_P+VX_P/4];
+    uint8_t *volume, *skin;   /* one or the other: cubes, or a sprite four times as fine */
+    uint8_t px[VX_P+VX_P/4], dep[VX_P+VX_P/4], lit[VX_P+VX_P/4];
     ad_art pic[2];
 } vx_frame;
 static vx_frame *models[A_COUNT][VX_FRAMES];
 static bool vx_roster;
+#include "ar_doom.inc"
 static uint32_t rgba[13][24*24];
 static void vx_prepare(vx_frame *v) {
     for(int z=0;z<7;z++) for(int y=0;y<24;y++) for(int x=0;x<24;x++) {
@@ -52,13 +54,14 @@ bool ag_voxels_load(const char *path) {
     uint32_t h[3],sum=2166136261u;
     bool ok=fread(h,4,3,f)==3;
     const bool roster=ok && !memcmp(h,"FRV2",4);
-    const int kinds=roster?(int)A_COUNT:(int)AG_KINDS, poses=roster?VX_FRAMES:8;
+    const int kinds=roster?(int)A_COUNT:(int)AG_KINDS, poses=roster?VX_FILE:8;
     ok=ok && (roster || !memcmp(h,"FRV1",4)) && h[1] && h[1]<=(unsigned)((kinds-1)*poses);
     for(uint32_t j=0;ok && j<h[1];j++) {
         uint8_t id[2];
         if(!vx_read(f,id,2,&sum) || id[0]<1 || id[0]>=kinds || id[1]>=poses || tmp[id[0]][id[1]]) {ok=false;break;}
         vx_frame *v=tmp[id[0]][id[1]]=calloc(1,sizeof *v);
-        if(!v || !vx_read(f,v->pal,1024,&sum) || !vx_read(f,v->volume,VX_C,&sum)) {ok=false;break;}
+        if(v) v->volume=calloc(1,VX_C+VX_C/8);
+        if(!v || !v->volume || !vx_read(f,v->pal,1024,&sum) || !vx_read(f,v->volume,VX_C,&sum)) {ok=false;break;}
         bool nonempty=false;
         for(int i=0;i<VX_C;i++) {
             const int c=v->volume[i];
@@ -71,7 +74,8 @@ bool ag_voxels_load(const char *path) {
     fclose(f);
     for(int k=1;k<A_COUNT;k++) for(int a=1;a<VX_FRAMES;a++) if(tmp[k][a] && !tmp[k][0]) ok=false;
     for(int k=1;k<A_COUNT;k++) for(int a=0;a<VX_FRAMES;a++) {
-        if(!ok) { free(tmp[k][a]); continue; }
+        if(!ok) { if(tmp[k][a]) free(tmp[k][a]->volume); free(tmp[k][a]); continue; }
+        if(models[k][a]) free(models[k][a]->volume),free(models[k][a]->skin);
         free(models[k][a]);
         models[k][a]=tmp[k][a];
         if(models[k][a]) vx_prepare(models[k][a]);
@@ -91,6 +95,7 @@ static const vx_frame *vx_select(const ag_monster *m,uint32_t ms) {
     if(vx_roster && seq[0]) {
         int slot=(ms/145u)%(seq[9]?6:seq[3]?4:seq[1]?2:1);
         if(slot>=4) slot+=4;
+        if(!m->alive && dm_on) return dm_dead(m,ms);
         if(!m->alive) slot=ms-m->dead_at<250?10:ms-m->dead_at<500?11:12;
         else if(m->hurt_at && ms-m->hurt_at<HURT_MS) slot=4;
         else if(m->wind_at || m->burst) {

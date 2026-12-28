@@ -16,7 +16,9 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "ar/ar_cast.h"
 #include "ar/ar_share.h"
+#include "ar/ar_wad.h"
 
 #define RATE   48000
 #define VOICES 12
@@ -31,7 +33,10 @@ typedef struct {
 static struct {
     const int8_t *v;
     int n, rate;
-} SND[ARS_KINDS];   // from AR/sounds.bin on the card (the app has no room for them); n = 0 until loaded
+} SND[ARS_KINDS + 64];   // from AR/sounds.bin on the card (the app has no room for them); n = 0 until loaded. Then the voices of Doom's monsters
+static int8_t say_at[A_COUNT][ARM_KINDS];   // which of those is whose; 0 = none
+static int saw_at;
+static volatile bool doom;
 static voice V[VOICES];
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool live;
@@ -49,7 +54,7 @@ static void note(const char *fmt, ...) {
     fclose(f);
 }
 void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume) {
-    if (!live || s < 0 || s >= ARS_KINDS)
+    if (!live || s < 0 || s >= (int)(sizeof SND / sizeof *SND))
         return;
     if (!SND[s].n)
         return;
@@ -123,6 +128,65 @@ bool fr0g_ar_snd_load(const char *path) {
     return good;
 }
 
+// Doom's own sounds, where there is a Doom file on the card. Lists: the first one it has counts, since the shareware hasn't got them all
+static void take_doom(void) {
+    static const char *const DIRS[] = {AR_DIR, "/mnt/extsd"};
+    static const struct { ar_sound s; const char *name[3]; } OWN[] = {
+        {ARS_SHOT, {"DSSHOTGN"}}, {ARS_RACK, {"DSSGCOCK"}}, {ARS_THUD, {"DSPUNCH"}}, {ARS_HURT, {"DSPOPAIN"}}, {ARS_DIE, {"DSPODTH1"}}, {ARS_BURST, {"DSSLOP"}}, {ARS_SPOT, {"DSBGSIT1"}},
+        {ARS_GOT, {"DSITEMUP"}}, {ARS_EMPTY, {"DSNOWAY"}}, {ARS_GAT, {"DSPISTOL"}}, {ARS_TELE, {"DSTELEPT"}}, {ARS_FIRE, {"DSFIRSHT"}}, {ARS_BOOM, {"DSFIRXPL"}}, {ARS_PAIN, {"DSPLPAIN"}},
+        {ARS_GUN, {"DSWPNUP"}}, {ARS_LAUNCH, {"DSRLAUNC"}}, {ARS_BLAST, {"DSBAREXP", "DSRXPLOD"}}, {ARS_BURN, {"DSFLAME"}}, {ARS_SUPER, {"DSDSHTGN", "DSSHOTGN"}}, {ARS_OPEN, {"DSDBOPN"}}, {ARS_LOAD, {"DSDBLOAD"}},
+        {ARS_SHUT, {"DSDBCLS"}}, {ARS_PLASMA, {"DSPLASMA"}}, {ARS_BFG, {"DSBFG"}}, {ARS_BIG, {"DSRXPLOD"}}, {ARS_GATE, {"DSTINK"}}, {ARS_LAP, {"DSGETPOW"}}};
+    static const struct { uint8_t who; const char *name[ARM_KINDS]; } VOICE[] = {   // sees you, is hurt, dies, attacks, bites
+        {A_ZOMBIE, {"DSPOSIT1", "DSPOPAIN", "DSPODTH1", "DSPISTOL"}},         {A_SHOT, {"DSPOSIT2", "DSPOPAIN", "DSPODTH2", "DSSHOTGN"}},
+        {A_HEAVY, {"DSPOSIT3", "DSPOPAIN", "DSPODTH3", "DSSHOTGN"}},          {A_SS, {"DSSSSIT", "DSPOPAIN", "DSSSDTH", "DSSHOTGN"}},
+        {A_IMP, {"DSBGSIT1", "DSPOPAIN", "DSBGDTH1", "DSFIRSHT", "DSCLAW"}},  {A_DEMON, {"DSSGTSIT", "DSDMPAIN", "DSSGTDTH", "DSSGTATK", "DSSGTATK"}},
+        {A_CACO, {"DSCACSIT", "DSDMPAIN", "DSCACDTH", "DSFIRSHT", "DSCLAW"}}, {A_KNIGHT, {"DSKNTSIT", "DSDMPAIN", "DSKNTDTH", "DSFIRSHT", "DSCLAW"}},
+        {A_BARON, {"DSBRSSIT", "DSDMPAIN", "DSBRSDTH", "DSFIRSHT", "DSCLAW"}}, {A_ARACH, {"DSBSPSIT", "DSDMPAIN", "DSBSPDTH", "DSPLASMA"}},
+        {A_REVENANT, {"DSSKESIT", "DSPOPAIN", "DSSKEDTH", "DSSKEATK", "DSSKEPCH"}}, {A_MANCUBUS, {"DSMANSIT", "DSMNPAIN", "DSMANDTH", "DSFIRSHT"}},
+        {A_VILE, {"DSVILSIT", "DSVIPAIN", "DSVILDTH", "DSVILATK"}},           {A_CYBER, {"DSCYBSIT", "DSDMPAIN", "DSCYBDTH", "DSRLAUNC"}},
+        {A_SPIDER, {"DSSPISIT", "DSDMPAIN", "DSSPIDTH", "DSSHOTGN"}}};
+    aw_wads *w = aw_open(DIRS, 2);
+    if (!w)
+        return;
+    int8_t *v;
+    int n, rate, got = 0, next = ARS_KINDS;
+    for (unsigned i = 0; i < sizeof OWN / sizeof *OWN; i++)
+        for (int k = 0; k < 3 && OWN[i].name[k]; k++)
+            if (aw_sound(w, OWN[i].name[k], &v, &n, &rate)) {
+                SND[OWN[i].s].v = v, SND[OWN[i].s].rate = rate, SND[OWN[i].s].n = n, got++;
+                break;
+            }
+    static char had[64][9];
+    for (unsigned i = 0; i < sizeof VOICE / sizeof *VOICE; i++)
+        for (int k = 0; k < ARM_KINDS; k++) {
+            const char *name = VOICE[i].name[k];
+            int at = ARS_KINDS;
+            if (!name)
+                continue;
+            while (at < next && strcmp(had[at - ARS_KINDS], name))
+                at++;
+            if (at == next) {
+                if (next - ARS_KINDS >= 63 || !aw_sound(w, name, &v, &n, &rate))
+                    continue;
+                SND[at].v = v, SND[at].rate = rate, SND[at].n = n, strcpy(had[at - ARS_KINDS], name), next++, got++;
+            }
+            say_at[VOICE[i].who][k] = (int8_t)at;
+        }
+    if (aw_sound(w, "DSSAWHIT", &v, &n, &rate))
+        SND[next].v = v, SND[next].rate = rate, SND[next].n = n, saw_at = next, got++;
+    note("%d of Doom's sounds from %s", got, aw_names(w));
+    aw_close(w);
+    doom = true;
+}
+bool fr0g_ar_snd_doom(void) { return doom; }
+bool fr0g_ar_snd_voice(int actor, ar_voice v, int delay_ms, float volume) {
+    if (actor <= 0 || actor >= A_COUNT || !say_at[actor][v])
+        return false;
+    fr0g_ar_snd_play((ar_sound)say_at[actor][v], delay_ms, volume);
+    return true;
+}
+void fr0g_ar_snd_saw(void) { fr0g_ar_snd_play(saw_at ? (ar_sound)saw_at : ARS_GAT, 0, 150); }
+
 typedef struct {
     int (*open)(void **, const char *, int, int);
     int (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned);
@@ -142,6 +206,7 @@ static void *player(void *arg) {
         note("no recordings on the card, no sound");
         return NULL;
     }
+    take_doom();
     void *lib = dlopen("libasound.so.2", RTLD_NOW);
     alsa a = {0};
     if (lib) {

@@ -12,7 +12,7 @@
 #define AG_ROCKETS 10
 #define AG_CELLS 200                         /* for the last four guns */
 typedef enum { AG_CENTIPEDE, AG_EYE, AG_MAW, AG_SKULL, AG_GUARD, AG_ZOMBIE, AG_IMP, AG_BOSS, AG_KINDS } ag_kind;   /* from the eye on they are made of cubes; the guard stands, the others float */
-typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT, AGE_ROAR, AGE_FALL, AGE_GATE, AGE_LAP, AGE_BEST } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
+typedef enum { AGE_SHOT = 1, AGE_HIT, AGE_KILL, AGE_WAKE, AGE_CLEAR, AGE_RAISE, AGE_BURST, AGE_GOT, AGE_EMPTY, AGE_OVER, AGE_AGAIN, AGE_GAT, AGE_BOX, AGE_SWAP, AGE_BEAM, AGE_FIRE, AGE_BOOM, AGE_OUCH, AGE_LAUNCH, AGE_BLAST, AGE_RIP, AGE_BURN, AGE_STAGGER, AGE_RAM, AGE_SUPER, AGE_PLASMA, AGE_ZAP, AGE_RAIL, AGE_CHARGE, AGE_BFG, AGE_SIZZLE, AGE_BFGHIT, AGE_ROAR, AGE_FALL, AGE_GATE, AGE_LAP, AGE_BEST, AGE_SAW } ag_event;   /* RIP: a piece comes off. BURN: a dead one goes up in embers */
 typedef enum { AG_SHOTGUN, AG_MINIGUN, AG_ROCKET, AG_SUPER, AG_PLASMA, AG_ZAP, AG_RAIL, AG_BFG, AG_SAW, AG_WEAPONS } ag_weapon;
 typedef enum { AG_SHELL, AG_BULLET, AG_RKT, AG_CELL, AG_POOLS, AG_HEALTH = AG_POOLS } ag_pool;   /* what the guns eat, and what is dropped: one of these, or a health pack */
 extern const uint8_t AG_ORDER[AG_WEAPONS];   /* the guns as they stand on the bar and on the radio's wheel, 1 to 9 */
@@ -57,6 +57,7 @@ typedef struct {
     ag_weapon staggered_by;
     bool treat, plain;                       /* it is here in the monster's place; the next one to come is a monster, whatever you need */
     uint32_t drop_seen;                      /* when it was last on the screen; 0 = not yet */
+    uint8_t dressed;                         /* whose size it has now (ar_doom.inc); 0 = its kind's */
     bool gibbed;                             /* blown to bits: there is no body */
     uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
     float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
@@ -105,6 +106,7 @@ typedef struct {
     bool held;                               /* trigger was down last time */
     bool let_go;                             /* this pull started a new run: it has to be let go before it fires */
     ag_event ev[AG_EVENTS];
+    uint8_t ev_who[AG_EVENTS];               /* which monster it was (enum ag_actor), 0 = the player or nobody */
     int nev;
     bool flat;                               /* monsters lie against the wall behind them (side = to the right along it) instead of always facing you */
     bool gun;                                /* there is a shotgun: it comes up when a monster shows and goes away after */
@@ -215,7 +217,9 @@ int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the 
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 bool ag_voxels_load(const char *path);
-bool ag_saw_load(const char *dir);            /* after ag_art_load: the real chainsaw from a Doom WAD in this folder; false = the free one stays */
+const char *ag_doom_load(const char *const *dirs, int n, bool monsters);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */
+int ag_doom_boss(void);                      /* whose pictures and voice the boss has */
+bool ag_doom(void);                          /* the monsters are Doom's own */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
 float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */

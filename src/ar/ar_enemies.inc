@@ -103,7 +103,7 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
             return;
         }
         m->wind_at=ms?ms:1;
-        if(id==A_VILE) say(g,AGE_CHARGE);
+        if(id==A_VILE) say_by(g,AGE_CHARGE,id);
         return;
     }
     if(!m->burst && ms-m->wind_at<a->wind) return;
@@ -114,7 +114,7 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
     m->fire_at=ms+(m->burst?(hot?85:a->gap):hot?550:a->rest+dice(g)%320);
     if(m->melee) {
         if(d<1.28f) player_hit(g,a->damage+3,ms,p);
-        say(g,AGE_RIP);
+        say_by(g,AGE_RIP,id);
         return;
     }
     if(id==A_SPIDER && first && (!g->sky.last_reflect || ms-g->sky.last_reflect>=(hot?1250u:3100u))) {
@@ -126,7 +126,13 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
         }
         m->burst=0;
         m->fire_at=ms+(hot?520:1100);
-        say(g,AGE_FIRE);
+        say_by(g,AGE_FIRE,id);
+        return;
+    }
+    if(id==A_SPIDER && dm_on && dm_boss!=A_SPIDER) {   /* a Baron throws green fire, a Cyberdemon rockets */
+        ag_ball *q=enemy_bolt(g,m,s,c,d,ms,2.7f,(chance(g)-.5f)*.22f,dm_boss==A_CYBER?0:2);
+        if(q) q->damage=9,q->missile=dm_boss==A_CYBER;
+        say_by(g,AGE_FIRE,dm_boss);
         return;
     }
     switch(id) {
@@ -140,19 +146,19 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
             if(q) q->shot=true,q->damage=0;
         }
         player_hit(g,damage,ms,p);
-        say(g,id==A_SHOT?AGE_SHOT:AGE_GAT);
+        say_by(g,id==A_SHOT?AGE_SHOT:AGE_GAT,id);
         return;
     }
     case A_VILE:
         if(g->sky.corpse) {
             if(summon(g,i,g->sky.corpse,g->sky.corpse_kind,.56f,ms)) {
                 g->sky.corpse=0;
-                say(g,AGE_RAISE);
+                say_by(g,AGE_RAISE,id);
                 break;
             }
         }
         player_hit(g,a->damage,ms,p);
-        say(g,AGE_BURN);
+        say_by(g,AGE_BURN,id);
         break;
     case A_MANCUBUS:
         for(int k=-1;k<=1;k+=2)
@@ -170,5 +176,5 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
         break;
     }
     }
-    say(g,AGE_FIRE);
+    say_by(g,AGE_FIRE,id);
 }

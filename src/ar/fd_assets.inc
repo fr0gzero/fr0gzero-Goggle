@@ -1,5 +1,5 @@
 /* Generated from Freedoom. See misc/fr0g/art/pack_freedoom.py and FREEDOOM_SAW_LICENSE.md. */
-uint32_t fd_pal[512]={
+uint32_t fd_pal[1024]={
 0x00000000u,0xff9c5a0eu,0xffebdb57u,0xffc39b2fu,0xff874004u,0xff732601u,0xffc39b2eu,0xff444d2fu,
 0xff6f7356u,0xff232b0fu,0xff5a6245u,0xff7b7f63u,0xff515538u,0xff2f371fu,0xff666a4eu,0xff333c22u,
 0xff2a3319u,0xffb07b1cu,0xff1d2607u,0xff4a4a4au,0xff373737u,0xff232323u,0xff2f2f2fu,0xffd7bb43u,
@@ -2997,7 +2997,7 @@ static const uint16_t fd_data[]={
 45,230,230,230,230,230,230,230,230,230,230,230,37,230,230,230,230,37,230,230,37,37,230,230,230,230,230,230,230,230,230,230,230,230,230,230,
 230,230,230,230,21,230,37,37,37,230,45,45,45,230,230,37,
 };
-fd_pic fd_img[FD_COUNT]={
+fd_pic fd_img[FD_SLOTS]={
 {14,10,fd_data+0},
 {7,12,fd_data+140},
 {10,24,fd_data+224},

@@ -14,6 +14,7 @@
 #include "fr0g_ar_show.h"
 #include "fr0g_layer.h"
 #include "fr0g_ar_snd.h"
+#include "ar/ar_cast.h"
 #include "fr0g_ar_cowl.h"
 #include "fr0g_hud_int.h"
 
@@ -465,6 +466,36 @@ enum { PACK_OK, PACK_BUSY, PACK_MADE, PACK_NONE, PACK_BAD };
 static volatile int pack, pack_done;   // the monster pack; and how far making it has got, in percent
 static const char *volatile pack_bad;
 static char pack_path[300];
+/* With a Doom file on the card every monster has its own voice, and things sound when they do in Doom: the shotgun's pump is part of its bang */
+static bool doom_sound(ag_event e, int who) {
+    if (!fr0g_ar_snd_doom() || !ag_doom()) return false;
+    if (who == A_SPIDER) who = ag_doom_boss();
+    const bool boss = who == A_CYBER || who == A_SPIDER;
+    switch (e) {
+    case AGE_SHOT:
+        if (!who) return fr0g_ar_snd_play(ARS_SHOT, 0, 210), true;
+        return fr0g_ar_snd_voice(who, ARM_ATTACK, 0, 120);
+    case AGE_GAT:
+    case AGE_FIRE:
+        return who && fr0g_ar_snd_voice(who, ARM_ATTACK, 0, 140);
+    case AGE_CHARGE: return who && fr0g_ar_snd_voice(who, ARM_ATTACK, 0, 180);
+    case AGE_RIP: return who && fr0g_ar_snd_voice(who, ARM_BITE, 0, 190);
+    case AGE_HIT:
+    case AGE_STAGGER: return fr0g_ar_snd_voice(who, ARM_PAIN, 30, 150);
+    case AGE_KILL: return fr0g_ar_snd_voice(who, ARM_DIE, 60, boss ? 240 : 190);
+    case AGE_FALL: return true;   // it has just died, and that was heard
+    case AGE_BURST: return fr0g_ar_snd_play(ARS_BURST, 30, 210), true;
+    case AGE_BEAM:
+        fr0g_ar_snd_play(ARS_TELE, 0, 90);
+        fr0g_ar_snd_voice(who, ARM_SEE, 260, 170);
+        return true;
+    case AGE_ROAR: return fr0g_ar_snd_voice(who ? who : ag_doom_boss(), ARM_SEE, 200, 230);
+    case AGE_RAISE:   // the gun comes up
+    case AGE_SWAP: return !who && (fr0g_ar_snd_play(ARS_RACK, 60, 100), true);
+    case AGE_OUCH: return fr0g_ar_snd_play(ARS_PAIN, 0, 190), true;
+    default: return false;
+    }
+}
 static ad_box pack_note(const ad_plane *p, uint64_t now) {   // what he has to know about it. Nothing once it is there, and never for long: he may be flying
     static uint64_t from;
     static int was = PACK_OK;
@@ -689,6 +720,7 @@ static void *show_proc(void *arg) {
         for (int i = 0; i < game.nev; i++) {   // the frog plays along
             const uint32_t t = (uint32_t)(now / 1000) | 1;
             const ag_event e = game.ev[i];
+            if (game.ev_who[i] && (e == AGE_SHOT || e == AGE_GAT)) continue;   // a monster's gun, not his
             if (e == AGE_SHOT || e == AGE_GAT || e == AGE_LAUNCH || (e >= AGE_SUPER && e <= AGE_BFG && e != AGE_CHARGE))
                 ev_shot = t, ev_weapon = e == AGE_GAT || e == AGE_PLASMA || e == AGE_ZAP ? 1 : e == AGE_LAUNCH || e == AGE_BFG ? 2 : 0;
             else if (e == AGE_KILL || e == AGE_BURST || e == AGE_RAM)
@@ -706,7 +738,8 @@ static void *show_proc(void *arg) {
             else if (now - step_at >= 34000)
                 ev_light = ev_light - 1, step_at = now;
         }
-        for (int i = 0; i < game.nev; i++)
+        for (int i = 0; i < game.nev; i++) {
+            if (doom_sound(game.ev[i], game.ev_who[i])) continue;
             switch (game.ev[i]) {
             case AGE_FIRE: fr0g_ar_snd_play(ARS_FIRE, 0, 150); break;
             case AGE_BOOM: fr0g_ar_snd_play(ARS_BOOM, 0, 170); break;
@@ -747,8 +780,10 @@ static void *show_proc(void *arg) {
             case AGE_EMPTY: fr0g_ar_snd_play(ARS_EMPTY, 0, 150); break;
             case AGE_OVER: fr0g_ar_snd_play(ARS_DIE, 0, 150); break;
             case AGE_AGAIN: fr0g_ar_snd_play(ARS_RACK, 0, 170); break;
+            case AGE_SAW: fr0g_ar_snd_saw(); break;
             default: break;
             }
+        }
         if (active && (!room.sky || game.gun) && !lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
         if (pack != PACK_OK && video) {
@@ -924,12 +959,11 @@ void fr0g_ar_start(void) {
             fprintf(f, "art.bin is missing or doesn't match this build: no monsters\n"), fclose(f);
         return;
     }
-    const bool saw = ag_saw_load(AR_DIR) || ag_saw_load("/mnt/extsd");
-    fr0g_note(AR_DIR "/show.txt", "chainsaw: %s\n", saw ? "from the Doom file on the card" : "the free one, no WAD on the card");
-    // 9.9.2: the monsters are the sprites that come with the game, with some depth to them. "voxels 1" in room.txt brings Voxel Doom back
+    static const char *const CARD[] = {AR_DIR, "/mnt/extsd"};
+    const char *doom = ag_doom_load(CARD, 2, !room.voxels);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
     pack = !room.voxels || ag_voxels_load(AR_DIR "/voxels.bin") ? PACK_OK : ai_find(AR_DIR, pack_path, sizeof pack_path) || ai_find("/mnt/extsd", pack_path, sizeof pack_path) ? PACK_BUSY : PACK_NONE;
     if (room.sky) ag_looks(&game);
-    fr0g_note(AR_DIR "/show.txt", "monsters: %s\n", room.voxels ? "voxels" : "sprites");
+    fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", room.voxels ? "voxels" : ag_doom() ? "Doom's own" : "the free ones");
     fr0g_ar_snd_start();
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;

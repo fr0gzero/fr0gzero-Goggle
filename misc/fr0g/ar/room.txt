@@ -46,7 +46,7 @@ weapon_cycle 0
 # shoot with normal ELRS and Betaflight, read from the OSD. 0 = off, 2 = only the OSD
 osd_trigger 1
 
-# voxels 1 = Voxel Doom monsters, if you copied its download into AR. 0 = the sprites that come with the game
+# 0 = Doom's own sprites, from the Doom file in AR (DOOM1.WAD, or your own DOOM2.WAD). 1 = Voxel Doom monsters, if you copied its download into AR
 voxels 0
 # 48 = small cubes, 24 = big ones (easier on the goggles)
 cubes 48
