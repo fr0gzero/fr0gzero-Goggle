@@ -242,7 +242,7 @@ static float line_up(const ar_img *im, int id, int turned, float *u, float *v) {
 #define LIKE2 .82f
 #endif
 typedef struct { int16_t x0, y0, x1, y1; int n; } blob;
-typedef struct { int16_t y, a, b; int32_t c; } run_t;
+typedef struct { int16_t y, a, b; } run_t;
 static int find(int32_t *p, int i) {
     while (p[i] != i) p[i] = p[p[i]], i = p[i];
     return i;
@@ -252,13 +252,13 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     static run_t R[24000];
     static int32_t par[24000];
     static blob B[24000];
+    static int32_t more[24000], head[24000];   /* the runs of one shape, one after the other */
     const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / TL, th = h / TL;
     int nr = 0, found = 0;
-    /* How dark is black? Darker than what is round about, on average: that finds a faint frame, a small one, one on a dark wall and one in the sun. Every other time
-     * the other way, nearer to the darkest there than to the brightest: that holds for a big one, and for one with little paper round it. (Small ones, in a part of the
-     * picture at full size: only one time in four.) */
+    /* How dark is black? Darker than what is round about, on average: that finds a faint frame, a small one, one on a dark wall and one in the sun. One time in four
+     * the other way, nearer to the darkest there than to the brightest: that holds for a big one, and for one with little paper round it. */
     static uint8_t turn[2];
-    const bool mean = ++turn[full != NULL] & (full ? 1 : 3);
+    const bool mean = ++turn[full != NULL] & 3;
     /* darkest, brightest and average of every 4 x 4 tile: four rows squeezed into one first (16 pixels per instruction), then sideways */
     for (int ty = 0; ty < th; ty++) {
         uint8_t mn[SW], mx[SW];
@@ -328,11 +328,11 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
         }
         prev = start, prevn = nr - start;
     }
-    for (int i = 0; i < nr; i++) B[i] = (blob){32767, 32767, -1, -1, 0};
-    for (int i = 0; i < nr; i++) {
+    for (int i = 0; i < nr; i++) B[i] = (blob){32767, 32767, -1, -1, 0}, head[i] = -1;
+    for (int i = nr - 1; i >= 0; i--) {
         const int c = find(par, i);
         blob *b = &B[c];
-        R[i].c = c;
+        more[i] = head[c], head[c] = i;
         if (R[i].a < b->x0) b->x0 = R[i].a;
         if (R[i].b > b->x1) b->x1 = R[i].b;
         if (R[i].y < b->y0) b->y0 = R[i].y;
@@ -346,12 +346,8 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
         /* four corners: farthest from the middle, farthest from that, then farthest either side of that diagonal */
         const float mx = (float)(b.x0 + b.x1) * .5f, my = (float)(b.y0 + b.y1) * .5f;
         float P[4][2] = {{0}}, d0 = -1, d1 = -1, d2 = 0, d3 = 0;
-        /* runs of one shape are spread through the list but lie within its rows: walk from its first run */
-        int first = c, last = c;
-        while (last + 1 < nr && R[last + 1].y <= b.y1) last++;
         for (int pass = 0; pass < 3; pass++)
-            for (int i = first; i <= last; i++) {
-                if (R[i].c != c) continue;
+            for (int i = head[c]; i >= 0; i = more[i]) {
                 for (int e = 0; e < 2; e++) {
                     const float x = (float)(e ? R[i].b : R[i].a), y = (float)R[i].y;
                     if (pass == 0) {

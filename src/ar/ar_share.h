@@ -27,6 +27,11 @@ typedef struct {
     /* tracker -> HUD: the camera's clock, so that every picture is drawn once and in time (microseconds, the lower half) */
     volatile uint32_t tick;    /* when the newest picture came in, set at once */
     volatile uint32_t pic;     /* and the one the last reading is from */
+    /* HUD -> tracker */
+    volatile uint32_t quad_seq;   /* goes up when the three below change */
+    char quad[8];              /* which quad is flying, by the name it gives itself: it may have a lens of its own in the room file */
+    uint32_t analog;           /* analog video: its colours are too coarse to help */
+    uint32_t off;              /* no game wanted: don't look for sheets at all */
     volatile uint32_t code;    /* the drawing that was on that newest picture, by the code in its corner: 0..15, or more if there was none */
 } ar_share;
 ar_share *ar_share_open(void);
@@ -41,6 +46,14 @@ uint64_t ar_now_us(void);
 #define AR_TAGS 64             /* markers in a room, and monsters */
 #define AR_MONS 32
 #define AR_FRONTS 4
+#define AR_QUADS 8
+typedef struct {               /* what differs from quad to quad: the camera's lens, and its prop guards in the picture */
+    char name[8];
+    bool has_lens;
+    ar_lens lens;
+    int nfront, front_n[AR_FRONTS];   /* corners, in 960 x 720 */
+    float front[AR_FRONTS][32][2];
+} ar_quad;
 typedef struct {
     ar_lens lens;
     float up[3], unit;
@@ -71,8 +84,8 @@ typedef struct {
     int boss_kills;                          // so many, and he comes
     int roof_id;
     float mon_fit[AR_MONS][3];               /* "fit": how tall, where its feet are against the middle of its sheets, how far to the right; metres. 0 = the usual size */
-    int nfront, front_n[AR_FRONTS];          /* what is in front of everybody in the camera's picture: the quad's own prop guards. Corners, in 960 x 720 */
-    float front[AR_FRONTS][32][2];
+    ar_quad quad[AR_QUADS];                  /* "for <name>" lines. The first one has no name: any other quad */
+    int nquad;
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;
@@ -83,4 +96,5 @@ typedef struct {
     bool ok;
 } ar_room;
 bool ar_room_load(ar_room *r, const char *path);
+const ar_quad *ar_room_quad(ar_room *r, const char *name);   /* this one is flying now: sets the lens, and gives what there is in front of the camera */
 #endif

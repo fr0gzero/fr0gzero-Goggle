@@ -45,6 +45,8 @@ typedef struct {
     uint32_t first_cnt, last_cnt;
     int w, h, stride, fmt, comp;
     bool green;
+    uint32_t quad;                 // the last word from the HUD about who is flying
+    volatile bool grey;            // analog: go by brightness alone. Its colours are four times as coarse as the picture, and leaving them saves a third of the copying
     uint32_t *gap, *copy, *wait, *work;
     int ng, nw;
     ar_live *live;
@@ -83,8 +85,8 @@ static void *grab_proc(void *arg) {
             T.sh->tick = (uint32_t)t1;
         // lost, and the search is not going to look at this one: don't copy it either (4 ms), only tell the game that time goes on
         pthread_mutex_lock(&T.mx);
-        const bool nap = T.nap > 0 && T.busy < 0 && T.fresh < 0;
-        if (nap)
+        const bool off = T.sh && T.sh->off, nap = (off || T.nap > 0) && T.busy < 0 && T.fresh < 0;   // off: he only wants to fly
+        if (nap && T.nap > 0)
             T.nap--;
         pthread_mutex_unlock(&T.mx);
         int slot = -1;
@@ -98,7 +100,7 @@ static void *grab_proc(void *arg) {
         int stride = (int)fr.VFrame.mStride[0];
         if (stride < w || stride >= 2 * w)   // Goggle 2's driver puts the plane's size in bytes here (921600), not the row length
             stride = w;
-        const bool good = !nap && slot >= 0 && y && w >= PX + PW && h >= PH;
+        const bool good = !nap && !off && slot >= 0 && y && w >= PX + PW && h >= PH;
         if (!T.n_got)
             T.w = w, T.h = h, T.stride = (int)fr.VFrame.mStride[0], T.fmt = (int)fr.VFrame.mPixelFormat, T.comp = (int)fr.VFrame.mCompressMode, T.first_cnt = fr.VFrame.mFramecnt;
         T.last_cnt = fr.VFrame.mFramecnt;
@@ -110,7 +112,7 @@ static void *grab_proc(void *arg) {
         }
         const int fmt = (int)fr.VFrame.mPixelFormat;
         const bool vu = fmt == MM_PIXEL_FORMAT_YVU_SEMIPLANAR_420, uv = fmt == MM_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
-        const uint8_t *c = (vu || uv) && T.room.green ? (const uint8_t *)fr.VFrame.mpVirAddr[1] : NULL;   // the colours, half as many rows
+        const uint8_t *c = (vu || uv) && T.room.green && !T.grey ? (const uint8_t *)fr.VFrame.mpVirAddr[1] : NULL;   // the colours, half as many rows
         T.green = c != NULL;
         if (good)
             for (int r = 0; r < PH; r += 2) {
@@ -149,6 +151,33 @@ static void *grab_proc(void *arg) {
     }
     return NULL;
 }
+static void live_make(void) {   // the tracker as it starts: for this lens, with nothing seen yet
+    ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
+    if (T.room.walls)
+        ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false);
+    for (int i = 0; i < T.room.nmon && T.room.walls; i++) {   // whoever is nearest the crosshair counts: this is about where they are
+        const float up = T.room.unit;
+        float X[3] = {T.room.mon[i][0], T.room.mon[i][1], T.room.mon[i][2]};
+        if (T.room.mon_spot[i] == 4) X[0] = 0, X[1] = -.36f * up;
+        else if (T.room.mon_life[i] > 0) X[1] = (.9f - T.room.mon_life[i]) * up;
+        else if (T.room.mon_spot[i] >= 2) X[0] = X[1] = 0;
+        else if (T.room.mon_turns[i]) X[1] -= .2f * up;
+        ar_live_aim(T.live, T.room.mon_wall[i], X);
+    }
+}
+static void quad_step(void) {   // another quad: its own lens. Between two pictures, on the tracker's own thread
+    if (!T.sh || T.sh->quad_seq == T.quad)
+        return;
+    T.quad = T.sh->quad_seq;
+    __sync_synchronize();
+    char name[sizeof T.sh->quad];
+    memcpy(name, T.sh->quad, sizeof name), name[sizeof name - 1] = 0;
+    T.grey = T.sh->analog != 0;
+    const ar_lens was = T.room.lens;
+    ar_room_quad(&T.room, name);
+    if (memcmp(&was, &T.room.lens, sizeof was))
+        live_make();
+}
 static void *track_proc(void *arg) {
     (void)arg;
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -4);
@@ -162,6 +191,7 @@ static void *track_proc(void *arg) {
         pthread_mutex_unlock(&T.mx);
         if (b < 0 || !T.run)
             break;
+        quad_step();
         const uint64_t t0 = ar_now_us();
         const ar_img pic = {T.buf[b], PW, PH, PW};
         if (T.sh) {   // our own drawings, from 1280 x 720 to the 480 x 300 tracking picture; plus the crosshair
@@ -281,21 +311,11 @@ void ar_tap_start(int viDev, int viChn) {
     ar_room_load(&T.room, AR_ROOM_PATH);
     if (!T.room.ok)   // no room file yet: 5-1's lens, no markers. Still measures the video tap
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
-    ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
-    if (T.room.walls)
-        ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false);
-    for (int i = 0; i < T.room.nmon && T.room.walls; i++) {   // whoever is nearest the crosshair counts: this is about where they are
-        const float up = T.room.unit;
-        float X[3] = {T.room.mon[i][0], T.room.mon[i][1], T.room.mon[i][2]};
-        if (T.room.mon_spot[i] == 4) X[0] = 0, X[1] = -.36f * up;
-        else if (T.room.mon_life[i] > 0) X[1] = (.9f - T.room.mon_life[i]) * up;
-        else if (T.room.mon_spot[i] >= 2) X[0] = X[1] = 0;
-        else if (T.room.mon_turns[i]) X[1] -= .2f * up;
-        ar_live_aim(T.live, T.room.mon_wall[i], X);
-    }
     T.sh = ar_share_open();
     if (T.sh)
         memset(T.sh->hang, 0, sizeof T.sh->hang), T.sh->sok = 0;
+    live_make();
+    quad_step();
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);
     T.run = true;

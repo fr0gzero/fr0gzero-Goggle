@@ -304,11 +304,11 @@ void fr0g_ar_snd_live(bool playing) {
     live = playing;
 }
 void fr0g_ar_snd_music(int song) { am_play(song); }
-void fr0g_ar_snd_volume(int loud) { music = loud * 180 / 100; }
+void fr0g_ar_snd_volume(int loud) { music = loud * 225 / 100; }
 void fr0g_ar_snd_start(int loud, bool dvr_music, int boss) {
     if (started)
         return;
-    started = true, music = loud * 180 / 100, music_rec = dvr_music, the_boss = boss;
+    started = true, music = loud * 225 / 100, music_rec = dvr_music, the_boss = boss;
     for (int i = 0; i < VOICES; i++)
         V[i].s = -1;
     pthread_t t;

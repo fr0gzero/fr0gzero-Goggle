@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { THEME_RETRO, THEME_APEX, THEME_N } fr0g_theme_t;   // Retro is the default: what a missing or broken file gives
-enum { MN_THEME, MN_MUSIC, MN_SKILL, MN_BOSS, MN_GOD, MN_GUNS, MN_AMMO, MN_AUTO, MN_SLIM, MN_ROWS };
+enum { MN_DOOM, MN_THEME, MN_MUSIC, MN_SKILL, MN_BOSS, MN_GOD, MN_GUNS, MN_AMMO, MN_AUTO, MN_SLIM, MN_ROWS };
 enum { BOSS_FIRST, BOSS_5, BOSS_10, BOSS_20 };
 typedef struct {
     bool open, centred;        // centred: the stick has been let go since the last time it did something

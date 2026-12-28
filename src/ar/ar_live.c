@@ -510,9 +510,9 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[12];
-        /* The whole picture at half its size finds the near ones. The far ones are too small for that: they take the picture as sharp as it is, a quarter of it at a
-         * time, the middle more often than the sides. That costs no more, and far ones hang about the middle: nobody sees them looking at the floor */
-        static const int8_t PART[6] = {0, 2, 1, 0, 2, 3};
+        /* The whole picture at half its size finds nearly all of them, down to 32 pixels a side. The far ones are too small for that: they take the picture as sharp
+         * as it is, a quarter of it at a time, in between. That costs no more, and far ones hang about the middle: nobody sees them looking at the floor */
+        static const int8_t PART[6] = {0, 2, 0, 1, 0, 3};
         const int part = PART[a->part++ % 6];
         int f;
         if (!part || pic->w < 960 || pic->h < 600) f = ar_tags_search(&h, pic, a->id, a->n, t, 12);
@@ -531,7 +531,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             if (a->at != was) nr = a->last = 0, a->tilt_n = 0, a->was_at = -1, a->pose.sure = false;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
-        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 8000000 ? LOSTWAIT + 2 : t_us - a->held_us > 2000000 ? LOSTWAIT + 1 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 20000000 ? LOSTWAIT + 2 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
         if (a->walls && !nr && f) {   /* lost: with luck this one picture settles it */
             int best = 0, who = 0;
             for (int q = 1; q < f; q++) if (hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]) > hypotf(t[best].u[2] - t[best].u[0], t[best].v[2] - t[best].v[0])) best = q;

@@ -24,8 +24,9 @@ static const struct {
     const char *key, *name, *val[4], *what[4];   // what: one for all of them, or one for each
     uint8_t n, first;
 } ROW[MN_ROWS] = {
+    [MN_DOOM] = {"doom", "DOOM MODE", {"OFF", "ON"}, {"NO MONSTERS, NO GUNS: JUST FLYING", "MONSTERS IN YOUR HOUSE"}, 2, 1},
     [MN_THEME] = {"theme", "THEME", {"RETRO", "APEX"}, {"HOW THE BARS BESIDE THE PICTURE LOOK"}, 2, THEME_RETRO},
-    [MN_MUSIC] = {"music", "MUSIC", {"OFF", "ON"}, {"DOOM'S LEVEL MUSIC"}, 2, 1},
+    [MN_MUSIC] = {"doom_music", "MUSIC", {"OFF", "ON"}, {"DOOM'S LEVEL MUSIC"}, 2, 0},
     [MN_SKILL] = {"skill", "SKILL", {"EASY", "NORMAL", "HARD", "NIGHTMARE"}, {"THEY HURT LESS AND SHOOT LESS", "THE WAY IT SHOULD BE", "THEY HURT MORE, SHOOT MORE AND COME BACK SOONER", "GOOD LUCK"}, 4, 1},
     [MN_BOSS] = {"boss", "BOSS", {"FROM THE START", "AFTER 5 KILLS", "AFTER 10 KILLS", "AFTER 20 KILLS"}, {"WHEN THE BOSS COMES"}, 4, BOSS_10},
     [MN_GOD] = {"iddqd", "IDDQD", {"OFF", "ON"}, {"GOD MODE: NOTHING CAN HURT YOU"}, 2, 0},
@@ -169,7 +170,7 @@ static lv_obj_t *words(lv_obj_t *in, const lv_font_t *f, uint32_t c, const char 
 void menu_make(menu_ui_t *u, lv_obj_t *parent, uint8_t fhd, int sw, int sh) {
     LV_FONT_DECLARE(fr0g_dos_32);
     const lv_font_t *f = &fr0g_dos_32;
-    const int k = 1, W = 860, H = 540;
+    const int k = 1, W = 860, H = 580;
     (void)fhd;
     memset(u, 0, sizeof(*u));
     u->p = box(parent, (sw - W) / 2, (sh - H) / 2, W, H, 0x07080A, 235);
@@ -180,10 +181,10 @@ void menu_make(menu_ui_t *u, lv_obj_t *parent, uint8_t fhd, int sw, int sh) {
         lv_obj_align(u->name[i] = words(u->line[i], f, 0xAAAAAA, ROW[i].name), LV_ALIGN_LEFT_MID, 10 * k, 0);
         lv_obj_align(u->val[i] = words(u->line[i], f, 0xFFFFFF, ""), LV_ALIGN_RIGHT_MID, -10 * k, 0);
     }
-    lv_obj_align(u->what = words(u->p, f, 0xFFFF55, ""), LV_ALIGN_TOP_MID, 0, 432 * k);
-    lv_obj_align(words(u->p, f, 0x8A9098, "RIGHT STICK: UP/DOWN PICKS, LEFT/RIGHT CHANGES"), LV_ALIGN_TOP_MID, 0, 476 * k);
+    lv_obj_align(u->what = words(u->p, f, 0xFFFF55, ""), LV_ALIGN_TOP_MID, 0, 472 * k);
+    lv_obj_align(words(u->p, f, 0x8A9098, "RIGHT STICK: UP/DOWN PICKS, LEFT/RIGHT CHANGES"), LV_ALIGN_TOP_MID, 0, 516 * k);
     u->bw = W - 40 * k;
-    u->bar = box(u->p, 18 * k, 522 * k, u->bw, 6 * k, GREEN, LV_OPA_COVER);
+    u->bar = box(u->p, 18 * k, 562 * k, u->bw, 6 * k, GREEN, LV_OPA_COVER);
     lv_obj_add_flag(u->p, LV_OBJ_FLAG_HIDDEN);
     // how to get here: big and green, right under the start-up screen, and it stays for a while after that
     const int hw = 760 * k, hh = 48 * k;

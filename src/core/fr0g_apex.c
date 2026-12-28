@@ -3394,7 +3394,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // 6.9l: the centre dot - Orbit (fr0g_reticle.c). Raw per-cell volts (the module qualifies them itself),
             // age from the last FC battery value. No verified pack capacity or sag model yet, so both are -1 (unknown):
             // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
-            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
+            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && !fr0g_ar_off() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
                                              .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
                                     .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms(),
                                     .thr = armed ? (int)lrintf(clampf(thr_in / 100.0f) * 100) : -1};

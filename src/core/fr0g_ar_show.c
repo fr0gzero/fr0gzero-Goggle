@@ -83,6 +83,9 @@ static volatile bool ev_gun;
 static volatile int ev_weapon, ev_light;
 static ar_room room;
 static ar_game game;
+static bool lights_off, doom_off;   // the quad's front lights are on police, or it is off in the start menu: no monster game
+static const ar_quad *quad;         // the one that is flying: its prop guards, its lens
+#define no_game (lights_off || doom_off)
 // ---- a flight is a level: it has its music, and when it is over the kills are counted up
 #define TX (GX0 + (GX1 - GX0 - AT_W) / 2)
 enum { TY = 14 };                    // high up: what is going on round the quad stays in view below it and to both sides
@@ -100,7 +103,7 @@ void fr0g_ar_takeoff(void) {
 bool fr0g_ar_landed(uint32_t secs) {
     if (!on || fl_state != FL_UP)
         return false;
-    fl_show = room.tally && fl_kills >= room.tally && at_ready();
+    fl_show = !doom_off && room.tally && fl_kills >= room.tally && at_ready();
     fl_secs = secs, fl_state = FL_DOWN, __sync_fetch_and_add(&fl_id, 1);
     return fl_show;
 }
@@ -162,7 +165,6 @@ static void flight_step(uint32_t ms) {
     if (want_song != song && at_ready())
         fr0g_ar_snd_music(song = want_song);
 }
-static bool lights_off;   // the quad's front lights are on police: no monster game
 
 static void span_near(span_t *t, int a, int b, const int NEAR) {   // kept in order, and joined up where they nearly touch
     enum { MOST = sizeof t->s / sizeof *t->s };
@@ -448,6 +450,7 @@ fr0g_mood_t fr0g_ar_mood(void) { return (fr0g_mood_t){ago(ev_shot), ago(ev_kill)
 volatile bool fr0g_ar_osd_trigger;
 bool fr0g_ar_on(void) { return on; }
 static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
+bool fr0g_ar_off(void) { return on && doom_off; }
 bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
 void fr0g_ar_lock(void) {
     if (on)
@@ -647,12 +650,31 @@ static void menu_choices(void) {
     const uint32_t n = fr0g_menu_get(v);
     if (n == seen || fl_state == FL_UP)
         return;
-    seen = n;
+    seen = n, doom_off = !v[MN_DOOM];
     const ag_options_t o = {.god = v[MN_GOD], .guns = v[MN_GUNS], .ammo = v[MN_AMMO], .trigger = v[MN_AUTO], .need = v[MN_BOSS] == BOSS_10 ? room.boss_kills : KILLS[v[MN_BOSS] & 3], .skill = v[MN_SKILL]};
     if (room.sky)
         ag_options(&game, &o);
-    fr0g_ar_snd_volume(v[MN_MUSIC] ? room.music : 0);
-    fr0g_note(AR_DIR "/show.txt", "menu: skill %d, boss after %d kills%s%s%s%s, music %s\n", o.skill, o.need, o.god ? ", IDDQD" : "", o.guns ? ", IDKFA" : "", o.ammo ? ", endless ammo" : "", o.trigger ? ", auto shoot" : "", v[MN_MUSIC] ? "on" : "off");
+    fr0g_ar_snd_volume(v[MN_MUSIC] && !doom_off ? room.music : 0);
+    fr0g_note(AR_DIR "/show.txt", "menu: Doom %s, skill %d, boss after %d kills%s%s%s%s, music %s\n", doom_off ? "off" : "on", o.skill, o.need, o.god ? ", IDDQD" : "", o.guns ? ", IDKFA" : "", o.ammo ? ", endless ammo" : "", o.trigger ? ", auto shoot" : "", v[MN_MUSIC] ? "on" : "off");
+}
+static void props_make(void);
+// Every quad has a lens and prop guards of its own. The goggles know who is flying by the name that comes with the telemetry; the recorder, which reads the sheets, does not: tell it
+static void who_flies(ar_share *sh, bool first) {
+    static uint32_t analog, off;
+    if (!first && quad && !strncmp(sh->quad, D.name, sizeof sh->quad - 1) && analog == D.analog && off == no_game)
+        return;
+    analog = D.analog, off = no_game;
+    if (first || !quad || strncmp(sh->quad, D.name, sizeof sh->quad - 1)) {
+        snprintf(sh->quad, sizeof sh->quad, "%s", D.name);
+        quad = ar_room_quad(&room, sh->quad);
+        game.lens = room.lens;
+        props_make();
+        game.prop = quad->nfront ? (const int16_t(*)[AG_PROPS])props : NULL;
+        fr0g_note(AR_DIR "/show.txt", "quad %s: %s lens, %d prop guards\n", sh->quad[0] ? sh->quad : "?", quad->name[0] && quad->has_lens ? "its own" : "the usual", quad->nfront);
+    }
+    sh->analog = analog, sh->off = off;
+    __sync_synchronize();
+    sh->quad_seq++;
 }
 static void *show_proc(void *arg) {
     (void)arg;
@@ -676,7 +698,9 @@ static void *show_proc(void *arg) {
     float wheel_min=2,wheel_max=-2;
     uint64_t cpu0 = cpu_us();
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
+    who_flies(sh, true);
     while (on) {
+        who_flies(sh, false);
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
         // One drawing for every picture of the camera, and it goes to the screen the same time after that picture, to a fraction of a millisecond. The
@@ -705,7 +729,7 @@ static void *show_proc(void *arg) {
         seen = q;
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
-        const bool fresh=v && now-m.t<90000 && !lights_off;
+        const bool fresh=v && now-m.t<90000 && !no_game;
         const bool active=!room.sky || ag_visible(&last_tag,now,news && detected && fresh);
         const bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
         static ar_steady follow[2];   // follow the spot where a wall's monster stands: the wall that counts, and the other one in view
@@ -728,7 +752,7 @@ static void *show_proc(void *arg) {
                 ar_steady_step(&steady, &m.p, m.t, X);
         } else
             steady.on = false;
-        if (wall2 >= 0 && wall2 != wall && !lights_off) {
+        if (wall2 >= 0 && wall2 != wall && !no_game) {
             float X[3];
             spot_of(wall2, X);
             if (follow_wall[1] != wall2)
@@ -792,7 +816,7 @@ static void *show_proc(void *arg) {
         }
         game.flat = room.flat;
         const bool was_playing=game.gun;
-        const bool ready=room.gun && !lights_off && t_live && now-t_live<700000;
+        const bool ready=room.gun && !no_game && t_live && now-t_live<700000;
         const uint32_t game_ms=(uint32_t)(now/1000);
         if (ok)
             game.wall = wall;
@@ -827,7 +851,7 @@ static void *show_proc(void *arg) {
         flight_step(game_ms);
         menu_choices();
         game.gun=ready && !tally_up && !at_up() && active;
-        trig &= active && !lights_off;
+        trig &= active && !no_game;
         if(!active) game.want=false, game.charge_at=0;
         if (at_up() || (tally_up && !n_now && !game.ncard && was_y1 <= was_y0 && !glow_now && cowl_drop >= COWL_H)) {
             if (ready)
@@ -942,7 +966,7 @@ static void *show_proc(void *arg) {
             default: break;
             }
         }
-        if (active && (!room.sky || game.gun) && !lights_off && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
+        if (active && (!room.sky || game.gun) && !no_game && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
         {
             if (video) {
@@ -1047,11 +1071,11 @@ static void load_faces(void) {   // the frog in the light of the muzzle flash, f
 static void props_make(void) {   // the corners in the room file -> from where to where on each of the game's rows
     for (int y = 0; y < GH; y++) {
         span_t t = {0};
-        for (int f = 0; f < room.nfront; f++) {
+        for (int f = 0; f < quad->nfront; f++) {
             float x[32], w = 2 * (float)y + 1;
             int n = 0;
-            for (int k = 0; k < room.front_n[f]; k++) {
-                const float *a = room.front[f][k], *b = room.front[f][(k + 1) % room.front_n[f]];
+            for (int k = 0; k < quad->front_n[f]; k++) {
+                const float *a = quad->front[f][k], *b = quad->front[f][(k + 1) % quad->front_n[f]];
                 if ((a[1] <= w) == (b[1] <= w) || n >= 32)
                     continue;
                 const float at = a[0] + (b[0] - a[0]) * (w - a[1]) / (b[1] - a[1]);
@@ -1077,8 +1101,6 @@ void fr0g_ar_start(void) {
     ag_init(&game, &room.lens, GX0, 0, room.up, room.unit);   // the tracker's picture and the game's have the same pixels
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms;
-    props_make();
-    game.prop = room.nfront ? (const int16_t(*)[AG_PROPS])props : NULL;
     game.hostile = room.hostile;
     cowl_init();
     game.shade = room.shade;
@@ -1110,7 +1132,7 @@ void fr0g_ar_start(void) {
     const char *doom = ag_doom_load(CARD, 2);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
     if (room.sky) ag_looks(&game);
     fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", ag_doom() ? "Doom's own" : "the free ones");
-    fr0g_ar_snd_start(room.music, room.dvr_music, ag_doom_boss());
+    fr0g_ar_snd_start(0 /* until the start menu says so */, room.dvr_music, ag_doom_boss());
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;
     fr0g_alive_start();

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -40,6 +41,7 @@ static int kind_of(const char *k) { return !strcmp(k, "caco") ? 1 : k[0] == 'b' 
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
+    r->nquad = 1;
     r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
@@ -53,8 +55,21 @@ bool ar_room_load(ar_room *r, const char *path) {
         unsigned mask;
         char k[16];
         bool over = false;
-        if (sscanf(l, "lens %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8)
-            r->lens = (ar_lens){v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}}, lens = 1;
+        ar_quad *who = &r->quad[0];
+        char name[8];
+        int skip = 0;
+        if (sscanf(l, "for %7s %n", name, &skip) == 1 && skip) {   // for <quad> lens ... or for <quad> front ...: only for the quad with that name
+            int q = 1;
+            while (q < r->nquad && strcmp(r->quad[q].name, name)) q++;
+            if (q >= AR_QUADS || (strncmp(l + skip, "lens ", 5) && strncmp(l + skip, "front ", 6))) continue;
+            if (q == r->nquad) snprintf(r->quad[q].name, sizeof r->quad[q].name, "%s", name), r->nquad++;
+            who = &r->quad[q];
+            memmove(l, l + skip, strlen(l + skip) + 1);
+        }
+        if (sscanf(l, "lens %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8) {
+            who->lens = (ar_lens){v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}}, who->has_lens = true;
+            if (who == &r->quad[0]) r->lens = who->lens, lens = 1;
+        }
         else if (sscanf(l, "up %f %f %f", v, v + 1, v + 2) == 3)
             memcpy(r->up, v, 12);
         else if (sscanf(l, "unit %f", v) == 1 && v[0] > 0)
@@ -113,7 +128,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             for (int t = 0; t < r->ntag; t++)
                 for (int m = 0; m < r->nmon; m++)
                     if (r->tag_id[t] == id && r->mon_wall[m] == r->tag_wall[t]) memcpy(r->mon_fit[m], v, 12);
-        } else if (!strncmp(l, "front ", 6) && r->nfront < AR_FRONTS) {   // the corners of something of the quad's own that is always in the camera's picture, in 960 x 720
+        } else if (!strncmp(l, "front ", 6) && who->nfront < AR_FRONTS) {   // the corners of something of the quad's own that is always in the camera's picture, in 960 x 720
             int n = 0;
             char *at = l + 6;
             for (char *e; n < 32; n++, at = e) {
@@ -122,9 +137,13 @@ bool ar_room_load(ar_room *r, const char *path) {
                 at = e;
                 const float y = strtof(at, &e);
                 if (e == at) break;
-                r->front[r->nfront][n][0] = x, r->front[r->nfront][n][1] = y;
+                who->front[who->nfront][n][0] = x, who->front[who->nfront][n][1] = y;
             }
-            if (n > 2) r->front_n[r->nfront++] = n;
+            if (n > 2) who->front_n[who->nfront++] = n;
+        } else if (sscanf(l, "corners %d %f %f %f %f %f %f %f %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10, v + 11) == 13) {
+            // corners <sheet> x y z, four times: a box made by hand is never quite square. Where the corners of the black really are, metres from the box's middle, the same way round as a "tag" line. After the "cube" line
+            for (int t = 0; t < r->ntag; t++)
+                if (r->tag_id[t] == id) memcpy(r->tag[t], v, 48);
         }
         else if (sscanf(l, "start_guns %d", &id) == 1)
             r->start_guns = id < 2 ? 2 : id > 7 ? 7 : id;
@@ -245,6 +264,23 @@ bool ar_room_load(ar_room *r, const char *path) {
     fclose(f);
     r->ok = lens && r->ntag > 0;
     return r->ok;
+}
+/* "MK4-1", "mk41" and "4-1" are the same quad: its number counts. Without one, the whole name */
+static bool same_quad(const char *a, const char *b) {
+    char q[2][8] = {{0}};
+    for (int k = 0; k < 2; k++) {
+        int n = 0;
+        for (const char *c = k ? b : a; *c && n < 7; c++)
+            if (*c >= '0' && *c <= '9') q[k][n++] = *c;
+    }
+    return q[0][0] && q[1][0] ? !strcmp(q[0], q[1]) : !strcasecmp(a, b);
+}
+const ar_quad *ar_room_quad(ar_room *r, const char *name) {
+    int q = 0;
+    for (int i = 1; i < r->nquad; i++)
+        if (name && *name && same_quad(r->quad[i].name, name)) q = i;
+    if (r->quad[q].has_lens || r->quad[0].has_lens) r->lens = r->quad[r->quad[q].has_lens ? q : 0].lens;
+    return &r->quad[q];
 }
 /* A frog face or a letter that hasn't been shown yet is still on the card. Fetching it while the card is busy with the DVR can hold everything up for
  * a third of a second. So load the whole program at the start, bit by bit, on a thread of its own, and keep it. */

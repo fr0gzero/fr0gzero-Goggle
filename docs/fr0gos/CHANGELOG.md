@@ -2,6 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.5 (test build)
+
+- **Every quad has its own lens and prop guards.** `for <quad> lens ...` and `for <quad> front ...` in `room.txt`; the goggles know which one is flying by its name, and change over by themselves. Everything else stays with the plain `lens` line
+- **Analog**: sheets are read by brightness alone (the colours are too coarse to help), and noise costs the finder a lot less. About 30% less work a picture
+- When no sheet is in view it looks for one more often. On a recorded analog flight the box was followed in 90% of the pictures it was in, before in 82%
+- `corners <sheet> ...` in `room.txt`: a box made by hand is never quite square. Say where its sheets really are and the boss stops jumping when you go round to the next side
+- **The boss and the big one under the box are Doom's own sprites again**, all eight sides of them. The voxels are gone
+- **DOOM MODE** in the start menu: off is off. No monsters, no guns, no sounds, no crosshair, and nothing looks for sheets
+- Music is off until you turn it on in the start menu, and a quarter louder when it is
+
 ## 10.4 (test build)
 
 - **Classic Doom guns only**: shotgun, chaingun, rocket launcher, super shotgun, plasma rifle, BFG 9000 and the chainsaw. No wheel over the picture: the bar at the bottom lights up the one you turn to

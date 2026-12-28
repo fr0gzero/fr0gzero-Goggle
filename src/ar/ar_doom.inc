@@ -49,9 +49,13 @@ static uint8_t *dm_numbers(const aw_pic *a, const uint32_t *pal, int used) {
     }
     return ix;
 }
+static void dm_free(vx_frame **v) {
+    if (*v) free((*v)->ix), free((*v)->rim), free(*v), *v = NULL;
+}
 static void dm_clear_out(int id) {
-    for (int k = 0; k < VX_FRAMES; k++)
-        if (models[id][k]) free(models[id][k]->ix), free(models[id][k]->rim), free(models[id][k]), models[id][k] = NULL;
+    for (int k = 0; k < VX_FRAMES; k++) dm_free(&models[id][k]);
+    for (int r = 0; r < 7; r++)
+        for (int k = 0; k < VX_TURNED; k++) dm_free(&turned[id][r][k]);
 }
 static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
     enum { L = 26 };
@@ -76,6 +80,15 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
             if (q == used && used < ASH_0) pal[used++] = a->px[i];
         }
     }
+    static aw_pic side[7][VX_TURNED];
+    const bool round = id == A_SPIDER || id == A_MANCUBUS || (id == A_BARON && !DM[A_MANCUBUS].who[0]);   /* those under the box: you fly round them */
+    memset(side, 0, sizeof side);
+    for (int r = 0; r < 7 && round; r++)
+        for (int k = 0; k < VX_TURNED && DM[as].seq[k]; k++) {
+            aw_pic *a = &side[r][k];
+            if (DM[as].seq[k] == '-' || !aw_frame_side(w, DM[as].who, DM[as].seq[k], r + 2, a)) continue;
+            wide = fmaxf(wide, 2 * fmaxf((float)a->x, (float)(a->w - a->x))), high = fmaxf(high, (float)a->y + feet);
+        }
     const float s = 48 / fmaxf(wide, high), rows = (float)p[0].h * s;
     float row = 47.75f;                                   /* its feet */
     if (id == A_SPIDER) row = 2 + rows;                   /* the boss hangs right under his box */
@@ -87,36 +100,19 @@ static bool dm_actor(aw_wads *w, int id, int as) {   /* as: whose pictures */
         uint8_t *ix = dm_numbers(a, pal, used);
         if (ix) models[id][i] = dm_frame(a, ix, s, feet, row, pal);
     }
+    for (int r = 0; r < 7; r++)
+        for (int k = 0; k < VX_TURNED; k++) {
+            const aw_pic *a = &side[r][k];
+            if (!a->px) continue;
+            uint8_t *ix = dm_numbers(a, pal, used);
+            if (ix) turned[id][r][k] = dm_frame(a, ix, s, feet, row, pal);
+            free(a->px);
+        }
     for (int i = 0; i < L; i++) free(p[i].px);
     if (!models[id][0]) return false;
     const int low = (int)row, top = (int)(row - rows);
     dm_box[id].low = (uint8_t)(low > 47 ? 47 : low), dm_box[id].top = (uint8_t)(top < 0 ? 0 : top), dm_box[id].tall = (uint8_t)(rows / s);
     return true;
-}
-/* The one under the box and the boss: he stands there and he aims, each from all eight sides. A Mancubus always has both his guns ready, that is what he looks like */
-static void dm_blocks(aw_wads *w, int id, int as) {
-    char pose[VX_POSES + 1] = {as == A_MANCUBUS ? DM[as].seq[5] : DM[as].seq[0], DM[as].seq[5], 0};
-    int used = 1;
-    while (used < ASH_0 && dm_pal[id][used]) used++;
-    for (int k = 0; k < VX_POSES && (!k || pose[k] != pose[0]); k++) {
-        free(vox[id][k].b), vox[id][k] = (vox_model){0};
-        aw_pic a[8] = {{0}};
-        vox_view v[8];
-        uint8_t *ix[8] = {NULL};
-        bool all = true;
-        float wide = 1, low = 0;
-        for (int q = 0; q < 8 && all; q++) {
-            all = aw_frame_side(w, DM[as].who, pose[k], q + 1, &a[q]) && (ix[q] = dm_numbers(&a[q], dm_pal[id], used));
-            if (all) wide = fmaxf(wide, 2 * fmaxf((float)a[q].x, (float)(a[q].w - a[q].x))), low += (float)(a[q].h - a[q].y) / 8;
-        }
-        for (int q = 0; q < 8 && all; q++) v[q] = (vox_view){a[q].w, a[q].h, a[q].x, a[q].y + (int)lrintf(low), ix[q]};
-        const float unit = fmaxf((float)dm_box[id].tall / (VOX_N - 2), as == A_CYBER ? 0 : wide / (VOX_N + 4));   /* the same for both, or he would grow */
-        static float same;
-        if (!k) same = unit;
-        if (all) vox_make(&vox[id][k], v, same, dm_pal[id]);
-        for (int q = 0; q < 8; q++) free(a[q].px), free(ix[q]);
-        if (!all) return;
-    }
 }
 static int dm_monsters(aw_wads *w) {
     int n = 0;
@@ -124,9 +120,6 @@ static int dm_monsters(aw_wads *w) {
     if (!n) return 0;
     dm_boss = models[A_CYBER][0] ? A_CYBER : models[A_SPIDER][0] ? A_SPIDER : A_BARON;
     if (dm_boss != A_SPIDER) dm_actor(w, A_SPIDER, dm_boss);
-    dm_blocks(w, A_SPIDER, dm_boss);
-    const int big = models[A_MANCUBUS][0] ? A_MANCUBUS : A_BARON;
-    dm_blocks(w, big, big);
     dm_on = true;
     return n;
 }

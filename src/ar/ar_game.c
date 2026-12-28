@@ -4,7 +4,6 @@
 #include "fd_assets.inc"
 #include "ar_fx.h"
 #include "ar_gore.h"
-#include "ar_vox.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1833,7 +1832,7 @@ static float step(float from, float to, float v) { v = fmaxf(0, fminf(1, (v - fr
 static bool dm_flat(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, ad_flat *near, ad_flat *far) {
     ad_flat up_;
     if (!held_up(g, pose, X, m, &up_)) return false;
-    if (m->turns) {   /* one you can fly round: a picture of him (when he falls) always faces you */
+    if (m->turns) {   /* one you can fly round: his picture always faces you, and which of the eight it is goes by where you are */
         *near = up_;
         if (far) far->ok = false;
         return true;
@@ -1953,7 +1952,7 @@ static void sparks(ar_game *g, int i, uint32_t ms, float from, float to, float u
     const vx_frame *v = vx_select(m, ms);
     if (!v || to <= from) return;
     const frame_t f = frame_of(g, i, ms);
-    const float a = from * (1 + CHAR) - CHAR, b = to * (1 + CHAR) - CHAR, deep = is_vox(m) ? .3f * m->tall : 0;
+    const float a = from * (1 + CHAR) - CHAR, b = to * (1 + CHAR) - CHAR;
     const uint32_t r = dice(g);
     for (int n = 0, tries = 0; n < most && tries < most * 14; tries++) {
         const uint32_t q = (r + (uint32_t)tries) * 2654435761u;
@@ -1962,7 +1961,7 @@ static void sparks(ar_game *g, int i, uint32_t ms, float from, float to, float u
         const float t = burns_at(x, y, v->w, v->h, u, w, i);
         if (t < a - .04f || t > b) continue;
         float P[3];
-        const float U = v->bx + v->k * (float)x - .5f, V = 1 - v->by - v->k * (float)y, o = m->tall * OUT_M * .5f + deep * (chance(g) - .3f);
+        const float U = v->bx + v->k * (float)x - .5f, V = 1 - v->by - v->k * (float)y, o = m->tall * OUT_M * .5f;
         for (int k = 0; k < 3; k++) P[k] = f.P[k] + m->tall * (f.r[k] * U + f.u[k] * V) + f.o[k] * o;
         ember(g, i, ms, P, f.o), n++;
     }
@@ -1994,40 +1993,6 @@ static void behind_props(const ar_game *g, const ad_plane *p, ad_box b) {
             if (x1 > x0) memset(p->px + y * p->stride + x0, 0, (size_t)(x1 - x0) * 4);
         }
 }
-static ad_box dm_blocks_draw(const ar_game *g, const ag_monster *m, uint32_t ms, const ar_se3 *pose, const float X[3], const uint32_t *pal, int thin, float gone, const ad_plane *p) {
-    static uint32_t lit[8][256];
-    const float *R = pose->R, cell = m->tall / 48, high = cell * (float)(dm_box[m->actor].low - dm_box[m->actor].top + 1), s = high / (float)(VOX_N - 2);
-    float o[3], F[3], q[2][2][2], mid[2];
-    side_of(g, m, o);
-    for (int k = 0; k < 3; k++) F[k] = X[k] + g->up[k] * cell * (float)(47 - dm_box[m->actor].low);   /* where his feet are */
-    vox_place w = {.near = .12f * g->unit};
-    for (int k = 0; k < 3; k++) {
-        w.o[k] = R[3 * k] * F[0] + R[3 * k + 1] * F[1] + R[3 * k + 2] * F[2] + pose->t[k];
-        w.x[k] = s * (R[3 * k] * m->side[0] + R[3 * k + 1] * m->side[1] + R[3 * k + 2] * m->side[2]);
-        w.y[k] = s * (R[3 * k] * g->up[0] + R[3 * k + 1] * g->up[1] + R[3 * k + 2] * g->up[2]);
-        w.z[k] = s * (R[3 * k] * o[0] + R[3 * k + 1] * o[1] + R[3 * k + 2] * o[2]);
-    }
-    /* the lens bends, blocks don't: go by how it is where his middle is */
-    float M[3], c[3];
-    for (int k = 0; k < 3; k++) M[k] = F[k] + g->up[k] * high * .5f, c[k] = w.o[k] + w.y[k] * (VOX_N - 2) * .5f;
-    if (c[2] < .12f * g->unit || !ar_project(&g->lens, pose, M, &mid[0], &mid[1])) return (ad_box){0, 0, 0, 0};
-    const float e = c[2] * .06f;
-    for (int i = 0; i < 2; i++)
-        for (int j = 0; j < 2; j++) {
-            float C[3] = {c[0], c[1], c[2]}, Q[3];
-            C[i] += j ? e : -e;
-            for (int k = 0; k < 3; k++) Q[k] = R[k] * (C[0] - pose->t[0]) + R[3 + k] * (C[1] - pose->t[1]) + R[6 + k] * (C[2] - pose->t[2]);
-            if (!ar_project(&g->lens, pose, Q, &q[i][j][0], &q[i][j][1])) return (ad_box){0, 0, 0, 0};
-        }
-    for (int k = 0; k < 2; k++) w.jx[k] = (q[0][1][k] - q[0][0][k]) * c[2] / (2 * e), w.jy[k] = (q[1][1][k] - q[1][0][k]) * c[2] / (2 * e);
-    w.cx = mid[0] + g->ox - (w.jx[0] * c[0] + w.jy[0] * c[1]) / c[2], w.cy = mid[1] + g->oy - (w.jx[1] * c[0] + w.jy[1] * c[1]) / c[2];
-    for (int l = 0; l < 8; l++) lit_by(lit[l], pal, (128 + l * 25) * (m->burst ? 5 : 4) / 4);   /* the fire of his own gun is on him */
-    const int pose_ = m->wind_at || m->burst ? 1 : 0;
-    const vox_model *v = &vox[m->actor][vox[m->actor][pose_].n ? pose_ : 0];
-    const ad_box b = vox_draw(p, v, &w, (const uint32_t(*)[256])lit, thin, gone, pal + ASH_0);
-    behind_props(g, p, b);
-    return b;
-}
 static ad_box dm_draw(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const ad_spot *at, const ad_flat *fl, const ad_plane *p) {
     const ag_monster *m = &g->m[i];
     const vx_frame *v = vx_select(m, ms);
@@ -2050,11 +2015,8 @@ static ad_box dm_draw(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const 
     const float gone = m->alive ? 1 - in : dm_burnt(m, ms), from_u = m->alive ? .5f : m->last_hit[0], from_v = m->alive ? 0 : m->last_hit[1];   /* he comes from his feet up; he goes from where the last shot hit him */
     const int thin = (int)(16 * m->vis + .5f);
     if (gone >= 1) return b;
-    if (is_vox(m)) b = dm_blocks_draw(g, m, ms, pose, X, tone[0], thin, gone, p);
-    else {
-        ad_flat near, far;
-        if (dm_flat(g, pose, X, m, &near, &far)) dm_card(g, burn_pic(v, gone, from_u, from_v, i), &near, &far, p, (const uint32_t(*)[256])tone, thin, &b);
-    }
+    ad_flat near, far;
+    if (dm_flat(g, pose, X, m, &near, &far)) dm_card(g, burn_pic(v, gone, from_u, from_v, i), &near, &far, p, (const uint32_t(*)[256])tone, thin, &b);
     ad_flat_map(fl->from, .5f, (float)(dm_box[m->actor].top + dm_box[m->actor].low) / 96, &mx, &my);
     if (m->alive && m->arrives && in < .8f) {   /* Doom's own teleport fog, for one who wasn't here before */
         const int s = (int)fmaxf(20, fminf(230, at->size * .75f));
@@ -2255,7 +2217,7 @@ static void look_at_you(const ar_game *g, ag_monster *m, const ar_se3 *pose, con
     const float left = !new_here ? (a > most ? a - most : a < -most ? a + most : 0) : 0, cs = cosf(left), sn = sinf(left);
     for (int k = 0; k < 3; k++) s[k] = r[k] * cs + c[k] / l * sn;
     m->turn_ms = ms ? ms : 1, m->turning = fabsf(left) > .12f;
-    if (!m->alive) { m->rot = 0; return; }
+    if (!m->alive) return;   /* he burns the way he stood */
     const int was = m->rot;
     const float eighth = left / .7854f, off = eighth - (float)(was > 4 ? was - 8 : was), near_ = off - 8 * roundf(off / 8);
     if (fabsf(near_) > .62f) m->rot = (uint8_t)((int)roundf(eighth) & 7);   /* and no flickering between two of them */

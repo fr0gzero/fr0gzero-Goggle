@@ -78,3 +78,8 @@ ring maw 1.0 0.9 44 45 46 47
 music 100
 dvr_music 1
 tally 2
+
+# for <quad> lens ... / for <quad> front ...   only for the quad with that name ("4-1" is also "MK4-1" and "mk41"). Any other quad has the plain "lens" and "front" lines
+# for 4-1 lens 234 245 241.4 156.9 0.139 -0.107 0 0
+# front x y x y ...   the corners of a prop guard as the camera sees it, in 960 x 720: monsters stay behind it. Up to 32 corners, up to 4 lines
+# corners <sheet> x y z  x y z  x y z  x y z   after a "cube" line: where the corners of this sheet's black square really are, metres from the middle of the box
