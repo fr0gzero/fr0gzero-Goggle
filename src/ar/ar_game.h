@@ -6,7 +6,7 @@
 #include "ar_cast.h"
 #define AG_MAX 32
 #define AG_EVENTS 20
-#define AG_BOXES (2 * AG_MAX + 80)           /* the last 24 are for a cracked visor, and 24 more for what splashes on it */
+#define AG_BOXES (2 * AG_MAX + 32)
 #define AG_SHELLS 16                         /* full loads: you start with them, and a pick-up fills that gun up again */
 #define AG_BULLETS 200
 #define AG_ROCKETS 10
@@ -34,12 +34,13 @@ typedef struct {                             /* a fireball on its way */
 typedef struct {
     uint8_t actor, burst, item;
     bool summoned, melee;
-    float move[3];
     uint32_t seen_ms;
     ag_kind kind;
     int wall;                                /* which marker's wall it lives on; -1 = the one room they all share */
     float home[3], side[3], wander, tall;    /* feet, walking direction, how far, height; room units */
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
+    uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies */
+    float free;                              /* between two sheets with this much room, metres; 0 = not */
     float life, floor[3];                    /* as big as life: metres from its markers down to the floor, and that spot on the floor. 0: hangs under its marker */
     bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */
     bool turns;                              /* you can get all the way round it: it turns to look at you */
@@ -58,6 +59,7 @@ typedef struct {
     bool treat, plain;                       /* it is here in the monster's place; the next one to come is a monster, whatever you need */
     uint32_t drop_seen;                      /* when it was last on the screen; 0 = not yet */
     uint8_t dressed;                         /* whose size it has now (ar_doom.inc); 0 = its kind's */
+    bool rammed;                             /* flown into */
     bool gibbed;                             /* blown to bits: there is no body */
     uint32_t wind_at, fire_at;               /* rearing up to throw something since; the next one due. 0 = no */
     float beam, vis;                         /* 0..1: how far it has beamed in; how surely it is in view (thins out when the camera loses its place) */
@@ -95,6 +97,9 @@ typedef struct {
 } sky_state;
 typedef struct {
     sky_state sky;
+    const ad_plane *hi;                      /* a plane with twice the pixels each way, for the monsters alone: it lies under the other one. NULL: they go on that */
+    ad_box hi_box[AG_MAX];                   /* where they are on it */
+    int nhi;
     ar_lens lens;                            /* for the plane's pixels, picture starting at (ox, oy) */
     float ox, oy, up[3], unit;               /* unit: room units per metre */
     ag_monster m[AG_MAX];
@@ -169,8 +174,8 @@ typedef struct {
 #define AG_STAGGER 50                        /* percent of its health left: it staggers */
 #define AG_BOSS_STAGGER 25                   /* the boss: a lot less, and only flying into it finishes it */
 #define AG_STAGGER_MS 8000                   /* and pulls itself together again after this long */
-#define AG_RAM_M .35f                        /* metres from the camera to its middle: you have hit it */
-#define AG_RAM_MS 1500                       /* the words stay up this long */
+#define AG_RAM_M .22f                        /* metres from the camera to its middle: you have hit it. More for a big one */
+#define AG_RAM_MS 900                        /* the words stay up this long */
 #define AG_RAM_ROW_MS 20000                  /* the next one within this long counts as in a row */
 #define AG_RAM_HP 25
 #define AG_HURT_HP 50                        /* below this they drop health packs */
@@ -187,7 +192,8 @@ typedef struct {
 #define AG_ROCKET_MS 1000                    /* one rocket to the next */
 #define AG_FLY_MS 420                        /* a rocket always takes this long, near or far: MK5-1's LEDs count the same time and light up with the explosion */
 #define AG_BLAST_M 1.0f                      /* metres: what is this near gets hurt */
-#define AG_FLASH_MS 260                      /* the screen glows this long after a pick-up */
+#define AG_FLASH_MS 200                      /* the edges of the picture glow this long after a pick-up, */
+#define AG_HURT_MS 480                       /* and red when you are hit */
 #define AG_BEAM_MS 760                       /* a monster takes this long to beam in */
 #define AG_FADE_MS 200                       /* and to thin out when the camera loses its place */
 #define AG_BURN_MS 1500                      /* killed: it burns away to embers in this time */
@@ -211,7 +217,7 @@ static inline bool ag_wheel_open(const ar_game *g,uint32_t ms) {
 bool ag_sky_start(ar_game *g, int roof, int door);
 void ag_select(ar_game *g, int weapon);
 bool ag_can(const ar_game *g, ag_weapon w);   /* enough left for one shot */
-int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* 0 = none, else the glow: every how many rows to paint one yellow */
+int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* how strongly the edges of the picture glow, 0 to 255 */
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 const char *ag_doom_load(const char *const *dirs, int n);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */
@@ -219,7 +225,7 @@ int ag_doom_boss(void);                      /* whose pictures and voice the bos
 bool ag_doom(void);                          /* the monsters are Doom's own */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */
 void ag_init(ar_game *g, const ar_lens *lens, float ox, float oy, const float up[3], float unit);
-float ag_middle(ag_kind k);   /* metres from its feet to its middle, at full size */
+void ag_spot(ar_game *g, int i, int spot, float free);   /* after ag_add, before ag_life */
 void ag_life(ar_game *g, int i, float under);   /* as big as life, standing on the floor that is this many metres under its markers */
 void ag_size(ar_game *g, int i, float scale);   /* after ag_add: 1 = full size */
 bool ag_add(ar_game *g, ag_kind k, const float feet[3], const float side[3], float wander_m);

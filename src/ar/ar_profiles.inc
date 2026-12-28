@@ -1,27 +1,26 @@
-/* Doom II spawn health and speed in virtual metres/sec. Windup, burst spacing and
+/* Doom II spawn health. Windup, burst spacing and
  * recovery in ms. Long-range attacks have visible travel time in AR. */
 typedef struct {
     int hp;
-    float speed;
     unsigned wind, count, gap, rest, damage;
 } ag_profile;
 static const ag_profile enemy[A_ITEMS] = {
-    [A_CACO]     = {400,.38f,430,1,0,2040,16},
-    [A_SOUL]     = {300,0,300,1,0,1300,9},   /* three times Doom's: he keeps the hole in the door */
-    [A_SHOT]     = {30,.32f,460,1,0,2500,5},
-    [A_ZOMBIE]   = {20,.28f,430,1,0,2400,7},
-    [A_IMP]      = {60,.46f,400,1,0,2000,12},
-    [A_SPIDER]   = {3000,0,360,6,115,1100,4},
-    [A_HEAVY]    = {70,.35f,420,5,130,1850,4},
-    [A_KNIGHT]   = {500,.42f,440,1,0,1950,18},
-    [A_BARON]    = {1000,.45f,390,1,0,1700,22},
-    [A_DEMON]    = {150,0,280,1,0,780,17},
-    [A_ARACH]    = {500,.48f,420,5,165,1430,9},
-    [A_REVENANT] = {300,.72f,410,1,0,1890,18},
-    [A_MANCUBUS] = {600,.26f,540,3,330,2100,13},
-    [A_VILE]     = {700,.86f,1480,1,0,2800,28},
-    [A_CYBER]    = {4000,.42f,530,3,410,2450,24},
-    [A_SS]       = {50,.35f,390,2,160,1700,6}
+    [A_CACO]     = {400,430,1,0,2040,16},
+    [A_SOUL]     = {300,300,1,0,1300,9},   /* three times Doom's: he keeps the hole in the door */
+    [A_SHOT]     = {30,460,1,0,2500,5},
+    [A_ZOMBIE]   = {20,430,1,0,2400,7},
+    [A_IMP]      = {60,400,1,0,2000,12},
+    [A_SPIDER]   = {3000,360,6,115,1100,4},
+    [A_HEAVY]    = {70,420,5,130,1850,4},
+    [A_KNIGHT]   = {500,440,1,0,1950,18},
+    [A_BARON]    = {1000,390,1,0,1700,22},
+    [A_DEMON]    = {150,280,1,0,780,17},
+    [A_ARACH]    = {500,420,5,165,1430,9},
+    [A_REVENANT] = {300,410,1,0,1890,18},
+    [A_MANCUBUS] = {600,540,3,330,2100,13},
+    [A_VILE]     = {700,1480,1,0,2800,28},
+    [A_CYBER]    = {4000,530,3,410,2450,24},
+    [A_SS]       = {50,390,2,160,1700,6}
 };
 static int full_hp(const ag_monster *m) {
     return m->actor ? enemy[m->actor].hp : KIND[m->kind].hp;
@@ -31,13 +30,18 @@ static const uint8_t rotation[]={
     A_SS,A_KNIGHT,A_ARACH,A_MANCUBUS,A_VILE,A_BARON,A_CYBER
 };
 static bool ag_here(int actor);
+static bool flies(int actor) { return actor==A_CACO || actor==A_SOUL; }
+static bool suits(const ag_monster *m,int actor) { return !m->spot || (m->spot==2)==flies(actor); }   /* nothing that stands hangs in the air, and a doorway is for what stands */
 static void next_actor(ag_monster *m) {
-    for(unsigned i=0;i<sizeof rotation;i++) if(rotation[i]==m->actor) {
-        for(unsigned k=1;k<=sizeof rotation;k++) {   /* only the ones there are pictures of */
-            m->actor=rotation[(i+k)%sizeof rotation];
-            if(ag_here(m->actor)) break;
-        }
-        return;
+    static const uint8_t fly[]={A_CACO,A_SOUL};
+    const uint8_t *all=m->spot==2?fly:rotation;
+    const unsigned n=m->spot==2?sizeof fly:sizeof rotation;
+    unsigned i=0;
+    if(m->actor==A_SOUL && m->spot!=2) return;   /* he keeps his hole in the door */
+    while(i<n && all[i]!=m->actor) i++;
+    for(unsigned k=1;k<=n;k++) {   /* only the ones there are pictures of */
+        const int a=all[(i+k)%n];
+        if(suits(m,a) && ag_here(a)) { m->actor=a; return; }
     }
 }
 static ag_pool ammo_for(int actor) {
@@ -63,6 +67,7 @@ void ag_cast(ar_game *g,int i,int tag) {
     if ((unsigned)tag>=sizeof by_tag || !by_tag[tag] || i<0 || i>=g->n) return;
     ag_monster *m=&g->m[i];
     m->actor=by_tag[tag];
+    if(!suits(m,m->actor)) m->actor=m->spot==2?A_CACO:A_ZOMBIE;
     m->any=false;
     m->hp=full_hp(m);
 }

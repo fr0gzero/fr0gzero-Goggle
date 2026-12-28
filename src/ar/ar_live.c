@@ -1,6 +1,7 @@
 #include "ar_live.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef __ARM_NEON
 #include <arm_neon.h>
@@ -108,6 +109,42 @@ void ar_live_walls(ar_live *a, const int *group) {
         if (box[g]) a->wall[g].m = AR_WM + 1;
     for (int g = 0; g < AR_WALL; g++)
         if (a->wall[g].m > 1 && a->wall[g].m <= AR_WM) ar_wall_start(&a->wall[g]);
+}
+/* Where the sheets really hang, from one flight to the next: a pair is seldom exactly as far apart as the room file says, and with one of them in view the
+ * monster is as far off its middle as that. Only what several pictures with both of them have shown is kept, and it still learns: this is where it starts */
+void ar_live_hung(ar_live *a, const char *path, bool save) {
+    char next[200];
+    snprintf(next, sizeof next, "%s.new", path);
+    FILE *f = fopen(save ? next : path, save ? "w" : "r");
+    if (!f) return;
+    if (save)
+        for (int i = 0; i < a->n; i++) {
+            const ar_wall *w = &a->wall[a->group[i]];
+            const int s = a->slot[i];
+            if (a->walls && w->m > 1 && w->m <= AR_WM && (w->seen >= 30 || a->known[a->group[i]])) fprintf(f, "%d %.3f %.3f %.4f  %.3f %.3f\n", a->id[i], w->l[s][0], w->l[s][1], w->l[s][2], w->l0[s][0], w->l0[s][1]);
+        }
+    else {
+        float l[AR_WALL][3];
+        bool got[AR_WALL] = {0};
+        int id;
+        float v[5];
+        while (fscanf(f, "%d %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4) == 6)
+            for (int i = 0; i < a->n && i < AR_WALL; i++) {
+                const ar_wall *w = &a->wall[a->group[i]];
+                const int s = a->slot[i];
+                if (a->id[i] != id || !a->walls || w->m < 2 || w->m > AR_WM) continue;
+                if (fabsf(v[3] - w->l0[s][0]) > .002f || fabsf(v[4] - w->l0[s][1]) > .002f) continue;   /* the room file has changed since */
+                if (fabsf(v[0] - v[3]) < .4f && fabsf(v[1] - v[4]) < .4f && fabsf(v[2]) < .4f) memcpy(l[i], v, 12), got[i] = true;
+            }
+        for (int g = 0; g < AR_WALL; g++) {   /* all the sheets of a wall, or none */
+            bool all = a->wall[g].m > 1 && a->wall[g].m <= AR_WM;
+            for (int i = 0; i < a->n && i < AR_WALL; i++) all &= a->group[i] != g || got[i];
+            a->known[g] = all;
+            for (int i = 0; i < a->n && i < AR_WALL && all; i++)
+                if (a->group[i] == g) memcpy(a->wall[g].l[a->slot[i]], l[i], 12), ar_wall_corners(&a->wall[g], a->slot[i], a->X[i]);
+        }
+    }
+    if (!fclose(f) && save) rename(next, path);
 }
 /* Lost, and only one sheet of this wall could be read: from where it is, the others must be in one of two places. Look right there: a reader that
  * knows where to look manages with smaller and fainter markers than the search, and two sheets settle everything in one picture. */

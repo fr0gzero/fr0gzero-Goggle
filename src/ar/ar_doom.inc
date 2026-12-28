@@ -58,6 +58,10 @@ static vx_frame *dm_frame(const aw_pic *a, const uint8_t *ix, float s, float flo
                 }
             v->px[y * n + x] = (uint8_t)(full * 5 >= z * z * 2 ? top : 0);
         }
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+            for (int j = y < 2 ? 0 : y - 2; j < n && j <= y + 2 && !v->close[y * n + x]; j++)
+                for (int i = x < 2 ? 0 : x - 2; i < n && i <= x + 2; i++) v->close[y * n + x] |= v->px[j * n + i] != 0;
     ad_make_body(&v->pic, pal, (float)n * .24f, v->dep, v->lit);
     ad_cubes(n, 14, v->dep, v->lit);
     for (int i = 0; i < n * n; i++) v->lit[i] = (uint8_t)(11 + (v->lit[i] - 10) / 4);   /* the shading is in the sprite already */
@@ -131,21 +135,41 @@ static void dm_cast(ag_monster *m) {
     for (int k = 0; k < 4 && m->actor && !models[m->actor][0]; k++) m->actor = LIKE[m->actor];
     m->hp = full_hp(m);
 }
-/* He goes where the one before him was, his head as far under the marker and his feet in the same place. Where there is a real floor he is as big as life: a zombie is 1.80 m */
+/* does he keep clear of the sheets either side? y: from the floor, or from the middle of the sheets where there is none. cell: how big one of his 48 rows is; foot: where they stand */
+static bool dm_clear(int id, float cell, float foot, float y, float side) {
+    for (int f = 0; f < VX_DIE; f++)
+        for (int r = 0; models[id][f] && r < 48; r++) {
+            if (fabsf(foot + ((float)(dm_box[id].low - r) + .5f) * cell - y) > .17f) continue;   /* not level with them */
+            const uint8_t *q = models[id][f]->px + r * 48;
+            for (int c = 0; c < 48; c++)
+                if (q[c] && fabsf((float)c - 23.5f) * cell > side) return false;
+        }
+    return true;
+}
+/* On the floor he is as big as life: a zombie is 1.80 m. Under one sheet he only just reaches up to it, between two he fits. What flies hangs under the sheet, or right between the two.
+ * Where there is only the marker to go by he goes where the one before him was, his head as far under it and his feet in the same place */
 static void dm_place(ar_game *g, int i) {
     ag_monster *m = &g->m[i];
-    if (!m->actor || m->actor == A_SPIDER || !models[m->actor][0]) return;
-    const int t0 = m->dressed ? dm_box[m->dressed].top : BODY[m->kind].top, l0 = m->dressed ? dm_box[m->dressed].low : BODY[m->kind].low;
-    const int t1 = dm_box[m->actor].top, l1 = dm_box[m->actor].low;
-    float row = m->tall / 48, to = row * (float)(l0 - t0 + 1) / (float)(l1 - t1 + 1), lift = row * (float)(47 - l0) - to * (float)(47 - l1);
-    if (m->life > 0) {
-        const float h = fminf((float)dm_box[m->actor].tall * 1.8f / 55, m->life - .16f) * g->unit;
-        to = h / (float)(l1 - t1 + 1);
+    const int id = m->actor;
+    if (!id || id == A_SPIDER || !models[id][0]) return;
+    const int t1 = dm_box[id].top, l1 = dm_box[id].low;
+    float to, lift;
+    if (m->life > 0 || m->free > 0) {
+        const float under = m->life - .18f;   /* half a sheet of paper, and a little */
+        const bool fly = flies(id);
+        float h = fly ? (id == A_CACO ? .85f : .60f) : fminf((float)dm_box[id].tall * 1.8f / 55, m->free > 0 ? 2 : under), foot = 0;
+        for (int k = 0; k < 10; k++, h *= .97f) {
+            foot = m->life > 0 ? fly ? fmaxf(0, under - h) : 0 : -h / 2;
+            if (m->free <= 0 || dm_clear(id, h / (float)(l1 - t1 + 1), foot, m->life > 0 ? m->life : 0, m->free / 2)) break;
+        }
+        to = h * g->unit / (float)(l1 - t1 + 1), lift = foot * g->unit - to * (float)(47 - l1);
         for (int k = 0; k < 3; k++) m->home[k] = m->floor[k];
-        lift = -to * (float)(47 - l1);
-        if (m->actor == A_CACO) lift += fmaxf(0, fminf(m->life - .16f, 2.1f) * g->unit - h);
+    } else {
+        const int t0 = m->dressed ? dm_box[m->dressed].top : BODY[m->kind].top, l0 = m->dressed ? dm_box[m->dressed].low : BODY[m->kind].low;
+        const float row = m->tall / 48;
+        to = row * (float)(l0 - t0 + 1) / (float)(l1 - t1 + 1), lift = row * (float)(47 - l0) - to * (float)(47 - l1);
     }
     for (int k = 0; k < 3; k++) m->home[k] += g->up[k] * lift;
     ag_size(g, i, to * 48 / KIND[m->kind].tall / g->unit);
-    m->dressed = m->actor;
+    m->dressed = (uint8_t)id;
 }

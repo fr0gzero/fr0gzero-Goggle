@@ -137,6 +137,8 @@ bool ar_room_load(ar_room *r, const char *path) {
                 if (more >= 4 && fabsf(v[3]) <= 3)
                     m[2] += v[3] * r->unit;
             }
+            if (sscanf(l, "%*s %*d %*s floor %f", v) == 1 && v[0] >= 1 && v[0] <= 4)   // "wall 7 zombie floor 1.60": it stands on the floor under the sheet, as big as life. Metres from the floor to the sheet's middle
+                r->mon_life[r->nmon] = v[0], m[0] = 0, m[1] = -v[0] * r->unit;
             memcpy(r->mon[r->nmon++], m, sizeof(m));
             r->tag_id[r->ntag] = id, memcpy(r->tag[r->ntag++], sq, sizeof(sq));
         } else if (strncmp(l, "ring ", 5) == 0 || strncmp(l, "gate ", 5) == 0) {   // a gate: the same, round an opening to fly through
@@ -154,6 +156,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
             const float at[7] = {0, -BODY[kind_of(k)].tall / 2, .005f, 1, 0, 0, 0};   // right in the middle
+            if (n == 2) r->mon_spot[r->nmon] = 2, r->mon_free[r->nmon] = fmaxf(.3f, v[0] * .96f - .25f);   // sheets of paper are 21 cm wide, and seldom hang quite as far apart as that
             r->mon_through[r->nmon] = l[0] == 'g', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0;
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));
@@ -168,6 +171,7 @@ bool ar_room_load(ar_room *r, const char *path) {
                 r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag] = m[i], memcpy(r->tag[r->ntag++], sq, sizeof(sq));
             }
             const float at[7] = {0, -v[0], .005f, 1, 0, 0, 0};
+            r->mon_spot[r->nmon] = 1, r->mon_free[r->nmon] = fmaxf(.3f, v[1] * .96f - .25f);
             r->mon_through[r->nmon] = l[0] == 'd', r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0, r->mon_life[r->nmon] = v[0];
             r->walls = true, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kind_of(k);
             memcpy(r->mon[r->nmon++], at, sizeof(at));

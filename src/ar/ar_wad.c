@@ -145,3 +145,13 @@ bool aw_sound(aw_wads *w, const char *name, int8_t **v, int *n, int *rate) {
     }
     return false;
 }
+/* a lump as it is. file: only from the one by this name, or NULL. with: only from a file that has this one as well */
+bool aw_raw(aw_wads *w, const char *file, const char *with, const char *name, uint8_t **b, uint32_t *n) {
+    for (int i = 0; w && i < w->n; i++) {
+        const lump *l = (!file || !strcasecmp(w->w[i].name, file)) && look_up(w, i, with) ? look_up(w, i, name) : NULL;
+        if (!l || !l->size || l->size > 400000 || !(*b = malloc(l->size))) continue;
+        if (rd(w->w[i].f, l->at, *b, l->size)) return *n = l->size, true;
+        free(*b);
+    }
+    return *b = NULL, false;
+}

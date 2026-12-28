@@ -1,11 +1,10 @@
 /* The room tracker gives each wall its own coordinate system. Keep movement,
  * projectiles and temporary actors in that system. No heap work per frame. */
-static void player_hit(ar_game *g,int damage,uint32_t ms,const ad_plane *p) {
+static void player_hit(ar_game *g,int damage,uint32_t ms) {
     if(g->down || !damage) return;
     g->hurt_at=ms?ms:1;
     g->hp-=damage;
     say(g,AGE_OUCH);
-    fx_crack_add(p,ms,dice(g));
     if(g->hp<=0) {
         g->hp=0;
         g->down=true;
@@ -35,39 +34,12 @@ static bool summon(ar_game *g,int parent,int actor,ag_kind kind,float offset,uin
     m->tall=a->tall*.79f;
     for(int k=0;k<3;k++) {
         m->side[k]=a->side[k];
-        m->home[k]=a->home[k]+a->move[k]+a->tall*offset*a->side[k];
+        m->home[k]=a->home[k]+a->tall*offset*a->side[k];
     }
     go_clear(&WOUND[index]);
     g->alive++;
     say(g,AGE_BEAM);
     return true;
-}
-static void enemy_move(ar_game *g,ag_monster *m,const float eye[3],uint32_t ms,uint32_t dt) {
-    if(!m->actor || !m->alive || m->stag_at || !dt || m->beam<1 || m->vis<1 ||
-       g->down || m->actor==A_SPIDER || m->actor==A_DEMON || m->actor==A_SOUL ||   /* 9.9.2: the pinky keeps its place. It bites whoever comes close, but no longer charges out of the wall */
-       (m->zap_at && ms-m->zap_at<400)) return;
-    float v[3],h=0,d2=0,r2=0;
-    for(int k=0;k<3;k++) {
-        v[k]=eye[k]-m->home[k]-m->move[k]-.5f*m->tall*g->up[k];
-        h+=v[k]*g->up[k];
-        d2+=v[k]*v[k];
-    }
-    const bool flying=m->actor==A_CACO;
-    const float d=sqrtf(d2)/g->unit;
-    if(m->wind_at || m->burst) return;
-    float chase=d>1.9f?1:d<.68f?-1:0;
-    float step=dt*.001f*enemy[m->actor].speed*g->unit;
-    float strafe=.58f*sinf(.0027f*ms+m->actor);
-    for(int k=0;k<3;k++) {
-        const float delta=(v[k]-(flying?0:h*g->up[k]))/fmaxf(.05f*g->unit,d*g->unit);
-        m->move[k]+=step*(chase*delta+strafe*m->side[k]);
-        r2+=m->move[k]*m->move[k];
-    }
-    const float radius=.72f*g->unit;
-    if(r2>radius*radius) {
-        const float scale=radius/sqrtf(r2);
-        for(int k=0;k<3;k++) m->move[k]*=scale;
-    }
 }
 static ag_ball *enemy_bolt(ar_game *g,ag_monster *m,const float s[3],const float c[3],
                            float d,uint32_t ms,float speed,float spread,int colour) {
@@ -113,7 +85,7 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
     m->burst--;
     m->fire_at=ms+(m->burst?(hot?85:a->gap):hot?550:a->rest+dice(g)%320);
     if(m->melee) {
-        if(d<1.28f) player_hit(g,a->damage+3,ms,p);
+        if(d<1.28f) player_hit(g,a->damage+3,ms);
         say_by(g,AGE_RIP,id);
         return;
     }
@@ -145,7 +117,7 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
             ag_ball *q=enemy_bolt(g,m,s,c,d,ms,10,spread,0);
             if(q) q->shot=true,q->damage=0;
         }
-        player_hit(g,damage,ms,p);
+        player_hit(g,damage,ms);
         say_by(g,id==A_SHOT?AGE_SHOT:AGE_GAT,id);
         return;
     }
@@ -157,7 +129,7 @@ static void enemy_attack(ar_game *g,int i,const float s[3],const float c[3],floa
                 break;
             }
         }
-        player_hit(g,a->damage,ms,p);
+        player_hit(g,a->damage,ms);
         say_by(g,AGE_BURN,id);
         break;
     case A_MANCUBUS:

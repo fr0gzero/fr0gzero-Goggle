@@ -208,6 +208,7 @@ static void *track_proc(void *arg) {
     return NULL;
 }
 static void report(void) {
+    ar_live_hung(T.live, AR_DIR "/hung.txt", true);
     FILE *f = fopen(AR_DIR "/tap.txt", "a");
     if (!f)
         return;
@@ -261,7 +262,7 @@ void ar_tap_start(int viDev, int viChn) {
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
     if (T.room.walls)
-        ar_live_walls(T.live, T.room.tag_wall);
+        ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false);
     T.sh = ar_share_open();
     pthread_mutex_init(&T.mx, NULL);
     pthread_cond_init(&T.cv, NULL);

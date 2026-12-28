@@ -47,6 +47,9 @@ void ad_cubes(int n, int levels, uint8_t *deep, uint8_t *lit);
 /* the shadow the body throws on the wall: only where nothing has been drawn yet. f: the wall, moved a little to where the shadow falls */
 ad_box ad_draw_shade(const ad_plane *p, const ad_body *s, const ad_flat *f);
 ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c);
+ad_solid ad_finer(const ad_solid *f);
+#define AD_FINE 192
+ad_box ad_draw_cut(const ad_plane *p, const uint8_t *px, const uint8_t *close, const ad_art *small, const uint32_t *pal, const ad_solid *f, int light, float here);   /* px: the sprite, AD_FINE each way; small: the same, 48; close: which of those 48 have something within two of them */
 ad_box ad_draw_solid(const ad_plane *p, const ad_body *s, const ad_solid *f, int light);
 bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v);   /* where on the body, 0..1 */
 void ad_solid_at(const ad_body *s, const ad_solid *f, float u, float v, float *x, float *y);     /* and back to the screen */

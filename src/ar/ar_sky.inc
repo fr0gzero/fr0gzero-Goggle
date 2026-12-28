@@ -34,13 +34,12 @@ static void sky_reset(ar_game *g) {
         ag_monster *m = &g->m[i];
         m->rage_drop=m->summoned=false;
         m->burst=m->item=m->seen_ms=0;
-        memset(m->move,0,sizeof m->move);
         m->alive = true;
         m->hp = full_hp(m);
         m->ram_ms = m->stag_at = m->zap_at = m->fire_at = m->wind_at = 0;
         m->hurt_at = m->dead_at = m->drop_at = m->shown_at = m->nhit = 0;
         m->beam = m->vis = m->burnt = m->lean = m->squash = m->lean_v = m->squash_v = 0;
-        m->gibbed = m->treat = false;
+        m->gibbed = m->rammed = m->treat = false;
         go_clear(&WOUND[i]);
     }
     ag_monster *b = &g->m[roof];
@@ -75,7 +74,7 @@ static void supply_point(const ar_game *g,float X[3]) {
 }
 /* The boss. Shooting only wears him down: at the end he staggers and stays that way until you fly through him */
 #define SKY_LOW 10   /* percent of his health */
-#define SKY_PACK_M .85f
+#define SKY_PACK_M .55f
 #define SKY_PACK_MS 200u
 #define SKY_PACK_BACK_MS 3000u
 static bool sky_boss(const ar_game *g, const ag_monster *m) { return g->sky.on && m == &g->m[g->sky.roof]; }

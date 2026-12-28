@@ -645,3 +645,98 @@ ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c) {
         for (int u = b.x0; u < b.x1; u++) p->px[v * p->stride + u] = v < y0 + t ? up : u >= x0 + z - t ? side : c;
     return b;
 }
+/* A monster cut out of its sprite: the picture itself, sharp, at whatever fineness the plane has, and a few times again behind it, dark, for how thick it is */
+ad_solid ad_finer(const ad_solid *f) {   /* the same place on a plane with twice the pixels each way */
+    ad_solid o = *f;
+    for (int k = 0; k < 2; k++) {
+        ad_flat *a = k ? &o.far : &o.near;
+        for (int i = 0; i < 4; i++) a->q[i][0] = a->q[i][0] * 2 + .5f, a->q[i][1] = a->q[i][1] * 2 + .5f;
+        for (int i = 0; i < 9; i += 3) a->to[i + 2] -= .25f * (a->to[i] + a->to[i + 1]), a->to[i] *= .5f, a->to[i + 1] *= .5f;
+        for (int i = 0; i < 3; i++) a->from[i] = a->from[i] * 2 + .5f * a->from[6 + i], a->from[3 + i] = a->from[3 + i] * 2 + .5f * a->from[6 + i];
+        a->size *= 2;
+    }
+    return o;
+}
+ad_box ad_draw_cut(const ad_plane *p, const uint8_t *px, const uint8_t *close, const ad_art *small, const uint32_t *pal, const ad_solid *f, int light, float here) {
+    enum { n = AD_FINE, CELL = AD_FINE / 48 };
+    const ad_box c = p->clip, none = {0, 0, 0, 0};
+    if (!f->near.ok || !f->far.ok || here <= 0) return none;
+    const uint8_t *in = ad_filled(small);
+    float lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f, thick = 0, was[4][2];
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 4; i++) {
+            float x, y;
+            ad_flat_map(k ? f->far.from : f->near.from, (float)(i == 1 || i == 2 ? in[2] : in[0]) / (float)small->n, (float)(i > 1 ? in[3] : in[1]) / (float)small->n, &x, &y);
+            lx = fminf(lx, x), hx = fmaxf(hx, x), ly = fminf(ly, y), hy = fmaxf(hy, y);
+            if (k) thick = fmaxf(thick, hypotf(x - was[i][0], y - was[i][1]));
+            else was[i][0] = x, was[i][1] = y;
+        }
+    if (hx <= (float)c.x0 || lx >= (float)c.x1 || hy <= (float)c.y0 || ly >= (float)c.y1) return none;
+    const int st = f->near.size > 1.5f * (float)n ? 2 : 1,   /* by then one of Doom's pixels is six of the screen's: every other one is plenty, and a quarter of the work */
+              deep = thick < 1.5f ? 0 : thick > 16 ? 6 : 1 + (int)(thick / 3.2f);
+    ad_box b = {(int)fmaxf(floorf(lx), (float)c.x0) & -st, (int)fmaxf(floorf(ly), (float)c.y0) & -st, (int)fminf(ceilf(hx) + 1, (float)c.x1), (int)fminf(ceilf(hy) + 1, (float)c.y1)};
+    b.x0 = b.x0 < c.x0 ? c.x0 : b.x0, b.y0 = b.y0 < c.y0 ? c.y0 : b.y0;
+    uint32_t tone[2][256];
+    for (int k = 0; k < 2; k++) {
+        const int l = (light < 0 ? 0 : light > 256 ? 256 : light) * (k ? 96 : 256) >> 8;
+        for (int i = 0; i < 256; i++) {
+            const uint32_t o = pal[i];
+            int R = (int)(o >> 16 & 255) * l >> 8, G = (int)(o >> 8 & 255) * l >> 8, B = (int)(o & 255) * l >> 8;
+            if ((unsigned)(R - 0x74) < 0x17 && (unsigned)(G - 0x74) < 0x17 && (unsigned)(B - 0x74) < 0x17) R -= 0x18, G -= 0x18, B -= 0x18;   /* the see-through grey */
+            tone[k][i] = 0xff000000u | (uint32_t)R << 16 | (uint32_t)G << 8 | (uint32_t)B;
+        }
+    }
+    static const uint8_t THIN[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    const int thin = here >= 1 ? 16 : (int)(here * 16);
+    const uint32_t lim = (uint32_t)n << 16;
+    const float N = (float)n * 65536.0f;
+    for (int y = b.y0; y < b.y1; y += st) {
+        const float yc = (float)y + (float)(st - 1) * .5f;
+        float S[2], T[2], V[2], dS[2], dT[2], dV[2];
+        int32_t g[4], j[4], z[4];
+        int x = b.x0;
+        for (int k = 0; k < 2; k++) {
+            const float *m = k ? f->far.to : f->near.to, xc = (float)x + (float)(st - 1) * .5f;
+            S[k] = m[0] * xc + m[1] * yc + m[2], T[k] = m[3] * xc + m[4] * yc + m[5], V[k] = m[6] * xc + m[7] * yc + m[8];
+            dS[k] = m[0] * (float)(16 * st), dT[k] = m[3] * (float)(16 * st), dV[k] = m[6] * (float)(16 * st);
+            const float r = N / V[k];
+            g[2 * k] = near_int(S[k] * r), g[2 * k + 1] = near_int(T[k] * r);
+        }
+        uint32_t *row = p->px + y * p->stride, *under = st > 1 && y + 1 < b.y1 ? row + p->stride : NULL;
+        while (x < b.x1) {   /* exact every sixteenth look-up, straight in between */
+            for (int k = 0; k < 2; k++) {
+                S[k] += dS[k], T[k] += dT[k], V[k] += dV[k];
+                const float r = N / V[k];
+                z[2 * k] = near_int(S[k] * r), z[2 * k + 1] = near_int(T[k] * r);
+            }
+            for (int k = 0; k < 4; k++) j[k] = (z[k] - g[k]) / 16;
+            for (int i = 0; i < 16 && x < b.x1; i++, x += st, g[0] += j[0], g[1] += j[1], g[2] += j[2], g[3] += j[3]) {
+                int32_t s = g[0], t = g[1];
+                uint32_t v = 0;
+                bool edge = true;   /* near enough to him for one of the pictures behind to show */
+                if ((uint32_t)s < lim && (uint32_t)t < lim) {
+                    v = px[(t >> 16) * n + (s >> 16)];
+                    if (!v) edge = close[(t >> 16) / CELL * 48 + (s >> 16) / CELL];
+                }
+                int k = 0;
+                if (!v && edge && deep) {
+                    const int32_t ds = (g[2] - s) / deep, dt = (g[3] - t) / deep;
+                    for (k = 1; k <= deep && !v; k++) {
+                        s += ds, t += dt;
+                        if ((uint32_t)s < lim && (uint32_t)t < lim) v = px[(t >> 16) * n + (s >> 16)];
+                    }
+                    k = 1;
+                }
+                if (!v || (thin < 16 && THIN[(s >> 18 & 3) | (t >> 18 & 3) << 2] >= thin)) continue;
+                const uint32_t col = tone[k][v];
+                row[x] = col;
+                if (st > 1) {
+                    if (x + 1 < b.x1) row[x + 1] = col;
+                    if (under) { under[x] = col; if (x + 1 < b.x1) under[x + 1] = col; }
+                }
+            }
+            memcpy(g, z, sizeof g);
+        }
+    }
+    return b;
+}
