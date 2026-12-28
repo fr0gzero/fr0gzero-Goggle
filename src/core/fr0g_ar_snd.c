@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include "ar/ar_cast.h"
@@ -41,6 +43,7 @@ static volatile bool doom;
 static voice V[VOICES];
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool live;
+static volatile uint32_t wanted;   // ms: the game was last ready to be played
 static bool started;
 
 static void note(const char *fmt, ...) {
@@ -196,6 +199,7 @@ typedef struct {
     int (*close)(void *);
     const char *(*strerror)(int);
 } alsa;
+static bool held(void) { return wanted && (int32_t)((uint32_t)(ar_now_us() / 1000) - wanted) < 5000; }
 static void route(bool on) {   // the HUD leaves the game's path to the jack muted while flying; the line input stays as it was
     if (system(on ? "(/mnt/app/script/audio_sel.sh out_on; /mnt/app/script/audio_sel.sh out_dac_on; amixer cset name='DACL Mixer AIF1DA0L Switch' 1; amixer cset name='DACR Mixer AIF1DA0R Switch' 1) > /dev/null 2>&1"
                   : "/mnt/app/script/audio_sel.sh out_dac_off > /dev/null 2>&1") != 0)
@@ -222,12 +226,13 @@ static void *player(void *arg) {
         note("no sound library: %s", lib ? "parts missing" : dlerror());
         return NULL;
     }
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -7);   // hardly any work, but it has to be done in time
     static const char *const DEV[] = {"hw:audiocodec", "plughw:audiocodec", "default"};
     static int16_t buf[2 * CHUNK];
     int told = 0;
     ar_ring *ring = ar_ring_open(AR_RING_PATH);   // the recorder takes it from here
     for (;;) {
-        while (!live)
+        while (!live && !held())
             usleep(50000);
         void *pcm = NULL;
         int e = -1;
@@ -253,7 +258,7 @@ static void *player(void *arg) {
         if (ring)
             for (int i = 0; i < 20; i++)   // what was in there before is over
                 ar_ring_put(ring, NULL, CHUNK, (uint32_t)ar_now_us());
-        while (live && bad < 20) {
+        while ((live || held()) && bad < 20) {   // it stays open between two monsters: opening it takes four commands, half a second of a core, and the first shot was over by then
             fr0g_ar_snd_mix(buf, CHUNK);
             if (ring)
                 ar_ring_put(ring, buf, CHUNK, (uint32_t)ar_now_us());
@@ -272,6 +277,7 @@ static void *player(void *arg) {
     }
     return NULL;
 }
+void fr0g_ar_snd_ready(void) { wanted = (uint32_t)(ar_now_us() / 1000) | 1; }
 void fr0g_ar_snd_live(bool playing) {
     if (playing && !live) {
         pthread_mutex_lock(&mx);

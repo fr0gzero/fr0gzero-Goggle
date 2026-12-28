@@ -714,6 +714,8 @@ static void *show_proc(void *arg) {
             glow_c = red ? 0xffff2a1cu : 0xffffd23fu;
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
+        if (ready)
+            fr0g_ar_snd_ready();
         fr0g_ar_snd_live(game.gun);
         if (game.gun && game.lift > 0)
             fight_at = (uint32_t)(now / 1000) | 1;

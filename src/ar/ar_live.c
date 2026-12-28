@@ -261,7 +261,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             if (a->at != was) nr = a->last = 0;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
-        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 2000000 ? LOSTWAIT + 1 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 8000000 ? LOSTWAIT + 2 : t_us - a->held_us > 2000000 ? LOSTWAIT + 1 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
         const int had = a->last;
         for (int q = 0; q < f; q++) {
             bool dup = false;

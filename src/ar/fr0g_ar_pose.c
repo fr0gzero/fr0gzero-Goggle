@@ -1080,6 +1080,9 @@ static float marker_err(const ar_pose *a, const ar_ref *refs, int nref) {
 #ifndef TWIN
 #define TWIN .3f     /* and he is more likely to be looking at the wall than along it: this much, in px squared */
 #endif
+#ifndef TWINUP
+#define TWINUP .5f   /* and to be about level: the world is never on its side while he sits on the floor. Up close the corners say a hundred times more than this */
+#endif
 static bool twin(ar_pose *a, const obs *o, const ar_ref *r, float f, ar_se3 *p) {
     ar_se3 c[2];
     float e1[3], e2[3], n[3], C[3], x[3], nc[3], g[3], ax[3], dR[9], t[3], s[2] = {0, 0}, z[2];
@@ -1114,7 +1117,7 @@ static bool twin(ar_pose *a, const obs *o, const ar_ref *r, float f, ar_se3 *p) 
             a->twin[q][2 * i] += w * (u - a->twin[q][2 * i]), a->twin[q][2 * i + 1] += w * (v - a->twin[q][2 * i + 1]);
             s[q] += a->twin[q][2 * i] * a->twin[q][2 * i] + a->twin[q][2 * i + 1] * a->twin[q][2 * i + 1];
         }
-        z[q] = q ? g[2] : nc[2], s[q] += TWIN * (1 - fabsf(z[q]));
+        z[q] = q ? g[2] : nc[2], s[q] += TWIN * (1 - fabsf(z[q])) + TWINUP * c[q].R[7] * c[q].R[7];
     }
     a->twin_n += a->twin_n < 1000;
     if (a->twin_n < 8 || s[0] < 1.6f * s[1] + .08f) return false;

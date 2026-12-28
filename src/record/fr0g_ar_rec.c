@@ -101,8 +101,8 @@ static void *work(void *arg) {
         for (int i = 0; i < BLOCK; i++) {   // the jack plays it at a third, for the sake of his ears. In the file it may be twice that, with a soft ceiling
             int32_t x = pcm[i] * 2 * loud / 100;
             const int32_t a = x < 0 ? -x : x;
-            if (a > 24000)
-                x = (x < 0 ? -1 : 1) * (24000 + (int32_t)((int64_t)(a - 24000) * 8000 / (a - 24000 + 8000)));
+            if (a > 21000)   // below full, because packing it makes the peaks a little higher
+                x = (x < 0 ? -1 : 1) * (21000 + (int32_t)((int64_t)(a - 21000) * 7000 / (a - 21000 + 7000)));
             pcm[i] = (int16_t)x;
         }
         in++, n_in++;
