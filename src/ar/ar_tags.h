@@ -12,6 +12,7 @@ typedef struct { int id; float u[4], v[4]; float quality; } ar_tag;
 typedef struct { const uint8_t *px; int w, h, stride; } ar_img;
 /* u,v: predicted corners in, measured corners out. slack: how far off the prediction may be, px. */
 bool ar_tag_guided(const ar_img *im, int id, float u[4], float v[4], float slack, float *quality);
+uint64_t ar_tag_code(int id);   /* its 36 cells, row by row, the first in the highest bit; 1 = paper */
 /* searches a picture up to 480 x 300 for the ids in `want` (n of them); full: optional double-size picture used to sharpen corners */
 int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int n, ar_tag *out, int max);
 #endif

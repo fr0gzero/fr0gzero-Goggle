@@ -74,6 +74,9 @@ typedef struct {
     float depth;          /* typical distance, the first guess for a new corner */
     float twin[2][8];     /* one marker can be read as tilted two ways. How far off its corners are, on average lately: for the way we have it, and the other */
     int twin_n, flips;
+    bool tilt_known;      /* somebody else sees to that */
+    bool sure, was_sure;  /* `given` is where the camera is: worked out from every edge of a sheet, a lot better than corners on the wall can tell */
+    ar_se3 given;
     float twin_x[2];      /* the marker that is about */
     int16_t mask[8][4];   /* x0 y0 x1 y1: parts of the picture we drew ourselves; never follow a corner there */
     int nmask;
@@ -106,6 +109,7 @@ float ar_wall_fit(const ar_lens *l, ar_wall *w, const int *who, const ar_ref *r,
 void ar_wall_corners(const ar_wall *w, int i, float X[4][3]);
 float ar_refs_fit(const ar_lens *lens, const ar_ref *r, int n, ar_se3 *p);   /* p: about where the camera is; made exact. Returns px off, less than 0: no */
 int ar_marker_tilts(const ar_lens *lens, const ar_ref r[4], ar_se3 out[2]);
+void ar_pose_move(ar_pose *a, const ar_se3 *p);   /* the camera is really here, in other coordinates or tilted the other way: everything it knows moves along, speeds too */
 void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err);
 void ar_half(const uint8_t *s, int stride, int w, int h, uint8_t *d);
 void ar_ray(const ar_lens *l, float u, float v, float r[3]);   /* the direction a pixel looks in */

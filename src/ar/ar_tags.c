@@ -139,6 +139,7 @@ static float cells(const ar_img *im, const float *u, const float *v, uint64_t *c
     *code = z;
     return wht - blk;
 }
+uint64_t ar_tag_code(int id) { return id >= 0 && id < 100 ? CODE[id] : 0; }
 static int ham(uint64_t a) { return __builtin_popcountll(a); }
 
 bool ar_tag_guided(const ar_img *im, int id, float u[4], float v[4], float slack, float *quality) {

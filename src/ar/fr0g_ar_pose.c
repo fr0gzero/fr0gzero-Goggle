@@ -786,6 +786,7 @@ static void refine(ar_pose *a, int iters, bool loose) {
 #ifndef MINPAR
 #define MINPAR .02f               /* radians of real sideways view change before a crossing means anything */
 #endif
+static void seed(ar_pose *a, ar_pt *q);
 static void cross(ar_pose *a) {
     if (a->nkf <= 0 || a->nkf > AR_KF) return;
     const int K = a->nkf;
@@ -820,6 +821,43 @@ static void cross(ar_pose *a) {
         }
         if (good) memcpy(q->X, x, sizeof q->X);
         else q->w = W0;
+    }
+}
+/* The key pictures' places are certain: then each corner is a sum by itself. Where do its sightings cross, and how sure is that? */
+static void measure(ar_pose *a) {
+    float c[AR_KF][3], me[3];
+    for (int k = 0; k < a->nkf; k++) centre(&a->kf[k].p, c[k]);
+    centre(&a->pose, me);
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0) continue;
+        double A[6], b[3], I[6];
+        float X[3];
+        memcpy(X, q->X, sizeof X);
+        bool good = true;
+        for (int it = 0; it < 2 && good; it++) {   /* twice: a near sighting counts for more, and how near it was only shows after the first */
+            for (int k = 0; k < 6; k++) A[k] = q->A[k];
+            for (int k = 0; k < 3; k++) b[k] = q->b[k];
+            for (int k = 0; k < a->nkf; k++) {
+                if (!sees(&a->kf[k], i)) continue;
+                float z[3];
+                mtv(a->kf[k].p.R, a->kf[k].b[i], z);
+                const float d[3] = {X[0] - c[k][0], X[1] - c[k][1], X[2] - c[k][2]};
+                const double s = 1 / (dot3(d, d) + 1e-4f);
+                const double M[6] = {s * (1 - z[0] * z[0]), -s * z[0] * z[1], -s * z[0] * z[2], s * (1 - z[1] * z[1]), -s * z[1] * z[2], s * (1 - z[2] * z[2])};
+                for (int j = 0; j < 6; j++) A[j] += M[j];
+                b[0] += M[0] * c[k][0] + M[1] * c[k][1] + M[2] * c[k][2], b[1] += M[1] * c[k][0] + M[3] * c[k][1] + M[4] * c[k][2], b[2] += M[2] * c[k][0] + M[4] * c[k][1] + M[5] * c[k][2];
+            }
+            if (!inv3(A, I)) { good = false; break; }
+            X[0] = (float)(I[0] * b[0] + I[1] * b[1] + I[2] * b[2]), X[1] = (float)(I[1] * b[0] + I[3] * b[1] + I[4] * b[2]), X[2] = (float)(I[2] * b[0] + I[4] * b[1] + I[5] * b[2]);
+        }
+        if (!good) { q->w = W0; continue; }
+        const float d[3] = {X[0] - me[0], X[1] - me[1], X[2] - me[2]}, n2 = dot3(d, d), n = 1 / sqrtf(n2 + 1e-9f), x = d[0] * n, y = d[1] * n, z = d[2] * n;
+        const float *R = a->pose.R;
+        if (R[6] * d[0] + R[7] * d[1] + R[8] * d[2] < .05f * a->depth) { seed(a, q); continue; }   /* behind you: it was no real corner */
+        memcpy(q->X, X, sizeof X);
+        const float var = (float)(I[0] * x * x + I[3] * y * y + I[5] * z * z + 2 * (I[1] * x * y + I[2] * x * z + I[4] * y * z)), rel = var > 0 ? sqrtf(var / n2) * .0025f : 1;
+        q->w = rel > .4f ? W0 : 1 / (1 + rel * rel / (RELQ * RELQ));
     }
 }
 /* oldest key picture leaves: keep what it knew about the corners */
@@ -1020,6 +1058,28 @@ void ar_pose_set(ar_pose *a, const ar_se3 *p, uint64_t t_us, float err) {
     a->state = AR_TRACKING, a->pose = *p, a->hist[0].p = *p, a->hist[0].t = t_us, a->nhist = 1, a->t_us = t_us, a->tag_us = t_us, a->tag_err = err, a->proven = 5, a->pend_n = 0, a->doubt = 0;
     a->depth = sqrtf(dot3(c, c)) + .1f;
 }
+void ar_pose_move(ar_pose *a, const ar_se3 *p) {
+    const ar_se3 o = a->pose;
+    float D[9], d[3], x[3], y[3];
+    for (int k = 0; k < 3; k++) d[k] = p->t[k] - o.t[k];
+    for (int i = 0; i < a->nhist; i++) {   /* the camera moved just as it did, only seen from the other room */
+        ar_se3 *h = &a->hist[i].p;
+        mmt(h->R, o.R, D), mv(D, d, x), mm(D, p->R, h->R);
+        for (int k = 0; k < 3; k++) h->t[k] += x[k];
+    }
+    for (int i = 0; i < AR_MAXP; i++) {
+        ar_pt *q = &a->pt[i];
+        if (!q->live || q->w <= 0) continue;
+        mv(o.R, q->X, x);
+        for (int k = 0; k < 3; k++) x[k] -= d[k];
+        mtv(p->R, x, y), memcpy(q->X, y, sizeof y);
+        memset(q->A, 0, sizeof q->A);
+        const float s = PRIOR * 50 / (a->depth * a->depth);
+        q->A[0] = q->A[3] = q->A[5] = s;
+        for (int k = 0; k < 3; k++) q->b[k] = s * q->X[k];
+    }
+    a->pose = *p, a->nkf = 0, a->twin_n = 0, a->tagoff = a->doubt = 0;
+}
 float ar_refs_fit(const ar_lens *lens, const ar_ref *r, int n, ar_se3 *p) {
     if(n<1) return -1;
     obs o[32];
@@ -1184,7 +1244,27 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         memcpy(o[n].X, refs[i].X, sizeof o[n].X), o[n].w = TAGW, o[n].src = -1;
     }
     bool ok = false, relock = false;
-    if (had) {
+    const bool sure = a->sure && nref >= 4;
+    if (sure) {
+        ok = true, a->rms = 0;
+        if (!had) ar_pose_reset(a), a->pose = a->given, a->proven = 5, a->pend_n = 0;
+        else if (!a->was_sure) a->pose = guess, ar_pose_move(a, &a->given);   /* it had to do without for a while: what it was off by is no movement */
+        else a->pose = a->given;
+        float c[3];
+        centre(&a->pose, c);
+        const float d[3] = {refs[0].X[0] - c[0], refs[0].X[1] - c[1], refs[0].X[2] - c[2]};
+        if (!had) a->depth = sqrtf(dot3(d, d));
+        int good = nref;
+        for (int i = 0; i < AR_MAXP; i++) {   /* a corner that isn't where it should be is no corner of the room: a monster, a shadow, a reflection */
+            ar_pt *q = &a->pt[i];
+            float u, v;
+            if (!q->live || q->w <= 0) continue;
+            const float r = ar_project(&a->lens, &a->pose, q->X, &u, &v) ? hypotf(u - q->u, v - q->v) : 99;
+            if (r < 2) good += q->w > .3f, q->bad = 0;
+            else if (q->w > .3f && (r > 9 || ++q->bad > 5)) q->live = 0, clear_vis(a, i);
+        }
+        a->n3d = good, a->tagoff = a->doubt = 0;
+    } else if (had) {
         for (int i = 0; i < AR_MAXP; i++)
             if (a->pt[i].live && a->pt[i].w > 0) {
                 lens_ray(&a->lens, a->pt[i].u, a->pt[i].v, o[n].b);
@@ -1229,7 +1309,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         relock = nref >= 4 && (a->tagoff >= 3 || a->doubt >= HARD || (twild >= 3 && twild * 2 > nref));   /* the marker keeps disagreeing: we have drifted, trust the marker */
     }
     ar_se3 other;
-    const bool over = ok && nref == 4 && twin(a, o, refs, f, &other);
+    const bool over = !sure && ok && nref == 4 && !a->tilt_known && twin(a, o, refs, f, &other);
     if (nref > 4) a->twin_n = 0;
     if (!ok || relock || over) {
         ar_se3 p = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}};
@@ -1283,6 +1363,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         const bool pulled = DOUBT && a->doubt >= DOUBT && nref >= 4 && a->since >= 2;
         if (!a->nkf || pulled || (a->since >= KFMIN && (mv_ > KFMOVE * nm || nm < 25 || fresh > nm)) || a->since > 45 || (nref >= 4 && a->since >= 2 && a->nkf && a->kf[a->nkf - 1].nref == 0)) {
             add_key(a, refs, nref);
+            if (sure) { measure(a); goto kept; }
             const float off = marker_err(a, refs, nref);
             int seen = 0;
             for (int q = 0; q < a->nkf; q++) seen += a->kf[q].nref >= 4;
@@ -1336,6 +1417,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                 (void)dR;
             }
             a->hist[0].p = a->pose;
+        kept:;
         }
         if (nref >= 4) {
             a->tag_err = marker_err(a, refs, nref);
@@ -1344,7 +1426,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
         }
     } else if (a->state == AR_TRACKING && ++a->weak > 2)
         ar_pose_reset(a);   /* three misses in a row: lost, until a marker is seen again */
-    a->t_us = t_us;
+    a->t_us = t_us, a->was_sure = sure;
 
     /* 3. top up with new corners in empty parts of the picture */
     memset(a->cell, 0, sizeof a->cell);

@@ -160,7 +160,7 @@ endif()
 if(NOT EMULATOR_BUILD)
 	# record application
 	file(GLOB SRC_FILES_RECORD "src/record/*.c" "src/record/*.h")
-	list(APPEND SRC_FILES_RECORD src/ar/ar_live.c src/ar/ar_tags.c src/ar/ar_share.c src/ar/fr0g_ar_pose.c)   # fr0gOS live AR
+	list(APPEND SRC_FILES_RECORD src/ar/ar_live.c src/ar/ar_sheet.c src/ar/ar_tags.c src/ar/ar_share.c src/ar/fr0g_ar_pose.c)   # fr0gOS live AR
 
 	add_executable(record
 		${SRC_FILES_RECORD}
