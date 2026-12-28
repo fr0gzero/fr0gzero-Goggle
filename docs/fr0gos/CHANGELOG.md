@@ -2,6 +2,19 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.2 (test build)
+
+- **Doom's level-complete screen** when you disarm after two kills or more: it melts down over the picture with the counters running up, then a kill report, the map, and your high scores. The picture stays in view below and beside it. Arm, and it is gone
+- **Doom's music**: the title tune until you arm for the first time, another level's song every flight, and the level-complete tune in between
+- Monsters stay exactly on their spot. They stand on the floor under a single sheet, as big as life, and fit between two sheets without covering them
+- Only what stands goes in a doorway, only what flies in a gap in the air
+- Monsters are drawn with all of the screen's pixels, twice as fine as before
+- Being hit is a red pulse round the edge of the picture. No more cracks
+- Glory kills leave the picture clear, and you have to get closer for those and for pick-ups
+- Sheet 08 gives you ammo, health and berserk in turn once you have every gun
+- The tracker remembers how far apart your sheets really hang
+- Out: voxels, nine old HUD themes, lap times and everything nothing used any more
+
 ## 10.1 (test build)
 
 - **The boss fight.** While he is there nobody else is. Every other place has a backpack instead: fly within 85 cm of it for a fifth of a second and all your ammo is full, and it's back three seconds later. The cube gives no ammo any more, and nothing appears under it but the boss, and the key at the end.

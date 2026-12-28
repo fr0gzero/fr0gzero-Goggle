@@ -8,21 +8,22 @@ up 0 1 0
 unit 1
 lead_ms 45
 
-# ONE SHEET ON A WALL: a monster hangs or stands under it
-wall 6 maw
-wall 7 guard 0.60 0.20 0 0
+# ONE SHEET ON A WALL: a monster stands on the floor under it as big as life, or a flying one hangs there. Metres: floor to the middle of the sheet
+wall 6 maw floor 1.60
+wall 7 guard floor 1.60
+wall 9 eye floor 1.60
+# 8 is where the guns are. Once you have them all: ammo, health and berserk, in turn
 wall 8 guard 0.52 0.12 0 0
-wall 9 eye
 
-# TWO SHEETS, full size against a wall. Metres: floor to the middle of the sheets, then middle to middle
+# TWO SHEETS, full size against a wall. Only for monsters that stand. Metres: floor to the middle of the sheets, then middle to middle
 stand imp 1.60 1.5 16 17
 stand zombie 1.60 1.5 20 21
 
-# TWO SHEETS, full size in a real doorway. You can fly through these, so never on a wall, window or glass
+# TWO SHEETS, full size in a real doorway. Only for monsters that stand. You can fly through these, so never on a wall, window or glass
 door zombie 1.60 1.5 58 59
 door imp 1.60 1.5 60 61
 
-# TWO SHEETS either side of a gap, 1 metre apart: a monster floats in it
+# TWO SHEETS either side of a gap, 1 metre apart: a flying monster hangs in it, a Cacodemon or a Lost Soul
 gate eye 1.0 0 12 13
 
 # ONE SHEET OVER A SMALL OPENING. Marker 4 is also the locked door at the end of the game
@@ -49,18 +50,19 @@ osd_trigger 1
 # the game's sound in your DVR recordings, percent. 0 = off, up to 200. If the goggles' own DVR audio is on, they record that instead
 dvr_sound 100
 
-# 0 = Doom's own sprites, from the Doom file in AR (DOOM1.WAD, or your own DOOM2.WAD). 1 = Voxel Doom monsters, if you copied its download into AR
-voxels 0
-# 48 = small cubes, 24 = big ones (easier on the goggles)
-cubes 48
+# Doom's music: another level's every flight, percent. 0 = off, up to 200
+music 100
+# and in the recording: 1 = yes, 0 = only in your ears. YouTube may put a copyright claim on a video with Doom's music in it
+dvr_music 1
+# this many kills in a flight, and Doom's level-complete screen comes up when you disarm. 0 = never
+tally 2
+
 # 0 = they don't shoot back
 fireballs 1
 respawn_ms 5000
-reach 0.5
+reach 0.3
 gun 1
 flat 1
 shade 0
-skin 1
 panels 1
 green 1
-race 0

@@ -39,7 +39,7 @@ static int kind_of(const char *k) { return k[0] == 'b' || !strncmp(k, "cy", 2) ?
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9, r->dvr_sound = 100;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 9, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)

@@ -59,7 +59,7 @@ void ag_cast(ar_game *g,int i,int tag) {
         [28]=A_CYBER,[58]=A_ZOMBIE,[60]=A_HEAVY,[62]=A_KNIGHT,[64]=A_BARON,
         [66]=A_DEMON,[67]=A_HEAVY,[68]=A_REVENANT,[69]=A_SS
     };
-    if(tag==8 && i>=0 && i<g->n && g->sky.start<AG_WEAPONS) {   /* with every gun there from the start, 08 is a monster like the others */
+    if(tag==8 && i>=0 && i<g->n) {   /* 08 hands out the guns, and when you have them all: ammo, health and berserk, in turn */
         g->sky.supply=i+1;
         g->m[i].any=false;
         return;

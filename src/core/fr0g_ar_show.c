@@ -34,8 +34,10 @@
 
 #include "ar/ar_fx.h"
 #include "ar/ar_game.h"
+#include "ar/ar_mus.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
+#include "ar/ar_tally.h"
 #include "core/fr0g_alive.h"
 #include "core/fr0g_note.h"
 #include "core/fr0g_trigger.h"
@@ -78,6 +80,85 @@ static volatile bool ev_gun;
 static volatile int ev_weapon, ev_light;
 static ar_room room;
 static ar_game game;
+// ---- a flight is a level: it has its music, and when it is over the kills are counted up
+#define TX (GX0 + (GX1 - GX0 - AT_W) / 2)
+enum { TY = 14 };                    // high up: what is going on round the quad stays in view below it and to both sides
+enum { FL_BEFORE, FL_UP, FL_DOWN };  // before the first arming of the day, flying, and landed
+static volatile int fl_state = FL_BEFORE, fl_kills;
+static volatile uint32_t fl_secs, fl_id;   // fl_id: counts the takeoffs and landings, so that none is missed
+static volatile bool fl_show;
+static bool tally_up;                // the pages have the screen, or are waiting for the game to get off it
+static at_stats st;
+static int level, next_level;
+void fr0g_ar_takeoff(void) {
+    if (on)
+        fl_state = FL_UP, fl_kills = 0, __sync_fetch_and_add(&fl_id, 1);
+}
+bool fr0g_ar_landed(uint32_t secs) {
+    if (!on || fl_state != FL_UP)
+        return false;
+    fl_show = room.tally && fl_kills >= room.tally && at_ready();
+    fl_secs = secs, fl_state = FL_DOWN, __sync_fetch_and_add(&fl_id, 1);
+    return fl_show;
+}
+bool fr0g_ar_tally(void) { return on && (tally_up || at_up()); }
+static int other_level(uint32_t r) {   // another one than now
+    return (level + 1 + (int)(r % (AM_LEVELS - 1))) % AM_LEVELS;
+}
+static void tally_event(ag_event e, int who) {
+    if ((e == AGE_KILL || e == AGE_BURST) && who > 0 && who < AT_ACTORS) {
+        st.kills++, st.by_actor[who]++, st.by_gun[game.weapon]++, st.boss += who == A_SPIDER, st.soul += who == A_SOUL;
+        st.streak = ++st.run > st.streak ? st.run : st.streak, fl_kills = st.kills;
+    } else if (e == AGE_RAM)
+        st.rams++;
+    else if (e == AGE_OUCH)
+        st.hurt++, st.run = 0;
+    else if (e == AGE_OVER)
+        st.deaths++;
+}
+static void tally_count(bool fresh) {   // the game's own counters start again when he dies: only what they go up by
+    static uint32_t score, shots, landed, dropped, taken;
+    if (fresh)
+        memset(&st, 0, sizeof st);
+    else {
+        st.score += game.score > score ? game.score - score : 0;
+        st.shots += (int)(game.shots > shots ? game.shots - shots : 0), st.landed += (int)(game.landed > landed ? game.landed - landed : 0);
+        st.dropped += (int)(game.dropped > dropped ? game.dropped - dropped : 0), st.taken += (int)(game.collected > taken ? game.collected - taken : 0);
+    }
+    score = game.score, shots = game.shots, landed = game.landed, dropped = game.dropped, taken = game.collected;
+}
+static void flight_step(uint32_t ms) {
+    static uint32_t id;
+    static int song = -2;
+    static bool bench, dealt;
+    int want_song = song;
+    if (fl_id != id) {
+        id = fl_id;
+        if (fl_state == FL_UP) {
+            level = dealt ? next_level : (int)(ar_now_us() / 13 % AM_LEVELS), dealt = true;   // nobody arms at the same microsecond twice
+             tally_count(true), at_leave(ms, true), tally_up = false;
+            want_song = level, bench = false;
+        } else {
+            st.secs = fl_secs, next_level = other_level(ms / 7);
+            want_song = AM_TALLY, tally_up = fl_show;
+            if (fl_show) {
+                char when[24] = "";
+                const time_t t = time(NULL);
+                struct tm tm;
+                if (localtime_r(&t, &tm) && tm.tm_year > 125)
+                    strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+                fr0g_note(AR_DIR "/scores.txt", "%u %d %d %u %s %s\n", st.score, st.kills, st.shots > 0 ? st.landed >= st.shots ? 100 : st.landed * 100 / st.shots : 0, st.secs, when, D.name);
+            }
+        }
+    } else if (fl_state == FL_BEFORE) {   // on the bench, or a quad that doesn't tell whether it is armed: the first kill starts the music
+        if (!bench && st.kills)
+            bench = true, want_song = level = (int)(ar_now_us() / 13 % AM_LEVELS);
+        else if (!bench)
+            want_song = AM_TITLE;
+    }
+    if (want_song != song && at_ready())
+        fr0g_ar_snd_music(song = want_song);
+}
 static bool lights_off;   // the quad's front lights are on police: no monster game
 
 // the stretches of row y that these boxes cover, left to right, joined up
@@ -347,6 +428,35 @@ static ad_box digits(uint32_t v, int x, int y, int k, uint32_t c) {
                     plane[(y + j) * GW + x + i] = c, plane[(y + j + 1) * GW + x + i + 1] = plane[(y + j + 1) * GW + x + i + 1] ? plane[(y + j + 1) * GW + x + i + 1] : 0xff101810;
     return (ad_box){x0, y, x + 1, y + 7 * k + 1};
 }
+static void sync_rows(int y0, int y1);
+static void tally_frame(uint32_t ms, bool pull) {   // instead of the game. It has got off the screen already
+    at_sound s;
+    want = true;
+    pthread_mutex_lock(&mx);
+    want = false;
+    if (tally_up)
+        at_show(&st, level, next_level, ms), tally_up = false;
+    const ad_box all = {TX, TY, TX + AT_W, TY + AT_H};
+    if (!fr0g_hud_in_view())
+        at_leave(ms, true);
+    if (at_step(ms, pull, plane + TY * GW + TX, GW, &s) && video) {
+        now_b[0] = all, n_now = at_up(), old_b[0] = all, n_old = 1;
+        int from = -1, to = -1;
+        for (int y = TY; y < TY + AT_H; y++)
+            if (put_row(y))
+                from = from < 0 ? y : from, to = y;
+        if (from >= 0)
+            sync_rows(2 * from, 2 * to + 2);
+    }
+    n_old = 0;
+    pthread_mutex_unlock(&mx);
+    if (s == ATS_TICK)
+        fr0g_ar_snd_play(ARS_GAT, 0, 130);
+    else if (s == ATS_BANG)
+        fr0g_ar_snd_play(ARS_BLAST, 0, 200);
+    else if (s == ATS_NEXT)
+        fr0g_ar_snd_play(ARS_RACK, 0, 190);
+}
 static void sync_rows(int y0, int y1) {
     if (!fb_cached(&fbdev)) {   // the Goggle 2: nothing waits in a cache, so there is nothing to hand over
         __sync_synchronize();
@@ -580,9 +690,21 @@ static void *show_proc(void *arg) {
             trig = pull.fire;
             pull_from = pull.from ? pull.from : pull_from;
         }
-        game.gun=ready && (active || (room.wheel && ag_wheel_open(&game,game_ms)));
+        static bool pulled;
+        const bool pull_now = trig && !pulled;
+        pulled = trig;
+        flight_step(game_ms);
+        game.gun=ready && !tally_up && !at_up() && (active || (room.wheel && ag_wheel_open(&game,game_ms)));
         trig &= active && !lights_off;
         if(!active) game.want=false, game.charge_at=0;
+        if (at_up() || (tally_up && !n_now && !n_old && !glow_now && !glow_old && !n_hi && cowl_drop >= COWL_H)) {
+            if (ready)
+                fr0g_ar_snd_ready();
+            fr0g_ar_snd_live(true);
+            tally_frame(game_ms, pull_now);
+            memset(sh->box, 0, sizeof sh->box);
+            continue;
+        }
         const uint64_t c0 = ar_now_us();
         want = true;
         pthread_mutex_lock(&mx);
@@ -629,6 +751,9 @@ static void *show_proc(void *arg) {
         fr0g_ar_snd_live(game.gun);
         if (game.gun && game.lift > 0)
             fight_at = (uint32_t)(now / 1000) | 1;
+        for (int i = 0; i < game.nev; i++)
+            tally_event(game.ev[i], game.ev_who[i]);
+        tally_count(false);
         for (int i = 0; i < game.nev; i++) {   // the frog plays along
             const uint32_t t = (uint32_t)(now / 1000) | 1;
             const ag_event e = game.ev[i];
@@ -842,7 +967,7 @@ void fr0g_ar_start(void) {
     const char *doom = ag_doom_load(CARD, 2);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
     if (room.sky) ag_looks(&game);
     fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", ag_doom() ? "Doom's own" : "the free ones");
-    fr0g_ar_snd_start();
+    fr0g_ar_snd_start(room.music, room.dvr_music, ag_doom_boss());
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
     on = true;
     fr0g_alive_start();

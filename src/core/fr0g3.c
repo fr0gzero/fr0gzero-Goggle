@@ -16,6 +16,7 @@
 
 #include <minIni.h>
 
+#include "fr0g_ar_show.h"
 #include "fr0g_hud_int.h"
 
 f3_t F3;
@@ -278,6 +279,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
     static int arm_tenths0 = 0;
     static uint32_t arm_ms = 0;
     if (armed && !was_armed) {
+        fr0g_ar_takeoff();
         arm_ms = ms;
         arm_tenths0 = D.tenths;
         fl_tricks = fl_g10 = fl_spin = fl_rpm = 0;
@@ -294,6 +296,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
     if (!armed && was_armed) {
         // this flight only: the FC's armed timer runs across a whole pack; stock FCs on analog send none
         const int tenths = D.tenths > arm_tenths0 ? D.tenths - arm_tenths0 : (int)((ms - arm_ms) / 100);
+        const bool doom = fr0g_ar_landed((uint32_t)tenths / 10);   // he played: Doom counts it up, not us
         if (tenths >= 100 || ms - arm_ms > 10000) {
             int n = 0;
             char v[24];
@@ -334,7 +337,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
             for (int i = 0; i < NTR; i++)
                 if (fl_count[i] < 0)
                     fl_count[i] = -fl_count[i];
-            F3.recap_until = ms + 8000;
+            F3.recap_until = doom ? 0 : ms + 8000;
             if (fl_tricks > rec_tricks)
                 rec_tricks = fl_tricks;
             if (tenths > rec_tenths)

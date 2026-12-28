@@ -1337,6 +1337,7 @@ static void island_show(uint32_t ms, const char *t, const char *v, lv_color_t c,
     SL.ic = c, SL.ivc = vc, SL.i_vis = true;
     SL.i_until = hold ? ms + hold : 0, SL.i_persist = hold == 0;
 }
+static bool pops_off;
 static void slick_state(uint32_t ms, bool armed, bool crash, uint32_t arm_ms, bool rc, bool bat_on, int bat_lvl) {
     if (crash && !SL.c_was)
         SL.c_on = ms ? ms : 1, SL.c_off = 0;
@@ -1356,7 +1357,7 @@ static void slick_state(uint32_t ms, bool armed, bool crash, uint32_t arm_ms, bo
     else if (SL.i_persist && SL.i_vis && !SL.i_end)
         SL.i_end = ms ? ms : 1, SL.i_persist = false;
     if (F3.pop_seq != SL.i_seq) {
-        if (SL.i_seq >= 0 && F3.pop_seq && !crash && !rc) {
+        if (SL.i_seq >= 0 && F3.pop_seq && !crash && !pops_off) {
             char t[28], v[24];
             lv_color_t c = AX_RED, vc = AX_DIM;
             if (F3.pop_kind == F3_POP_ON || F3.pop_kind == F3_POP_OFF) {
@@ -2815,7 +2816,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     char pop[40];
     snprintf(pop, sizeof(pop), "%s%s%s", F3.pop1, F3.pop2[0] ? " " : "", F3.pop2);
     const lv_color_t pc = F3.pop_kind == F3_POP_PB ? AX_PUR : F3.pop_kind == F3_POP_ON ? AX_GRN : F3.pop_kind == F3_POP_OFF ? AX_INK : AX_RED;
-    const bool rc = F3.recap;
+    const bool rc = F3.recap, quiet = rc || fr0g_ar_tally();   // quiet: something else has the middle of the picture, the report or Doom's own
+    pops_off = quiet;
     char rct[32];
     snprintf(rct, sizeof(rct), "%s", F3.rc_n > 0 ? F3.rc_v[0] : "--");
     char *spb = strstr(rct, " PB");
@@ -2834,7 +2836,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         if (fr0g_menu_open())
             menu_boot = BOOT.ms0;
         u->dos.theme = arc_on ? "RETRO" : "APEX";
-        const bool bt_on = dos_tick(&u->dos, ms, BOOT.show && menu_boot != BOOT.ms0, BOOT.ms0, core_c) && !rc;
+        const bool bt_on = dos_tick(&u->dos, ms, BOOT.show && menu_boot != BOOT.ms0, BOOT.ms0, core_c) && !quiet;
         menu_draw(&u->menu, ms);
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));
@@ -3184,8 +3186,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_col(&u->pop_s, AX_INK);
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
-        const bool rs_on = rec_ms && ms - rec_ms < 4200 && !rc && !bt_on;
-        const bool ph = rc || bt_on || (popa == 0 && pop_w <= 0);
+        const bool rs_on = rec_ms && ms - rec_ms < 4200 && !quiet && !bt_on;
+        const bool ph = quiet || bt_on || (popa == 0 && pop_w <= 0);
         ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
@@ -3220,7 +3222,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        subcard_tick(&u->card, rc || bt_on || fight ? -1 : card_t);
+        subcard_tick(&u->card, quiet || bt_on || fight ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
             const bool on = false;   // 5.6: the cell readout replaces BAT LOW
@@ -3254,7 +3256,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 }
             }
         }
-        alert_tick(&u->al, ms, rc || bt_on || crash, AX_RED, AX_YEL, AX_INK);
+        alert_tick(&u->al, ms, quiet || bt_on || crash, AX_RED, AX_YEL, AX_INK);
         ot_hide(&u->rc_h, true), ot_hide(&u->rc_t, true), ot_hide(&u->rc_c, true);   // 5.3: the glass report
         set_hidden(u->rc_bar, true);
         if (rc) {
@@ -3326,7 +3328,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 kin = expo_out((ms - BW.on) / 260.0f);
             else if (BW.off && ms - BW.off < 260)
                 kin = 1 - ease_in3((ms - BW.off) / 240.0f);
-            const bool hb = kin > 0.01f && !bt_on && !rc;
+            const bool hb = kin > 0.01f && !bt_on && !quiet;
             set_hidden(u->hb_tab, !hb), set_hidden(u->hb_gl, !hb);
             if (hb) {
                 const float L = clampf((3.70f - BW.vf) / 0.32f);
@@ -3384,7 +3386,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // 6.9l: the centre dot - Orbit (fr0g_reticle.c). Raw per-cell volts (the module qualifies them itself),
             // age from the last FC battery value. No verified pack capacity or sag model yet, so both are -1 (unknown):
             // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
-            const ret_power_t rp = {.base = {.show = armed || fr0g_tlm_frames > 0 || D.name[0], .armed = armed,
+            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
                                              .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
                                     .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms(),
                                     .thr = armed ? (int)lrintf(clampf(thr_in / 100.0f) * 100) : -1};

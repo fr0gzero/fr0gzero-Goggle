@@ -18,13 +18,11 @@ trigger 9
 # 1: every move of it is one gun on: up, down, up...
 weapon_cycle 0
 weapons 10
-# what the monsters are made of: 24 = big cubes, 48 = small ones. shade: they throw a shadow on the wall. skin: the sprite's own fine picture on the cubes
-cubes 48
+# shade: they throw a shadow on the wall
 shade 0
-skin 1
 gun 1
 flat 1
-reach 0.5
+reach 0.3
 respawn_ms 5000
 # the low bar at the bottom, ammo, guns and health: 1 = up with the gun, 2 = always, 0 = the small old numbers
 panels 1
@@ -39,8 +37,6 @@ fireballs 1
 # monsters you can fly right through, for openings only (fr0gOS_fly_through_sheets.pdf). At half health they flash red: ram them. So do the ones on a box
 # gate <monster> <width> <height> <markers>   like ring, one sheet either side of the opening
 # over <marker> <monster>                     like wall, the sheet over the opening
-# lap times: fly through two different openings (gate, over, door) within 45 seconds and the clock runs. race 0 = off. Every lap is in AR/laps.txt
-race 1
 # door <monster> <height> <gap> <left> <right>   as big as life, over a doorway: it stands on the floor under two sheets, and you can fly through it.
 # stand: the same in front of a wall. Height: metres from the floor to the middle of the sheets. Gap: from the middle of one sheet to the middle of the other
 door any 2.05 1.0 58 59
@@ -73,3 +69,7 @@ ring eye 1.0 0.9 32 33 34 35
 ring maw 1.0 0.9 36 37 38 39
 ring eye 1.0 0.9 40 41 42 43
 ring maw 1.0 0.9 44 45 46 47
+# Doom's music, percent; in the recording as well; and how many kills in a flight it takes for Doom's level-complete screen when you disarm
+music 100
+dvr_music 1
+tally 2

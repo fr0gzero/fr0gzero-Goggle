@@ -1,8 +1,9 @@
 /* Sky Cube. Game state and pixel art only. All distances below are virtual. */
 #define SKY_RAGE_MS 12000u
 /* Marker 08 measures range to the floating weapon, independent of the roof cube. */
-#define SKY_WEAPON_REACH_M 0.75f
-#define SKY_WEAPON_RESET_M 1.10f
+#define SKY_WEAPON_REACH_M 0.55f
+#define SKY_WEAPON_RESET_M 0.90f
+#define SKY_GIFT_MS 8000u     /* so long until the next thing is there */
 static void eye_at(const ar_se3 *p, float c[3]);
 static bool sky_hide(const ar_game *g, int i) {
     const sky_state *s = &g->sky;
@@ -66,7 +67,7 @@ bool ag_sky_start(ar_game *g, int roof, int door) {
     return true;
 }
 static bool sky_ready(const sky_state *s) {
-    return s->phase==SKY_GUNS && s->unlocked<AG_WEAPONS && !s->supplied;
+    return s->phase==SKY_GUNS && !s->supplied && (s->unlocked<AG_WEAPONS || (s->supply && s->stocked));
 }
 static void supply_point(const ar_game *g,float X[3]) {
     const ag_monster *m=&g->m[g->sky.supply-1];
@@ -169,15 +170,27 @@ static void sky_step(ar_game *g, const ar_se3 *pose, uint32_t ms) {
         bool here=g->gun && !g->down && pose && g->wall==g->m[s->supply-1].wall;
         if(here && sky_near(g,pose,X,SKY_WEAPON_RESET_M)) s->supply_seen=ms;
         else if(ms-s->supply_seen>=800) s->supplied=false;
+        s->stocked=!s->gift_at || ms-s->gift_at>=SKY_GIFT_MS;
+        if(s->unlocked>=AG_WEAPONS && !s->supply_at) {   /* nothing you have no use for */
+            if(s->gift==0 && !memcmp(g->ammo,LOAD,sizeof LOAD)) s->gift=1;
+            if(s->gift==1 && g->hp>=100) s->gift=2;
+        }
         if(sky_ready(s) && here && sky_near(g,pose,X,SKY_WEAPON_REACH_M)) {
             if(!s->supply_at) s->supply_at=ms;
             if(ms-s->supply_at>=250) {
-                g->next=(ag_weapon)AG_ORDER[s->unlocked++];
-                g->ammo[GUN[g->next].pool]=LOAD[GUN[g->next].pool];
-                g->flip_at=ms;
                 s->supplied=true;
                 s->supply_at=0;
-                say(g,AGE_BOX);
+                if(s->unlocked<AG_WEAPONS) {
+                    g->next=(ag_weapon)AG_ORDER[s->unlocked++];
+                    g->ammo[GUN[g->next].pool]=LOAD[GUN[g->next].pool];
+                    g->flip_at=ms;
+                    say(g,AGE_BOX);
+                } else {
+                    if(s->gift==0) memcpy(g->ammo,LOAD,sizeof LOAD), s->refill_at=ms?ms:1, say(g,AGE_BOX);
+                    else if(s->gift==1) g->hp=100, g->got=AG_HEALTH, g->got_amount=0, g->got_at=ms?ms:1, say(g,AGE_BOX);
+                    else s->rage_at=ms?ms:1, g->charge_at=0, g->want=false, say(g,AGE_ROAR);
+                    s->gift=(s->gift+1)%3, s->gift_at=ms?ms:1, s->stocked=false;
+                }
             }
         } else s->supply_at=0;
     }
@@ -307,8 +320,13 @@ static void sky_draw(ar_game *g,uint32_t ms,const ar_se3 *pose,const ad_plane *p
         if(s->phase==SKY_KEY) {
             area=fd_sprite(p,FD_BKEYA0+(ms/180)%2,x,y,46,50);
         } else if(offer) {
-            int arm=AG_ORDER[s->unlocked],id=fd_weapon(arm);
-            if(id>=0) area=fd_sprite(p,id,x,y,94,48);
+            static const struct { int pic; const char *name; } GIFT[3]={{FD_BPAKA0,"AMMO"},{FD_MEDIA0,"HEALTH"},{FD_PSTRA0,"BERSERK"}};
+            const bool gun=s->unlocked<AG_WEAPONS;
+            const int arm=gun?AG_ORDER[s->unlocked]:0,id=gun?fd_weapon(arm):0;
+            if(!gun) {
+                area=fd_sprite(p,GIFT[s->gift].pic,x,y,48,48);
+                area=ad_join(area,text(p,GIFT[s->gift].name,x-text_w(GIFT[s->gift].name,1)/2,y+27,1,0xffffcb65u));
+            } else if(id>=0) area=fd_sprite(p,id,x,y,94,48);
             else {
                 int k=s->unlocked-1;
                 area=pixels(p,BAR_GUN[k].px,BAR_GUN[k].w,BAR_GUN[k].h,

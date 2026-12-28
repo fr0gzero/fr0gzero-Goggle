@@ -1406,6 +1406,7 @@ static void other_kind(ar_game *g, ag_monster *m) {
     for (int q = 0; q < 3; q++) m->home[q] += g->up[q] * (was - is);
 }
 #include "ar_enemies.inc"
+static void lands(ar_game *g) { if (g->landed_at != g->shots) g->landed_at = g->shots, g->landed++; }   /* one shot counts once, whatever it hits */
 static void kill_one(ar_game *g, int i, uint32_t ms, float dist, const float *from, int gun) {   /* from: what blew it to bits, or NULL */
     ag_monster *m = &g->m[i];
     float X[3], o[3];
@@ -1565,6 +1566,7 @@ static void ram_step(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane
 }
 /* it is hit for hp, by one of the newer guns. off: pieces that came loose. from: what blows it to bits if this kills it, or NULL: it burns away */
 static void harm(ar_game *g, int i, uint32_t ms, int hp, uint32_t off, const float *from, int splat, ag_weapon source) {
+    lands(g);
     ag_monster *m = &g->m[i];
     const bool fresh = spared(g, m);
     m->hurt_at = ms ? ms : 1, m->hp -= hp;
@@ -1755,11 +1757,15 @@ static void rocket_step(ar_game *g, uint32_t ms) {
         if (!m->alive || m->beam < .5f) continue;
         float X[3], d = 0;
         where(g, i, ms, X);
-        for (int q = 0; q < 3; q++) { const float e = X[q] + g->up[q] * m->tall * .5f - g->rocket.b[q]; d += e * e; }
+        float at = 0;   /* whichever part of him is nearest, knee or head: he can be as big as life */
+        for (int q = 0; q < 3; q++) at += (g->rocket.b[q] - X[q]) * g->up[q];
+        at = fmaxf(m->tall * .3f, fminf(at, m->tall * .75f));
+        for (int q = 0; q < 3; q++) { const float e = X[q] + g->up[q] * at - g->rocket.b[q]; d += e * e; }
         d = sqrtf(d) / g->unit;
         if (d >= AG_BLAST_M) continue;
         const bool fresh = spared(g, m);
         m->hurt_at = ms ? ms : 1, m->hp -= d < .45f ? 200 : (int)(128 * (1 - d / AG_BLAST_M)) + 1;   /* two in the middle leave an eye or a maw staggering */
+        lands(g);
         if ((fresh || boss(m) || sky_boss(g, m)) && m->hp <= 0) m->hp = 1;
         reels(g, m, ms, AG_ROCKET);
         if (m->hp <= 0) kill_one(g, i, ms, 0, g->rocket.b, AG_ROCKET);
@@ -2174,7 +2180,7 @@ static bool pop_ball(ar_game *g, uint32_t ms, const ar_se3 *pose, float x, float
     return false;
 }
 void ag_hide(ar_game *g) {
-    g->nbox=g->shown=g->nev=0;
+    g->nbox=g->shown=g->nev=g->nhi=0;
     g->gun_box=(ad_box){0};
     memset(g->hud_box,0,sizeof g->hud_box);
     if(!g->last_ms) return;
@@ -2423,6 +2429,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             say(g,AGE_SAW);
             m->last_hit[0]=.5f;
             m->last_hit[1]=1-h/m->tall;
+            lands(g);
             if(!sky_boss(g,m) && (g->sky.rage_at || m->hp<=24)) kill_one(g,i,ms,a->dist,point,AG_SAW);
             else harm(g,i,ms,24,0,NULL,6,AG_SAW);
             break;
@@ -2469,6 +2476,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
             const int hits = !m->alive || m->beam < .5f ? 0 : g->gun ? blast(g, m, &off, &KIND[m->kind].art[4], &at[ord[k]], &fl[ord[k]], &so, ax, ay, ms, gat ? 1 : arm == AG_SUPER ? 20 : 10, gat ? 8 : arm == AG_SUPER ? 24 : 23)   /* against the flinch it goes into, so every mark sits on the body */
                                           : fl[ord[k]].ok ? ad_hit_flat(art, &fl[ord[k]], ax, ay) : ad_hit(art, &at[ord[k]], ax, ay);
             if (!hits) continue;
+            lands(g);
             const bool fresh = spared(g, m);
             /* Damage and cosmetic cuts are independent. Each pellet rolls 5, 10 or 15. */
             int damage=0;

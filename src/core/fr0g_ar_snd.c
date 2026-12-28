@@ -19,8 +19,10 @@
 #include <unistd.h>
 
 #include "ar/ar_cast.h"
+#include "ar/ar_mus.h"
 #include "ar/ar_ring.h"
 #include "ar/ar_share.h"
+#include "ar/ar_tally.h"
 #include "ar/ar_wad.h"
 
 #define RATE   48000
@@ -44,7 +46,8 @@ static voice V[VOICES];
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool live;
 static volatile uint32_t wanted;   // ms: the game was last ready to be played
-static bool started;
+static bool started, music_rec;
+static int music, the_boss;        // music: of 256
 
 static void note(const char *fmt, ...) {
     FILE *f = fopen(AR_DIR "/sound.txt", "a");
@@ -75,7 +78,16 @@ void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume) {
     V[k] = (voice){(int)s, delay_ms * (RATE / 1000), 0, ((uint32_t)SND[s].rate << 16) / RATE, (int)volume};
     pthread_mutex_unlock(&mx);
 }
-void fr0g_ar_snd_mix(int16_t *out, int frames) {
+static void ceiling(const int32_t *sum, int16_t *out, int n) {   // a soft one, so a blast on top of a scream doesn't crackle
+    for (int f = 0; f < n; f++) {
+        int32_t x = sum[f];
+        const int32_t a = x < 0 ? -x : x;
+        if (a > 22000)
+            x = (x < 0 ? -1 : 1) * (22000 + (int32_t)((int64_t)(a - 22000) * 10000 / (a - 22000 + 10000)));
+        out[2 * f] = out[2 * f + 1] = (int16_t)x;
+    }
+}
+void fr0g_ar_snd_mix(int16_t *out, int16_t *rec, int frames) {
     static int32_t sum[CHUNK];
     while (frames > 0) {
         const int n = frames < CHUNK ? frames : CHUNK;
@@ -103,12 +115,14 @@ void fr0g_ar_snd_mix(int16_t *out, int frames) {
             }
         }
         pthread_mutex_unlock(&mx);
-        for (int f = 0; f < n; f++) {   // a soft ceiling, so a blast on top of a scream doesn't crackle
-            int32_t x = sum[f];
-            const int32_t a = x < 0 ? -x : x;
-            if (a > 22000)
-                x = (x < 0 ? -1 : 1) * (22000 + (int32_t)((int64_t)(a - 22000) * 10000 / (a - 22000 + 10000)));
-            out[2 * f] = out[2 * f + 1] = (int16_t)x;
+        if (rec && !music_rec)
+            ceiling(sum, rec, n);
+        am_mix(sum, n, music);
+        ceiling(sum, out, n);
+        if (rec) {
+            if (music_rec)
+                memcpy(rec, out, (size_t)n * 4);
+            rec += 2 * n;
         }
         out += 2 * n, frames -= n;
     }
@@ -178,7 +192,9 @@ static void take_doom(void) {
         }
     if (aw_sound(w, "DSSAWHIT", &v, &n, &rate))
         SND[next].v = v, SND[next].rate = rate, SND[next].n = n, saw_at = next, got++;
-    note("%d of Doom's sounds from %s", got, aw_names(w));
+    const int songs = am_open(w);
+    const bool tally = at_load(w, AR_DIR "/scores.txt", the_boss);
+    note("%d of Doom's sounds and %d of its songs from %s%s", got, songs, aw_names(w), tally ? "" : ", but not the pictures for the end of a level: is DOOM1.WAD there?");
     aw_close(w);
     doom = true;
 }
@@ -228,7 +244,7 @@ static void *player(void *arg) {
     }
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -7);   // hardly any work, but it has to be done in time
     static const char *const DEV[] = {"hw:audiocodec", "plughw:audiocodec", "default"};
-    static int16_t buf[2 * CHUNK];
+    static int16_t buf[2 * CHUNK], rec[2 * CHUNK];
     int told = 0;
     ar_ring *ring = ar_ring_open(AR_RING_PATH);   // the recorder takes it from here
     for (;;) {
@@ -259,9 +275,9 @@ static void *player(void *arg) {
             for (int i = 0; i < 20; i++)   // what was in there before is over
                 ar_ring_put(ring, NULL, CHUNK, (uint32_t)ar_now_us());
         while ((live || held()) && bad < 20) {   // it stays open between two monsters: opening it takes four commands, half a second of a core, and the first shot was over by then
-            fr0g_ar_snd_mix(buf, CHUNK);
+            fr0g_ar_snd_mix(buf, rec, CHUNK);
             if (ring)
-                ar_ring_put(ring, buf, CHUNK, (uint32_t)ar_now_us());
+                ar_ring_put(ring, rec, CHUNK, (uint32_t)ar_now_us());
             const long w = a.writei(pcm, buf, CHUNK);
             if (w >= 0)
                 bad = 0;
@@ -287,10 +303,11 @@ void fr0g_ar_snd_live(bool playing) {
     }
     live = playing;
 }
-void fr0g_ar_snd_start(void) {
+void fr0g_ar_snd_music(int song) { am_play(song); }
+void fr0g_ar_snd_start(int loud, bool dvr_music, int boss) {
     if (started)
         return;
-    started = true;
+    started = true, music = loud * 180 / 100, music_rec = dvr_music, the_boss = boss;
     for (int i = 0; i < VOICES; i++)
         V[i].s = -1;
     pthread_t t;

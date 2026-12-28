@@ -83,7 +83,9 @@ typedef struct {
     int base_n, corpse, supply;
     uint8_t corpse_kind;
     uint32_t supply_at, supply_seen, refill_at;
-    bool supplied;
+    bool supplied, stocked;
+    int gift;                                /* what the weapon place has once you own every gun: 0 = ammo, 1 = health, 2 = berserk, and round again */
+    uint32_t gift_at;                        /* the last one was taken; 0 = never */
     sky_phase phase;
     uint32_t phase_at, rage_at, touch_at, saw_at, last_reflect;
     float hub[3];
@@ -107,7 +109,7 @@ typedef struct {
     int nsee;                                /* look-out points and what can be seen from each; 0 = no walls */
     const float (*see)[3];
     const uint32_t *see_mask;
-    uint32_t score, kills, shots, last_shot;
+    uint32_t score, kills, shots, last_shot, landed, landed_at;   /* landed: shots that hit somebody */
     struct { uint32_t at, seen, kills; bool dead; } tick;   /* the hit marker: since when, how far it has looked, and whether the last hit killed */
     bool held;                               /* trigger was down last time */
     bool let_go;                             /* this pull started a new run: it has to be let go before it fires */
