@@ -40,6 +40,7 @@ uint64_t ar_now_us(void);
 /* room file */
 #define AR_TAGS 64             /* markers in a room, and monsters */
 #define AR_MONS 32
+#define AR_FRONTS 4
 typedef struct {
     ar_lens lens;
     float up[3], unit;
@@ -66,11 +67,13 @@ typedef struct {
     int lead_us, trigger_ch, weapon_ch, respawn_ms;
     bool hostile;              /* fireballs */
     bool sky, wheel;
-    int start_guns;                          // how many of the nine guns you have at the start, 2 to 9. Below 9, marker 08 gives you the next one
+    int start_guns;                          // how many of the seven guns you have at the start, 2 to 7. Marker 08 gives you the next one
     int boss_kills;                          // so many, and he comes
-    int roof_id, exit_id;
+    int roof_id;
+    float mon_fit[AR_MONS][3];               /* "fit": how tall, where its feet are against the middle of its sheets, how far to the right; metres. 0 = the usual size */
+    int nfront, front_n[AR_FRONTS];          /* what is in front of everybody in the camera's picture: the quad's own prop guards. Corners, in 960 x 720 */
+    float front[AR_FRONTS][32][2];
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
-    float reach;               /* metres: how close to fly to pick shells up */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;
     int dvr_sound;             /* the game's sound in the recording, percent; 0 = none */

@@ -58,6 +58,6 @@ static inline void fd_write(const ad_plane *p,const char *s,int x,int y,int k,ui
     }
 }
 static inline int fd_weapon(int arm) {
-    static const int icons[]={FD_SHOTA0,FD_MGUNA0,FD_LAUNA0,FD_SGN2A0,FD_PLASA0,-1,-1,FD_BFUGA0,FD_CSAWA0};
+    static const int icons[]={FD_SHOTA0,FD_MGUNA0,FD_LAUNA0,FD_SGN2A0,FD_PLASA0,FD_BFUGA0,FD_CSAWA0};
     return icons[arm];
 }

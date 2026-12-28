@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -39,7 +40,7 @@ static int kind_of(const char *k) { return !strcmp(k, "caco") ? 1 : k[0] == 'b' 
 bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->reach = .5f, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -103,10 +104,30 @@ bool ar_room_load(ar_room *r, const char *path) {
                 r->tag[n][a][2]=q[a][2];
             }
         }
-        else if (sscanf(l, "sky %d %d", &r->roof_id, &r->exit_id) == 2)
+        else if (sscanf(l, "sky %d", &r->roof_id) == 1)   /* it used to have a second number, for the way out */
             r->sky = true;
+        else if (!strncmp(l, "fit ", 4)) {
+            // fit <sheet> <tall> [<feet> [<right>]]: whoever belongs to this sheet is so tall, his feet so far above (or, below 0, under) the middle of his sheets, and so far to the right. Metres
+            v[1] = v[2] = 0;
+            if (sscanf(l, "fit %d %f %f %f", &id, v, v + 1, v + 2) < 2 || !(v[0] >= .1f && v[0] <= 4) || !(fabsf(v[1]) <= 4) || !(fabsf(v[2]) <= 3)) continue;
+            for (int t = 0; t < r->ntag; t++)
+                for (int m = 0; m < r->nmon; m++)
+                    if (r->tag_id[t] == id && r->mon_wall[m] == r->tag_wall[t]) memcpy(r->mon_fit[m], v, 12);
+        } else if (!strncmp(l, "front ", 6) && r->nfront < AR_FRONTS) {   // the corners of something of the quad's own that is always in the camera's picture, in 960 x 720
+            int n = 0;
+            char *at = l + 6;
+            for (char *e; n < 32; n++, at = e) {
+                const float x = strtof(at, &e);
+                if (e == at) break;
+                at = e;
+                const float y = strtof(at, &e);
+                if (e == at) break;
+                r->front[r->nfront][n][0] = x, r->front[r->nfront][n][1] = y;
+            }
+            if (n > 2) r->front_n[r->nfront++] = n;
+        }
         else if (sscanf(l, "start_guns %d", &id) == 1)
-            r->start_guns = id < 2 ? 2 : id > 9 ? 9 : id;
+            r->start_guns = id < 2 ? 2 : id > 7 ? 7 : id;
         else if (sscanf(l, "boss_kills %d", &id) == 1 && id > 0 && id < 1000)
             r->boss_kills = id;
         else if (sscanf(l, "wheel %d", &id) == 1)
@@ -210,9 +231,7 @@ bool ar_room_load(ar_room *r, const char *path) {
             const float at[7] = {0, hangs ? -H - .04f - row * (float)(48 - BODY[kd].top) : H + .04f - row * (float)(47 - BODY[kd].low), 0, 1, 0, 0, 0};
             r->walls = true, r->mon_turns[r->nmon] = r->mon_through[r->nmon] = true, r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kd;
             memcpy(r->mon[r->nmon++], at, sizeof(at));
-        } else if (sscanf(l, "reach %f", v) == 1 && v[0] >= .2f && v[0] <= 5)
-            r->reach = v[0];
-        else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 5 && v[0] <= 16)
+        } else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 5 && v[0] <= 16)
             r->wait_us = (int)(v[0] * 1000);
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)
             r->trigger_ch = id;

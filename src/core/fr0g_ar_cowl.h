@@ -2,7 +2,7 @@
 #define FR0G_AR_COWL_H
 #include "ar/ar_game.h"
 #include <stdbool.h>
-/* fr0gOS live AR: a low bar across the bottom of the picture, like Doom's: ammo, health, guns, keys. It lies below everything the marker reader looks at
+/* fr0gOS live AR: a low bar across the bottom of the picture, like Doom's: ammo, health, guns, the kills until the boss. It lies below everything the marker reader looks at
  * (the camera's rows 0 to 599), so it never hides a marker. Drawn at the screen's full size into a picture of its own, and only what changed is drawn again:
  * standing still it costs nothing. It stands in front of the gun. */
 #define COWL_Y0 666                       /* its first row; down to 720 */

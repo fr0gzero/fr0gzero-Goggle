@@ -8,7 +8,7 @@ enum { TIC = 35, STRIPS = AT_W / 2, NONE = -1000 };
 enum { P_STATS, P_KILLS, P_MAP, P_SCORES, PAGES };
 static const uint16_t STAY[PAGES] = {9 * TIC, 8 * TIC, 5 * TIC, 25 * TIC};   /* tics, once everything on it has been counted */
 static aw_pic back, fin, kil, itm, sec, tim, par, pct, colon, enter, total, splat, here[2], num[10], level_[9], rank_[5], font[64], who_[AT_ACTORS], face[3];
-static const char *const GUN[AT_GUNS] = {"SHOTGUN", "MINIGUN", "ROCKETS", "SUPER SG", "PLASMA", "LIGHTNING", "RAILGUN", "BFG", "CHAINSAW"};   /* as in ar_game.h */
+static const char *const GUN[AT_GUNS] = {"SHOTGUN", "CHAINGUN", "ROCKETS", "SUPER SG", "PLASMA", "BFG", "CHAINSAW"};   /* as in ar_game.h */
 static const char *score_file;
 static at_line best[AT_BEST];
 static int n_best, mine;               /* mine: this flight's place in there, or -1 */

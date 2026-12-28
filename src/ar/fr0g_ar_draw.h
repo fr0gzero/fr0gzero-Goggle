@@ -27,6 +27,7 @@ typedef struct {
     bool ok;                        /* false also when seen from behind the wall */
 } ad_flat;
 ad_flat ad_place_card(float x, float y, float size, float ux, float uy, bool mirror);   /* a picture held up to the camera: it can be anywhere, any size and turned, but never bent */
+ad_flat ad_place_quad(const float q[4][2]);   /* onto these four corners */
 ad_flat ad_place_flat(const ar_lens *l, float ox, float oy, const ar_se3 *pose, const float feet[3], const float right[3], const float up[3], float tall);
 ad_box ad_draw_flat(const ad_plane *p, const ad_sprite *s, const ad_flat *f, int light, bool rough);   /* rough: half the look-ups each way, for what is mostly hidden */
 /* The same monster as a body: it bulges out from the wall between two flat pictures of it, `far` on the wall and `near` as far out as it comes.
@@ -48,9 +49,6 @@ void ad_cubes(int n, int levels, uint8_t *deep, uint8_t *lit);
 /* the shadow the body throws on the wall: only where nothing has been drawn yet. f: the wall, moved a little to where the shadow falls */
 ad_box ad_draw_shade(const ad_plane *p, const ad_body *s, const ad_flat *f);
 ad_box ad_cube(const ad_plane *p, float x, float y, float size, uint32_t c);
-ad_solid ad_finer(const ad_solid *f);
-#define AD_FINE 192
-ad_box ad_draw_cut(const ad_plane *p, const uint8_t *px, const uint8_t *close, const ad_art *small, const uint32_t *pal, const ad_solid *f, int light, float here);   /* px: the sprite, AD_FINE each way; small: the same, 48; close: which of those 48 have something within two of them */
 ad_box ad_draw_solid(const ad_plane *p, const ad_body *s, const ad_solid *f, int light);
 bool ad_hit_solid(const ad_body *s, const ad_solid *f, float x, float y, float *u, float *v);   /* where on the body, 0..1 */
 void ad_solid_at(const ad_body *s, const ad_solid *f, float u, float v, float *x, float *y);     /* and back to the screen */

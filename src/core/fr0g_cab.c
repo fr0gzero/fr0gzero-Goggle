@@ -246,7 +246,7 @@ typedef struct {
     int spx[2], spy[2];
     int lamp;                // the quad's front lights: 0 off, 1 high beams, 2 police
     int seg[4];              // the motors' bars, in lit pieces
-    bool fight;              // live AR: the motors are out of sight while he shoots
+    bool fight, bare;        // live AR: the motors are out of sight while he shoots; and the sticks too
     // the four little cells
     float amt;
     bool chg;
@@ -946,7 +946,7 @@ static void sticks(cab_t *u) {
 }
 void cab_sticks(int f, uint32_t ms) {
     cab_t *u = &CB[f];
-    if (!u->made || !u->on || !u->in)
+    if (!u->made || !u->on || !u->in || u->bare)
         return;
     now = ms;
     float *st = ((cab_in_t *)u->in)->st;
@@ -1026,13 +1026,22 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         veil(u, 0, S(800), S(1080), fight);
         u->it[I_MOT].valid = u->it[I_QICO].valid = false;
     }
+    const bool bare = fight && fr0g_menu_slim();
+    if (bare != u->bare) {
+        u->bare = bare;
+        for (int k = 0; k < 2; k++) {
+            const item_t *a = &u->it[k ? I_SRH : I_SLH], *b = &u->it[k ? I_STR : I_STL];
+            veil(u, k, a->y0, b->y1, bare);
+            u->it[k ? I_SRH : I_SLH].valid = u->it[k ? I_STR : I_STL].valid = false;
+        }
+    }
     KEY(I_PORT, u->scn, scnf, u->sprite, u->bob, u->shake, u->fx, fx_frame(u), 0);
     KEY(I_BAN, u->ban, ban_frame(u), 0, 0, 0, 0, 0, 0);
     KEY(I_THR_M, in->thr, in->thr_pk, u->punch_t && ms - u->punch_t < 220, 0, 0, 0, 0, 0);
     KEY(I_THR_V, in->thr, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_G, in->g10, 0, 0, 0, 0, 0, 0, 0);
     KEY(I_GPK, in->gpk10, 0, 0, 0, 0, 0, 0, 0);
-    {
+    if (!bare) {
         KEY(I_SLH, q100(in->st[1]), q100(in->st[0]), 0, 0, 0, 0, 0, 0);
         KEY(I_SRH, q100(in->st[2]), q100(in->st[3]), 0, 0, 0, 0, 0, 0);
         sticks(u);

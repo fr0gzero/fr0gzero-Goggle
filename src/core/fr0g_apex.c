@@ -103,7 +103,7 @@ typedef struct {
     f3cv_t g, hg, hcell, hdraw, hhd, hrc, rot;
     alert_t al;
     gimbal_t gm[2], gs[2];
-    lv_obj_t *dark[2];
+    lv_obj_t *dark[4];
     int rot_q[4];   // 7.4: how much of each motor's ring is lit, in steps
     lv_obj_t *gr_v[2][2], *gs_v[2][2], *slotL[2], *slotR[2], *ctr2;   // slot[0] HDZero, slot[1] analog
     int hdv_x[2];
@@ -2285,7 +2285,14 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     // 7.4: what goes dark while he fights: the motors on the left, the log on the right. The sticks stay (8.3)
     u->dark[0] = fill(R, 0, S(490), u->BAR, S(584) - S(490), AX_BG);
     u->dark[1] = fill(R, u->SW - u->BAR, S(522), u->BAR, S(644) - S(522), AX_BG);
-    lv_obj_add_flag(u->dark[0], LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(u->dark[1], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(R);
+    for (int k = 0; k < 2; k++) {   // 10.4: and the sticks too, if he wants it slim
+        lv_area_t a, r;
+        lv_obj_get_coords(k ? u->slotR[0] : u->slotL[0], &a), lv_obj_get_coords(R, &r);
+        u->dark[2 + k] = fill(R, k ? u->SW - u->BAR : 0, a.y1 - r.y1, u->BAR, S(172), AX_BG);
+    }
+    for (int k = 0; k < 4; k++)
+        lv_obj_add_flag(u->dark[k], LV_OBJ_FLAG_HIDDEN);
     a_made[fhd] = true;
 #undef S
 #undef F
@@ -2480,9 +2487,10 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     const bool fight = fr0g_ar_fighting();
     for (int f = 0; f < 2; f++)
         if (a_made[f])
-            for (int k = 0; k < 2; k++) {
-                if (lv_obj_has_flag(A[f].dark[k], LV_OBJ_FLAG_HIDDEN) == (fight && !own_bars))
-                    set_hidden(A[f].dark[k], !(fight && !own_bars));
+            for (int k = 0; k < 4; k++) {
+                const bool dark = fight && !own_bars && (k < 2 || fr0g_menu_slim());
+                if (lv_obj_has_flag(A[f].dark[k], LV_OBJ_FLAG_HIDDEN) == dark)
+                    set_hidden(A[f].dark[k], !dark);
             }
     for (int f = 0; f < 2; f++) {   // 4.5: right bar reaches over the black sliver at the picture's edge
         ax_t *g = &A[f];
@@ -3090,7 +3098,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             set_txt(u->spec_l[i], i < sn ? sl[i] : "");
             set_txt(u->spec_v[i], i < sn ? sv[i] : "");
         }
-        if (!own_bars)
+        if (!own_bars && !(fight && fr0g_menu_slim()))
             gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
         if (false && an && redraw) {
             f3cv_t *c = &u->tr2;

@@ -105,9 +105,9 @@ static bool edges(const ar_img *im, float *u, float *v, float slack, float *resi
     *resid = sqrtf(rs * .25f);
     return true;
 }
-/* read the 36 cells. returns contrast, negative if it can't be a marker */
-static float cells(const ar_img *im, const float *u, const float *v, uint64_t *code) {
-    float H[8], x, y, wht = 0, blk = 0, c[36];
+/* the 36 cells, as bright as they are, and what frame and paper are like. returns contrast, negative if it can't be a marker */
+static float cells(const ar_img *im, const float *u, const float *v, float c[36], float *black, float *white) {
+    float H[8], x, y, wht = 0, blk = 0;
     homog(u, v, H);
     for (int i = 0; i < 8; i++) {   /* the black frame, and the white paper just outside it */
         const float t = ((float)i + .5f) / 8;
@@ -121,12 +121,15 @@ static float cells(const ar_img *im, const float *u, const float *v, uint64_t *c
             wht += at(im, x, y);
         }
     }
-    wht /= 32, blk /= 32;
-    if (wht - blk < 14) return -1;
+    *white = wht /= 32, *black = blk /= 32;
     for (int i = 0; i < 36; i++) {
         hmap(H, ((float)(i % 6) + 1.5f) / 8, ((float)(i / 6) + 1.5f) / 8, &x, &y);
         c[i] = at(im, x, y);
     }
+    return wht - blk;
+}
+/* yes or no for each of them */
+static uint64_t bits(const float *u, const float *v, const float c[36], float blk, float wht) {
     /* small markers blur: undo part of what each cell's neighbours leak into it */
     const float side = hypotf(u[1] - u[0], v[1] - v[0]), k = side < 56 ? .12f * (56 - side) / 32 + .04f : 0, mid = .5f * (wht + blk);
     uint64_t z = 0;
@@ -136,38 +139,108 @@ static float cells(const ar_img *im, const float *u, const float *v, uint64_t *c
         const float q = c[i] + k * (4 * c[i] - l - r - t - b);
         z = z << 1 | (q > mid);
     }
-    *code = z;
-    return wht - blk;
+    return z;
 }
 uint64_t ar_tag_code(int id) { return id >= 0 && id < 100 ? CODE[id] : 0; }
 static int ham(uint64_t a) { return __builtin_popcountll(a); }
 
 bool ar_tag_guided(const ar_img *im, int id, float u[4], float v[4], float slack, float *quality) {
     float a[4], b[4], r;
-    uint64_t code;
+    float c[36], blk, wht;
     if (id < 0 || id > 99) return false;
     memcpy(a, u, sizeof a), memcpy(b, v, sizeof b);
     if (!edges(im, a, b, slack, &r)) return false;
     if (slack > 2.5f && !edges(im, a, b, 2, &r)) return false;   /* second look from the better guess */
-    if (cells(im, a, b, &code) < 0 || ham(code ^ CODE[id]) > 4) return false;
+    if (cells(im, a, b, c, &blk, &wht) < 14 || ham(bits(a, b, c, blk, wht) ^ CODE[id]) > 4) return false;
     memcpy(u, a, sizeof a), memcpy(v, b, sizeof b);
     *quality = r;
     return true;
 }
 
 /* ------------------------------------------------------------------ search */
+#define TL 4                      /* the size of a tile */
 #define SW 480
 #define SH 300
 #define MAXC 3000
-static uint64_t rot90(uint64_t c) {   /* the same marker, starting from the next corner clockwise */
-    uint64_t o = 0;
-    for (int y = 0; y < 6; y++)
-        for (int x = 0; x < 6; x++) {
-            const int sx = 5 - y, sy = x;   /* cell (x,y) of the turned view */
-            o = o << 1 | (c >> (35 - (sy * 6 + sx)) & 1);
+/* Which one is it? Not by the cells one at a time, black or white: a small or a shaken one has a few that could be either. All 36 together against every sheet it can
+ * be, whatever the light: how alike are they (1 = just so)? The best has to be good, and plainly better than the next one. */
+static float alike(const float c[36], const int *want, int nw, int *id, int *turned, float *next) {
+    float w[36], m = 0, s = 0, best = -1, second = -1;
+    for (int i = 0; i < 36; i++) m += c[i];
+    m /= 36;
+    for (int i = 0; i < 36; i++) w[i] = c[i] - m, s += w[i] * w[i];
+    *id = -1, *turned = 0, *next = -1;
+    if (s < 36 * 6) return -1;   /* all the same */
+    s = 1 / sqrtf(s);
+    for (int t = 0; t < 4; t++) {
+        float q[36], sum[6][64];
+        for (int y = 0; y < 6; y++)   /* its cells as they would be if it hung turned t times */
+            for (int x = 0; x < 6; x++) q[y * 6 + x] = w[t == 0 ? y * 6 + x : t == 1 ? x * 6 + 5 - y : t == 2 ? (5 - y) * 6 + 5 - x : (5 - x) * 6 + y];
+        for (int r = 0; r < 6; r++) {   /* six cells at a time: 35 sheets share these sums */
+            sum[r][0] = 0;
+            for (int k = 0; k < 6; k++)
+                for (int z = 0; z < 1 << k; z++) sum[r][1 << k | z] = sum[r][z] + q[r * 6 + 5 - k];
         }
-    return o;
+        for (int i = 0; i < nw; i++) {
+            if (want[i] < 0 || want[i] > 99) continue;
+            const uint64_t z = CODE[want[i]];
+            const int n = ham(z);
+            float a = 0;
+            for (int r = 0; r < 6; r++) a += sum[r][z >> (30 - 6 * r) & 63];
+            a *= s / sqrtf((float)n * (float)(36 - n) / 36);
+            if (a > best) second = want[i] == *id ? second : best, best = a, *id = want[i], *turned = t;
+            else if (a > second && want[i] != *id) second = a;
+        }
+    }
+    *next = second;
+    return best;
 }
+/* Its corners are only roughly known, but which sheet it should be is: slide them about until the whole print lies on the picture, paper, frame and cells. Says how well */
+static float line_up(const ar_img *im, int id, int turned, float *u, float *v) {
+    float w[100], ww = 0, m = 0, best = -1, step = hypotf(u[2] - u[0], v[2] - v[0]) * .05f;
+    const uint64_t code = CODE[id];
+    for (int i = 0; i < 100; i++) {
+        const int X = i % 10 - 1, Y = i / 10 - 1;
+        if (X < 0 || Y < 0 || X > 7 || Y > 7) { w[i] = 1, m += 1; continue; }
+        int x = X, y = Y;
+        for (int t = 0; t < (4 - turned) % 4; t++) { const int q = x; x = 7 - y, y = q; }
+        w[i] = x == 0 || y == 0 || x == 7 || y == 7 || !(code >> (35 - ((y - 1) * 6 + x - 1)) & 1) ? 0.f : 1.f, m += w[i];
+    }
+    m /= 100;
+    for (int i = 0; i < 100; i++) w[i] -= m, ww += w[i] * w[i];
+    float U[4], V[4];
+    memcpy(U, u, sizeof U), memcpy(V, v, sizeof V);
+    for (int round = 0, k = -1; round < 5;) {   /* one corner at a time, one way at a time, k = -1: as it is */
+        float H[8], z = 0, zz = 0, wz = 0;
+        const int c = k >> 2;
+        const float ou = k < 0 ? 0 : U[c], ov = k < 0 ? 0 : V[c];
+        if (k >= 0) U[c] += (k & 3) == 0 ? step : (k & 3) == 1 ? -step : 0, V[c] += (k & 3) == 2 ? step : (k & 3) == 3 ? -step : 0;
+        homog(U, V, H);
+        int i = 0;
+        for (; i < 100; i++) {
+            const int X = i % 10 - 1, Y = i / 10 - 1;
+            float x, y;
+            hmap(H, X < 0 ? -.05f : X > 7 ? 1.05f : ((float)X + .5f) / 8, Y < 0 ? -.05f : Y > 7 ? 1.05f : ((float)Y + .5f) / 8, &x, &y);
+            if (!inside(im, x, y, 0)) break;
+            const float q = at(im, x, y);
+            z += q, zz += q * q, wz += w[i] * q;
+        }
+        const float var = zz - z * z / 100, q = i < 100 || var < 400 ? -1 : wz / sqrtf(var * ww);
+        const bool good = q > best + (k < 0 ? 0 : .001f);
+        if (good) best = q;
+        else if (k >= 0) U[c] = ou, V[c] = ov;
+        if (k < 0 && best < .3f) return best;
+        if (good && k >= 0) continue;   /* again the same way */
+        if (++k == 16) k = 0, round++, step *= .6f;
+    }
+    memcpy(u, U, sizeof U), memcpy(v, V, sizeof V);
+    return best;
+}
+#ifndef LIKE1
+#define LIKE1 .55f
+#define NEXT1 .06f
+#define LIKE2 .82f
+#endif
 typedef struct { int16_t x0, y0, x1, y1; int n; } blob;
 typedef struct { int16_t y, a, b; int32_t c; } run_t;
 static int find(int32_t *p, int i) {
@@ -175,57 +248,62 @@ static int find(int32_t *p, int i) {
     return i;
 }
 int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw, ar_tag *out, int max) {
-    static uint8_t lo[SH / 6 + 2][SW / 6 + 2], hi[SH / 6 + 2][SW / 6 + 2];   /* one caller, one thread */
+    static uint8_t lo[SH / TL + 2][SW / TL + 2], hi[SH / TL + 2][SW / TL + 2], av[SH / TL + 2][SW / TL + 2];   /* one caller, one thread */
     static run_t R[24000];
     static int32_t par[24000];
     static blob B[24000];
-    const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / 6, th = h / 6;
+    const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / TL, th = h / TL;
     int nr = 0, found = 0;
-    /* How dark is black? Between the darkest and the brightest nearby. A small, blurred marker's frame is a good bit lighter than that: at 45% it falls
-     * apart, at 60% it holds. But one that hangs in a dark place grows into it at 60%. So: one search this way, the next that way (8.2's two recorded
-     * flights: found in 26% more pictures on MK5-1, twice as many of the smallest) */
-    static bool turn;
-    const int cut = (turn = !turn) ? 60 : 45;
-    /* darkest and brightest of every 6 x 6 tile: six rows squeezed into one first (16 pixels per instruction), then sideways */
+    /* How dark is black? Darker than what is round about, on average: that finds a faint frame, a small one, one on a dark wall and one in the sun. Every other time
+     * the other way, nearer to the darkest there than to the brightest: that holds for a big one, and for one with little paper round it. (Small ones, in a part of the
+     * picture at full size: only one time in four.) */
+    static uint8_t turn[2];
+    const bool mean = ++turn[full != NULL] & (full ? 1 : 3);
+    /* darkest, brightest and average of every 4 x 4 tile: four rows squeezed into one first (16 pixels per instruction), then sideways */
     for (int ty = 0; ty < th; ty++) {
         uint8_t mn[SW], mx[SW];
-        memset(mn, 255, sizeof mn), memset(mx, 0, sizeof mx);
-        for (int y = 0; y < 6; y++) {
-            const uint8_t *restrict p = im->px + (ty * 6 + y) * im->stride;
-            for (int x = 0; x < SW; x++) mn[x] = p[x] < mn[x] ? p[x] : mn[x];
-            for (int x = 0; x < SW; x++) mx[x] = p[x] > mx[x] ? p[x] : mx[x];
+        uint16_t sm[SW];
+        const uint8_t *restrict p0 = im->px + ty * TL * im->stride, *restrict p1 = p0 + im->stride, *restrict p2 = p1 + im->stride, *restrict p3 = p2 + im->stride;
+        for (int x = 0; x < SW; x++) {
+            const uint8_t a = p0[x] < p1[x] ? p0[x] : p1[x], b = p2[x] < p3[x] ? p2[x] : p3[x], c = p0[x] > p1[x] ? p0[x] : p1[x], d = p2[x] > p3[x] ? p2[x] : p3[x];
+            mn[x] = a < b ? a : b, mx[x] = c > d ? c : d;
         }
+        for (int x = 0; x < SW; x++) sm[x] = (uint16_t)(p0[x] + p1[x] + p2[x] + p3[x]);
         for (int tx = 0; tx < tw; tx++) {
-            const uint8_t *p = mn + tx * 6, *q = mx + tx * 6;
-            uint8_t a = 255, b = 0;
-            for (int x = 0; x < 6; x++) a = p[x] < a ? p[x] : a, b = q[x] > b ? q[x] : b;
-            lo[ty][tx] = a, hi[ty][tx] = b;
+            const uint8_t *p = mn + tx * TL, *q = mx + tx * TL;
+            const uint16_t *z = sm + tx * TL;
+            const uint8_t a = p[0] < p[1] ? p[0] : p[1], b = p[2] < p[3] ? p[2] : p[3], c = q[0] > q[1] ? q[0] : q[1], d = q[2] > q[3] ? q[2] : q[3];
+            lo[ty][tx] = a < b ? a : b, hi[ty][tx] = c > d ? c : d, av[ty][tx] = (uint8_t)((z[0] + z[1] + z[2] + z[3]) >> 4);
         }
     }
     /* dark runs, joined to the row above */
     int prev = 0, prevn = 0;
     uint8_t thr[SW], dark[SW + 8];   /* a pixel is dark when it is below thr; 0 = nothing here worth a look */
     memset(thr, 0, sizeof thr), memset(dark, 0, sizeof dark);
-    for (int y = 0; y < th * 6; y++) {
+    for (int y = 0; y < th * TL; y++) {
         const uint8_t *restrict p = im->px + y * im->stride;
-        const int ty = y / 6, start = nr;
-        if (y % 6 == 0) {
-            uint8_t cl[SW / 6 + 2], ch[SW / 6 + 2];
+        const int ty = y / TL, start = nr;
+        if (y % TL == 0) {
+            uint8_t cl[SW / TL + 2], ch[SW / TL + 2];
+            uint16_t cs[SW / TL + 2];
+            const int up = ty ? ty - 1 : ty, dn = ty + 1 < th ? ty + 1 : ty;
             for (int i = 0; i < tw; i++) {
-                cl[i] = lo[ty][i], ch[i] = hi[ty][i];
-                if (ty) cl[i] = lo[ty - 1][i] < cl[i] ? lo[ty - 1][i] : cl[i], ch[i] = hi[ty - 1][i] > ch[i] ? hi[ty - 1][i] : ch[i];
-                if (ty + 1 < th) cl[i] = lo[ty + 1][i] < cl[i] ? lo[ty + 1][i] : cl[i], ch[i] = hi[ty + 1][i] > ch[i] ? hi[ty + 1][i] : ch[i];
+                const uint8_t a = lo[up][i] < lo[ty][i] ? lo[up][i] : lo[ty][i], b = hi[up][i] > hi[ty][i] ? hi[up][i] : hi[ty][i];
+                cl[i] = lo[dn][i] < a ? lo[dn][i] : a, ch[i] = hi[dn][i] > b ? hi[dn][i] : b, cs[i] = (uint16_t)(av[up][i] + av[ty][i] + av[dn][i]);
             }
             for (int tx = 0; tx < tw; tx++) {
-                int a = cl[tx], b = ch[tx];
-                if (tx) a = cl[tx - 1] < a ? cl[tx - 1] : a, b = ch[tx - 1] > b ? ch[tx - 1] : b;
-                if (tx + 1 < tw) a = cl[tx + 1] < a ? cl[tx + 1] : a, b = ch[tx + 1] > b ? ch[tx + 1] : b;
-                memset(thr + tx * 6, b - a < 22 ? 0 : a + (b - a) * cut / 100 + 1, 6);
+                const int l = tx ? tx - 1 : tx, r = tx + 1 < tw ? tx + 1 : tx;
+                int a = cl[l] < cl[r] ? cl[l] : cl[r], b = ch[l] > ch[r] ? ch[l] : ch[r];
+                a = cl[tx] < a ? cl[tx] : a, b = ch[tx] > b ? ch[tx] : b;
+                int z = 0;
+                if (!mean) z = b - a < 22 ? 0 : a + (b - a) * 45 / 100 + 1;
+                else if (b - a >= 12) z = (cs[l] + cs[tx] + cs[r]) / 9 - 5;
+                memset(thr + tx * TL, z < 0 ? 0 : z, TL);
             }
         }
         for (int x = 0; x < SW; x++) dark[x] = p[x] < thr[x] ? 255 : 0;
         /* only the places where dark starts or stops matter: eight pixels at a time until one turns up */
-        const int e = tw * 6;
+        const int e = tw * TL;
         for (int x = 0; x < e;) {
             uint64_t z;
             memcpy(&z, dark + x, 8);
@@ -298,17 +376,16 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
             for (int i = 0; i < 4; i++) u[i] = u[i] * 2 + .5f, v[i] = v[i] * 2 + .5f;
             use = full, slack = 5;
         }
-        if (!edges(use, u, v, slack, &r) || !edges(use, u, v, 2, &r)) continue;
-        uint64_t code;
-        if (cells(use, u, v, &code) < 0) continue;
-        int bi = -1, br = 0, bd = 3;
-        uint64_t q = code;
-        for (int t = 0; t < 4; t++, q = rot90(q))
-            for (int i = 0; i < nw; i++) {
-                const int d = want[i] >= 0 && want[i] < 100 ? ham(q ^ CODE[want[i]]) : 99;
-                if (d < bd) bd = d, bi = want[i], br = t;
-            }
-        if (bi < 0) continue;
+        float e1[4], e2[4], cell[36], blk, wht, next;
+        memcpy(e1, u, sizeof e1), memcpy(e2, v, sizeof e2);
+        const bool neat = edges(use, e1, e2, slack, &r) && edges(use, e1, e2, 2, &r);
+        if (neat) memcpy(u, e1, sizeof e1), memcpy(v, e2, sizeof e2);
+        else r = 2;   /* its sides can't be made out one by one, but it may be read all the same */
+        if (cells(use, u, v, cell, &blk, &wht) < 6) continue;
+        int bi, br;
+        const float like = alike(cell, want, nw, &bi, &br, &next);
+        if (bi < 0 || like < (neat ? .70f : LIKE1) || like - next < (neat ? .16f : NEXT1)) continue;
+        if (!neat && line_up(use, bi, br, u, v) < LIKE2) continue;
         bool dup = false;
         for (int i = 0; i < found; i++) dup |= out[i].id == bi;
         if (dup) continue;

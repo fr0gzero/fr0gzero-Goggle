@@ -1,4 +1,5 @@
 #include "core/fr0g_alive.h"
+#include "core/fr0g_ar_show.h"
 #include "fr0g_hud.h"
 #include "fr0g_hud_int.h"
 #include "core/app_state.h"
@@ -435,6 +436,17 @@ static void hud_tick(lv_timer_t *tm);
 static void tick(lv_timer_t *tm) {
     const uint64_t a = now_us();
     cpu_from = cpu_us();
+    if (in_view && !BOOT.show && lvgl_is_partial() && fr0g_ar_fighting() && fr0g_menu_slim()) {   // 10.4: while he shoots, the game has the processor. The bars are worked out and drawn 15 times a second
+        static uint32_t last;
+        const uint32_t ms = now_ms();
+        if (ms - last < 62) {
+            fr0g_tlm_tick(ms);
+            fr0g_gimbal_tick(ms);
+            lvgl_partial_refresh(true);
+            return;
+        }
+        last = ms;
+    }
     {   // 7.4: everything is worked out and drawn 30 times a second; in between, only the sticks move
         static bool between;
         between = !between && in_view && !BOOT.show && lvgl_is_partial();

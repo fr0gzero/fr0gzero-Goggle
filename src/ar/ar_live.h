@@ -23,7 +23,7 @@ typedef struct {
     struct { bool on, sure; int wall, miss, seen; ar_se3 p; uint64_t t; float err; } side;   /* a second wall in view, followed by its sheets alone */
     ar_se3 was;                      /* where it was a picture ago, in the wall's own coordinates, and */
     int was_at;                      /* which wall that was */
-    int nearer, swaps, halves, frame;   /* pictures in a row the other wall was nearer the middle; counters */
+    int nearer, swaps, halves, frame, at_once, part;   /* pictures in a row the other wall was nearer the middle; counters */
     float tilt[2];                   /* one sheet can be read as tilted two ways: how badly its edges fit the way we have it, and the other */
     int tilt_n, tilts;
     int suspect, missed;                      /* frames in a row where markers should have been readable and none was */

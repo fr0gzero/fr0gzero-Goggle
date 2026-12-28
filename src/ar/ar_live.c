@@ -48,6 +48,10 @@ void ar_green(uint8_t *y, uint8_t *y1, const uint8_t *c, int n, bool v_first) {
 #define BLIND_LOOK 100000         /* us without any marker before the slow search helps out now and then */
 #endif
 
+#ifndef CLEARLY
+#define CLEARLY 1.7f              /* so much worse has the other tilt of a sheet to fit before one picture is enough */
+#endif
+
 void ar_live_init(ar_live *a, const ar_lens *l, int n, const int *id, const float X[][4][3]) {
     memset(a, 0, sizeof *a);
     ar_pose_init(&a->pose, l);
@@ -291,6 +295,37 @@ static int by_pattern(ar_live *a, const ar_img *pic, int wall, float slack, int 
     }
     return got;
 }
+/* Found by the search: which place does that mean? Its four corners say so only roughly, and for one small sheet there are two answers. So try both against every
+ * edge printed on it, and on the others of its wall. Returns how many sheets agree, 0 = it isn't there at all; clear: only one of the two answers will do */
+static int make_out(ar_live *a, const ar_img *pic, const ar_tag *t, int who, ar_se3 *p, int *idx, ar_ref *ref, bool *clear) {
+    ar_ref r[4];
+    ar_se3 c[2];
+    float least = 1e9f, next = 1e9f;
+    int got = 0;
+    for (int k = 0; k < 4; k++) r[k].u = (t->u[k] - .5f) * .5f, r[k].v = (t->v[k] - .5f) * .5f, memcpy(r[k].X, a->X[who][k], 12);
+    const int m = ar_marker_tilts(&a->pose.lens, r, c);
+    for (int k = 0; k < m; k++) {
+        int id[AR_SHEETS];
+        ar_ref q[4 * AR_SHEETS];
+        ar_se3 g = c[k];
+        float err = 1;
+        bool sure = false, own = false;
+        const int n = by_pattern(a, pic, a->group[who], 4, 5, &g, id, q, &err, &sure);
+        for (int i = 0; i < n; i++) own |= id[i] == who;
+        if (!own) continue;
+        err += .06f * g.R[7] * g.R[7];
+        float same = 0;
+        for (int z = 0; z < 9 && got; z++) same += g.R[z] * p->R[z];
+        const bool twin = got && same > 2.97f;   /* both slid to the same place */
+        if (err < least) {
+            if (!twin) next = least;
+            least = err, *p = g, got = n, *clear = sure;
+            memcpy(idx, id, sizeof(int) * (size_t)n), memcpy(ref, q, sizeof(ar_ref) * 4 * (size_t)n);
+        } else if (!twin && err < next) next = err;
+    }
+    *clear = got && *clear && next > least * CLEARLY + .03f;
+    return got;
+}
 /* One sheet by itself can be read as tilted two ways. Try the other one now and then: over several pictures its edges tell which fits. True: p was the wrong one and is put right */
 static bool other_tilt(ar_live *a, const ar_img *pic, int i, ar_se3 *p, float err, float cost[2], int *cn) {
     ar_sheet s = {.id = a->id[i], .X = (const float (*)[3])a->X[i]};
@@ -455,7 +490,6 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         }
         }
     }
-    a->pose.tilt_known = pattern;
     if (nr) a->missed = 0;
     else if (near_ >= 2 || (near_ == 1 && a->missed)) a->missed += near_ >= 2 ? 2 : 1;
     else if (near_ == 1) a->missed = 1;
@@ -476,7 +510,19 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
         const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[12];
-        int f = ar_tags_search(&h, pic, a->id, a->n, t, 12);
+        /* The whole picture at half its size finds the near ones. The far ones are too small for that: they take the picture as sharp as it is, a quarter of it at a
+         * time, the middle more often than the sides. That costs no more, and far ones hang about the middle: nobody sees them looking at the floor */
+        static const int8_t PART[6] = {0, 2, 1, 0, 2, 3};
+        const int part = PART[a->part++ % 6];
+        int f;
+        if (!part || pic->w < 960 || pic->h < 600) f = ar_tags_search(&h, pic, a->id, a->n, t, 12);
+        else {
+            const int x = 240 * (part - 1), y = 140;
+            const ar_img some = {pic->px + y * pic->stride + x, 480, 300, pic->stride};
+            f = ar_tags_search(&some, NULL, a->id, a->n, t, 12);
+            for (int q = 0; q < f; q++)
+                for (int k = 0; k < 4; k++) t[q].u[k] += (float)x, t[q].v[k] += (float)y;
+        }
         a->look = 0;
         if (a->walls && f) {
             const int was = a->at;
@@ -486,6 +532,18 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
         a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 8000000 ? LOSTWAIT + 2 : t_us - a->held_us > 2000000 ? LOSTWAIT + 1 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        if (a->walls && !nr && f) {   /* lost: with luck this one picture settles it */
+            int best = 0, who = 0;
+            for (int q = 1; q < f; q++) if (hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]) > hypotf(t[best].u[2] - t[best].u[0], t[best].v[2] - t[best].v[0])) best = q;
+            while (who < a->n && a->id[who] != t[best].id) who++;
+            ar_se3 p = {{0}, {0}};
+            bool clear = false;
+            const int k = who < a->n ? make_out(a, pic, &t[best], who, &p, idx, ref, &clear) : 0;
+            if (k) {
+                nr = 4 * k, a->last = by = k, f = 0;
+                if (clear) pattern = a->pose.sure = true, a->pose.given = p, a->tilt_n = 0, a->at_once++;
+            }
+        }
         const int had = a->last;
         for (int q = 0; q < f; q++) {
             bool dup = false;
@@ -500,6 +558,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     if (nr == 4 && a->walls && a->at >= 0 && a->wall[a->at].m > 1 && (a->pose.state == AR_LOST || a->pose.proven < 5 || a->missed)) nr = partners(a, pic, idx, ref, nr);
     const bool put = (!pattern || nr > 4 * by) && together(a, idx, ref, nr, t_us);
     if (put) a->pose.sure = false;
+    a->pose.tilt_known = pattern;
     if (a->pose.state != AR_LOST) a->held_us = t_us;
     ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */

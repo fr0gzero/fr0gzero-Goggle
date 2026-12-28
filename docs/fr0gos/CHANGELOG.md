@@ -2,6 +2,22 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.4 (test build)
+
+- **Classic Doom guns only**: shotgun, chaingun, rocket launcher, super shotgun, plasma rifle, BFG 9000 and the chainsaw. No wheel over the picture: the bar at the bottom lights up the one you turn to
+- **A new way to draw the monsters**, after how Doom itself did it: every column of the picture is a walk down one column of the sprite, whatever the size. True Doom pixels, no in-between ones, straight into the screen. The bigger they are the more it saves
+- Monsters are **flat to the wall and face you**, with a little depth at the edges. The boss, and whoever keeps his place under the box, is a **low-res voxel model** made from Doom's own eight views, so you can fly round him. He turns slowly and his shots don't lead you: keep circling
+- The same monster at the same place every time. Whoever is on a wall stays there, in the boss fight too. All but the bosses take twice as much
+- **They burn.** A white flash, ash, and embers that drift away: nobody lies about any more. They come the same way, out of a teleport fog
+- **Chainsaw**: fly into one that staggers and he is cut in two, and the halves go past you on both sides
+- **Pick-ups** are taken at one exact distance, with the thunk, the glow and the words in the same picture, always, full or not. Nothing is written under them and nothing appears on top of them
+- Monsters and things are back after 10 seconds. **The boss is back a minute after he falls**; the bar counts down to it
+- **The start menu**: throttle down, right stick right. THEME, MUSIC, SKILL, BOSS, IDDQD, IDKFA, ENDLESS AMMO, AUTO SHOOT and HUD IN A FIGHT. The start screen says so
+- The HUD does less while the gun is up: no sticks, and the numbers fifteen times a second
+- **Sheets are found sooner and from further away.** The finder weighs all of a sheet's cells together instead of one by one, copes with shadow and blur, and looks for the small ones in the full-size picture. On a recorded flight it read them in 44% more pictures, without one that wasn't there
+- `room.txt`: `fit <sheet> <tall> [<feet> [<right>]]` makes a monster the size of your doorway, `front x y x y ...` keeps your prop guards in front of him
+- Out: the railgun, the lightning gun, the weapon wheel, the blue key and the exit door
+
 ## 10.3 (test build)
 
 - **A new way to follow the sheets.** Every black-and-white edge printed on a sheet is used, about eighty of them, not only its four corners. Half a sheet at the edge of the picture will do, and a faint or a blurred one. In simulated flights who stands there is off his place by a third of a pixel, not four and a half

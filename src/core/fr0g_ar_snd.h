@@ -9,6 +9,7 @@ void fr0g_ar_snd_ready(void);                                   // often, while 
 void fr0g_ar_snd_live(bool playing);                            // the game is on: the sound card is only held while it is
 void fr0g_ar_snd_play(ar_sound s, int delay_ms, float volume);  // from any thread; never waits
 void fr0g_ar_snd_mix(int16_t *out, int16_t *rec, int frames);   // 48 kHz stereo; rec: what goes into the recording, or NULL. For the player thread and tests
+void fr0g_ar_snd_volume(int music);                             // percent, any time; 0 = no music
 void fr0g_ar_snd_music(int song);                               // ar_mus.h; -1 = none
 bool fr0g_ar_snd_doom(void);                                    // the sounds are Doom's own, from the file on the card
 bool fr0g_ar_snd_voice(int actor, ar_voice v, int delay_ms, float volume);   // what this monster (ar_cast.h) says; false = we haven't got it

@@ -304,6 +304,7 @@ void fr0g_ar_snd_live(bool playing) {
     live = playing;
 }
 void fr0g_ar_snd_music(int song) { am_play(song); }
+void fr0g_ar_snd_volume(int loud) { music = loud * 180 / 100; }
 void fr0g_ar_snd_start(int loud, bool dvr_music, int boss) {
     if (started)
         return;

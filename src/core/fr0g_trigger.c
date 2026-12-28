@@ -111,18 +111,18 @@ bool fr0g_trig_lag(int *mean, int *worst, int *n) {
 
 // Where each of them is on the gun channel, -1..1. MK5-1's LEDs know three kinds of flash and go by the same channel: over .6 a strobe, round the middle a
 // rocket, anything else one burst. So the guns that hammer away are at the top, the ones that go boom in the middle and the ones with one bang at the bottom
-static const float PLACE[8] = {-1, 1, 0, -.88f, .92f, .84f, -.76f, .12f};
+static const float PLACE[6] = {-1, 1, 0, -.88f, .92f, .12f};   // in the order of ag_weapon
 /* Pocket S1 on an ordinary proportional channel, low to high. Hysteresis
  * keeps a stationary dial from oscillating on a slot boundary. */
 static int dial(float w) {
     static int slot = -1;
     float x = (w + 1.f) * 4.5f;
     if (slot < 0 || x < slot - .09f || x >= slot + 1.09f)
-        slot = x < 0 ? 0 : x >= AG_WEAPONS ? AG_WEAPONS-1 : (int)x;
-    return AG_ORDER[slot];
+        slot = x < 0 ? 0 : x >= AG_DIAL ? AG_DIAL-1 : (int)x;
+    return AG_PLACE[slot];
 }
 static int by_switch(float w) {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 6; i++)
         if (w - PLACE[i] < .04f && PLACE[i] - w < .04f)
             return i;
     return w > .6f ? 1 : w > -.3f && w < .3f ? 2 : 0;   // a plain switch with three places

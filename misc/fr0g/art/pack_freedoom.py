@@ -11,12 +11,11 @@ assets={}
 def add(folder, names):
     for name in names.split():
         assets[name]=Image.open(root/folder/(name+'.png')).convert('RGBA')
-add('sprites','shela0 clipa0 rocka0 cella0 media0 sboxa0 ammoa0 broka0 celpa0 stima0 pstra0 bpaka0 bkeya0 bkeyb0 rkeya0 ykeya0 shota0 sgn2a0 mguna0 launa0 plasa0 bfuga0 bal1a0 bal1b0 bal2a0 bal2b0 aplsa0 aplsb0 firea0 fireb0 firec0 fired0 misla1 mislb0 mislc0 misld0 puffa0 puffb0 puffc0 plssa0 plssb0 plsea0 plseb0 plsec0 fatba1 fatbb1')
+add('sprites','shela0 clipa0 rocka0 cella0 media0 sboxa0 ammoa0 broka0 celpa0 stima0 pstra0 bpaka0 shota0 sgn2a0 mguna0 launa0 plasa0 bfuga0 bal1a0 bal1b0 bal2a0 bal2b0 aplsa0 aplsb0 firea0 fireb0 firec0 fired0 misla1 mislb0 mislc0 misld0 puffa0 puffb0 puffc0 plssa0 plssb0 plsea0 plseb0 plsec0 fatba1 fatbb1')
 assets['csawa0']=Image.open('misc/fr0g/art/chainsaw/icon.png').convert('RGBA')   # loafbrr's, CC0
 add('sprites',' '.join('tfog'+c+'0' for c in 'abcdefghij'))
-add('patches','doortrak door9_1 exit_grn exit_red')
 add('graphics','stbar sttprcnt')
-for t,n in [('sttnum',10),('stysnum',10),('stkeys',3)]:
+for t,n in [('sttnum',10),('stysnum',10)]:
     add('graphics',' '.join(t+str(k) for k in range(n)))
 chars=list(range(65,91))+list(range(48,58))+[33,37,43,45,46,47,58]
 add('graphics',' '.join('stcfn%03d'%c for c in chars))

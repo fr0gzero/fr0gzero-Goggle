@@ -1,5 +1,4 @@
 #include "fr0g_ar_cowl.h"
-#include "fr0g_ar_bar_art.h"
 #include "ar/fd_draw.h"
 #include <stdio.h>
 #include <string.h>
@@ -7,9 +6,10 @@
 uint32_t cowl_px[COWL_H][1280];
 int16_t cowl_x[COWL_H][2][2];
 static const ad_plane screen={&cowl_px[0][0],1280,{160,0,1120,COWL_H}};
-static const uint8_t pool[AG_WEAPONS]={AG_SHELL,AG_BULLET,AG_RKT,AG_SHELL,AG_CELL,AG_CELL,AG_CELL,AG_CELL,AG_SHELL};
-enum { AMMO,LEFT,NAME,RIGHT,HEALTH,KEY,PARTS };
-static const int start[]={160,266,521,759,978,1078,1120};
+static const uint8_t pool[AG_WEAPONS]={AG_SHELL,AG_BULLET,AG_RKT,AG_SHELL,AG_CELL,AG_CELL,AG_SHELL};
+enum { AMMO,LEFT,NAME,RIGHT,HEALTH,BOSS,PARTS };
+enum { HALF=4 };                                   /* so many guns to the left of the name, the others to the right */
+static const int start[]={160,266,526,783,978,1078,1120};
 static uint64_t prev[PARTS];
 
 void cowl_init(void) {
@@ -27,51 +27,44 @@ static void digits(int num,int mid,int y,int w,int h,int base) {
     int n=snprintf(s,sizeof s,"%d",num);
     for(int i=0;i<n;i++) fd_blit(&screen,base+s[i]-'0',mid-n*w/2+i*w,y,w,h,0);
 }
-static void slot(const ar_game *g,int pos,int x,int width,int current) {
+/* The guns you have, in a row, and the one in your hands stands out: that is how you see which one you are switching to */
+static void slot(const ar_game *g,int pos,int x,int width,int current,bool fresh) {
     const int weapon=AG_ORDER[pos], mid=x+width/2;
-    bool active=weapon==current,locked=g->sky.on && pos>=g->sky.unlocked;
+    const bool active=weapon==current,locked=g->sky.on && pos>=g->sky.unlocked;
     fd_blit(&screen,FD_WELL,x,0,width,COWL_H,0);
-    if(active) {
-        for(int i=x+2;i<x+width-2;i++) cowl_px[1][i]=cowl_px[2][i]=0xffffbd40u;
-    }
-    const int id=fd_weapon(weapon);
-    if(id>=0) fd_sprite(&screen,id,mid,19,width-6,22);
-    else {
-        /* Lightning and rail use their matching LibreQuake and Xonotic side views. */
-        const int j=pos-1,w=BAR_GUN[j].w,h=BAR_GUN[j].h;
-        for(int v=0;v<h;v++) for(int u=0;u<w;u++) {
-            uint32_t color=BAR_GUN[j].px[v*w+u];
-            if(color) cowl_px[19-h/2+v][mid-w/2+u]=color;
+    if(active)
+        for(int j=1;j<COWL_H-1;j++) for(int i=x+1;i<x+width-1;i++) {
+            const bool edge=j<4 || j>=COWL_H-4 || i<x+4 || i>=x+width-4;
+            cowl_px[j][i]=edge?(fresh?0xfffff6d0u:0xffffbd40u):fresh?0xffa85a10u:0xff4a2808u;
         }
-    }
-    if(locked) {
-        for(int j=4;j<32;j++) for(int i=x+2;i<x+width-2;i++)
-            cowl_px[j][i]=0xff000000u|((cowl_px[j][i]>>1)&0x7f7f7fu);
-        centred("--",mid,36,1,0xffb5a99du);
-    } else if(weapon==AG_SAW) centred("ON",mid,34,2,0xffffd475u);
-    else digits(g->ammo[pool[weapon]],mid,34,9,13,FD_STYSNUM0);
-    digits(pos+1, x+7,4,8,10,FD_STYSNUM0);
+    fd_sprite(&screen,fd_weapon(weapon),mid,20,width-(active?6:14),active?26:21);
+    if(!active)
+        for(int j=4;j<COWL_H-4;j++) for(int i=x+3;i<x+width-3;i++) {   /* not yours yet: only its shape. Yours, but put away: a little darker */
+            const uint32_t c=cowl_px[j][i];
+            cowl_px[j][i]=0xff000000u|(locked?(c>>1)&0x7f7f7fu:((c>>1)&0x7f7f7fu)+((c>>2)&0x3f3f3fu));
+        }
+    if(!locked && weapon!=AG_SAW) digits(g->ammo[pool[weapon]],mid,36,9,13,FD_STYSNUM0);
 }
 int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
     const bool rage=g->sky.rage_at!=0;
-    const int weapon=rage?AG_SAW:g->weapon,hp=g->hp>0?g->hp:0;
+    const int weapon=rage?AG_SAW:ag_can(g,g->next)?g->next:g->weapon,hp=g->hp>0?g->hp:0;   /* at once, not when the gun has come up */
+    const bool fresh=g->flip_at && ms-g->flip_at<350;
     const int count=weapon==AG_SAW?0:g->ammo[pool[weapon]];
-    (void)ms;
     const uint64_t inv=(uint64_t)g->ammo[0]|(uint64_t)g->ammo[1]<<8|(uint64_t)g->ammo[2]<<16|
         (uint64_t)g->ammo[3]<<24|(uint64_t)weapon<<32|(uint64_t)g->sky.unlocked<<36|
-        (uint64_t)g->sky.on<<50;
-    const int left=g->sky.on && g->sky.phase==SKY_GUNS?1+g->sky.kills:0;   /* the kills so far, until the boss comes */
-    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp,g->keys+256*left};
+        (uint64_t)g->sky.on<<50|(uint64_t)fresh<<51;
+    const int wait=ag_boss_in(g), left=!g->sky.on?0:g->sky.phase==SKY_GUNS?1+g->sky.kills:250;   /* the kills so far, until the boss comes; after his first time, the seconds */
+    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp+256*g->opt.god,left+256*g->sky.need+65536*wait};
     int n=0;
     for(int part=0;part<PARTS;part++) {
         if(now[part]==prev[part]) continue;
         prev[part]=now[part];
         const int x=start[part],w=start[part+1]-x,mid=x+w/2;
         if(part==LEFT || part==RIGHT) {
-            int first=part==RIGHT?5:g->sky.on?0:1, end=part==LEFT?5:9;
+            const int first=part==RIGHT?HALF:g->sky.on?0:1, end=part==LEFT?HALF:AG_WEAPONS;
             for(int i=first;i<end;i++) {
                 int a=x+(i-first)*w/(end-first);
-                slot(g,i,a,x+(i-first+1)*w/(end-first)-a,weapon);
+                slot(g,i,a,x+(i-first+1)*w/(end-first)-a,weapon,fresh);
             }
         } else {
             int bg=part==AMMO?FD_AMMOWELL:part==HEALTH?FD_HEALTHWELL:FD_WELL;
@@ -85,14 +78,18 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
                 if(weapon==AG_SAW) fd_sprite(&screen,FD_CSAWA0,mid,19,76,31);
                 else digits(count,mid,5,24,29,FD_STTNUM0);
             }
-            if(part==HEALTH) digits(hp,mid,5,24,29,FD_STTNUM0);
-            if(part==KEY) {
-                if(g->keys&2) fd_sprite(&screen,FD_BKEYA0,mid,27,29,42);
-                else if(left) {
+            if(part==HEALTH) {
+                if(g->opt.god) centred("GOD",mid,14,3,0xffffd43au);
+                else digits(hp,mid,5,24,29,FD_STTNUM0);
+            }
+            if(part==BOSS) {
+                centred("BOSS",mid,left==250?22:15,1,left==250?0xffff5a30u:0xffa89c8cu);
+                if(left && left<250) {
                     char t[12];
-                    snprintf(t,sizeof t,"%d/%d",g->sky.kills,g->sky.need);
-                    centred("BOSS",mid,15,1,0xffa89c8cu), centred(t,mid,29,fd_width(t,2)<=w-4?2:1,0xffe0b860u);
-                } else centred("KEY",mid,23,1,0xffc2bcb2u);
+                    if(wait) snprintf(t,sizeof t,"0:%02d",wait>59?59:wait);
+                    else snprintf(t,sizeof t,"%d/%d",g->sky.kills,g->sky.need);
+                    centred(t,mid,29,fd_width(t,2)<=w-4?2:1,0xffe0b860u);
+                }
             }
         }
         if(part==NAME) out[n++]=(cowl_box){640,COWL_Y0,x+w,720};

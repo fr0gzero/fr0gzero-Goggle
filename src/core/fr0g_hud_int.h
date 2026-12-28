@@ -44,7 +44,7 @@ int core_temp(const char *raw);
 bool wrn_ignored(const char *raw);
 void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 
-#define FR0G_VERSION "10.3"
+#define FR0G_VERSION "10.4"
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
@@ -188,12 +188,13 @@ typedef struct {
 // ---- fr0gOS 7.1 theme menu (fr0g_menu.c)
 #include "fr0g_menu.h"
 typedef struct {
-    lv_obj_t *p, *box[2], *name[2], *bar;
-    int bw, shown;
+    lv_obj_t *p, *line[MN_ROWS], *name[MN_ROWS], *val[MN_ROWS], *what, *bar, *hint, *fill;
+    int bw, hw, shown;
 } menu_ui_t;
 void menu_make(menu_ui_t *u, lv_obj_t *parent, uint8_t fhd, int sw, int sh);
 void menu_draw(menu_ui_t *u, uint32_t ms);
 bool fr0g_menu_open(void);
+bool fr0g_menu_slim(void);                               // only the main things while the gun is up
 fr0g_theme_t fr0g_menu_theme(uint32_t ms, bool armed);   // once a tick: works the menu, returns the look to draw
 uint32_t fr0g_rs_age(void);                              // ms since the radio's sticks last arrived (fr0g_tlm.c)
 void dos_make(dos_t *d, lv_obj_t *parent, uint8_t fhd, int sw, int sh);

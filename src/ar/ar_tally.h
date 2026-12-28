@@ -3,7 +3,7 @@
 #ifndef AR_TALLY_H
 #define AR_TALLY_H
 #include "ar_wad.h"
-enum { AT_W = 320, AT_H = 200, AT_ACTORS = 20, AT_GUNS = 9, AT_BEST = 5 };
+enum { AT_W = 320, AT_H = 200, AT_ACTORS = 20, AT_GUNS = 7, AT_BEST = 5 };
 typedef struct {
     int kills, shots, landed, rams, hurt, deaths, dropped, taken, streak, run, boss, soul;
     uint32_t score, secs;
