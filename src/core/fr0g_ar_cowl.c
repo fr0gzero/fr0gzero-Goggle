@@ -22,6 +22,15 @@ void cowl_init(void) {
 static void centred(const char *s,int mid,int y,int k,uint32_t color) {
     fd_write(&screen,s,mid-fd_width(s,k)/2,y,k,color);
 }
+/* a panel lights up: gold for what he has just picked up, red when he is hit */
+static void wash(int x,int w,int lit) {
+    const uint32_t c=lit<0?0xff2010u:0xffc030u; const int k=(lit<0?-lit:lit)*3;   /* of 16 */
+    if(!lit) return;
+    for(int j=3;j<COWL_H-3;j++) for(int i=x+3;i<x+w-3;i++) {
+        const uint32_t p=cowl_px[j][i], rb=((p&0xff00ffu)*(16-k)+(c&0xff00ffu)*k)>>4&0xff00ffu, g=((p&0xff00u)*(16-k)+(c&0xff00u)*k)>>4&0xff00u;
+        cowl_px[j][i]=0xff000000u|rb|g;
+    }
+}
 static void digits(int num,int mid,int y,int w,int h,int base) {
     char s[12];
     int n=snprintf(s,sizeof s,"%d",num);
@@ -54,7 +63,8 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
         (uint64_t)g->ammo[3]<<24|(uint64_t)weapon<<32|(uint64_t)g->sky.unlocked<<36|
         (uint64_t)g->sky.on<<50|(uint64_t)fresh<<51;
     const int wait=ag_boss_in(g), left=!g->sky.on?0:g->sky.phase==SKY_GUNS?1+g->sky.kills:250;   /* the kills so far, until the boss comes; after his first time, the seconds */
-    const uint64_t now[PARTS]={count+256*weapon,inv,weapon+16*rage,inv,hp+256*g->opt.god,left+256*g->sky.need+65536*wait};
+    const int la=ag_lit(g,ms,false), lh=ag_lit(g,ms,true);
+    const uint64_t now[PARTS]={count+256*weapon+((uint64_t)(uint8_t)la<<40),inv,weapon+16*rage,inv,hp+256*g->opt.god+((uint64_t)(uint8_t)lh<<40),left+256*g->sky.need+65536*wait};
     int n=0;
     for(int part=0;part<PARTS;part++) {
         if(now[part]==prev[part]) continue;
@@ -69,6 +79,7 @@ int cowl_step(const ar_game *g,uint32_t ms,cowl_box out[COWL_PARTS]) {
         } else {
             int bg=part==AMMO?FD_AMMOWELL:part==HEALTH?FD_HEALTHWELL:FD_WELL;
             fd_blit(&screen,bg,x,0,w,COWL_H,0);
+            wash(x,w,part==AMMO?la:part==HEALTH?lh:0);
             if(part==NAME) {
                 const char *name=AG_NAME[weapon];
                 int k=fd_width(name,3)<=w-8?3:2;

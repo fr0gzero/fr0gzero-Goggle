@@ -72,8 +72,6 @@ static uint32_t *fb_row[H];          // where each row went last time (follows t
 static bool video;                   // the HUD is in its 720p layout
 static ad_box now_b[MAXB], old_b[MAXB];   // what is on the screen now, and what was before
 static int n_now, n_old;
-static int glow_now;       // how strongly the edges of the picture glow, 0 to 255: red when he is hit, gold for a pick-up. The middle stays clear, he has to see where he flies
-static uint32_t glow_c;
 typedef struct { int n; int16_t s[12][2]; } span_t;
 static span_t was[H];                // the stretches of each row of the screen that are ours at this moment
 static int was_y0 = H, was_y1;
@@ -243,8 +241,21 @@ static void window(const ar_se3 *pose, int wall, bool more) {   // more: another
             if (x1 <= x0)
                 continue;
             const ad_box *life = &game.hud_box[4];   // but the boss's health is never cut in two: it is so near the edge that hardly a whole sheet is ever there
-            if (!(life->x1 > life->x0 && y >= life->y0 && y < life->y1))
-                memset(plane + y * GW + x0, 0, (size_t)(x1 - x0) * 4);
+            if (!(life->x1 > life->x0 && y >= life->y0 && y < life->y1)) {
+                // nor are the words (10.9). What he has just picked up is written high up, and the sheet he took it from is right there: it cut them away, and gave them back, and cut them away
+                int from = x0;
+                for (int left = 3; from < x1 && left; left--) {
+                    int to = x1, next = x1;
+                    for (int k = 1; k <= 3; k += 2) {
+                        const ad_box *b = &game.hud_box[k];
+                        if (b->x1 > b->x0 && y >= b->y0 && y < b->y1 && b->x1 > from && b->x0 < to)
+                            to = b->x0, next = b->x1;
+                    }
+                    if (to > from)
+                        memset(plane + y * GW + from, 0, (size_t)(to - from) * 4);
+                    from = next;
+                }
+            }
             if (cuts[y].n < 6)
                 cuts[y].s[cuts[y].n][0] = (int16_t)x0, cuts[y].s[cuts[y].n++][1] = (int16_t)x1;
             if (win[y][1] <= win[y][0])   // two markers on one row: both cut out, the flash spares what lies between them too
@@ -290,6 +301,50 @@ static void sheets_moved(const ar_share *sh) {
             if (room.tag_wall[a] == room.tag_wall[b] && at[a][1] > 0 && at[b][1] > 0)
                 ag_room(&game, room.tag_wall[a], fmaxf(.3f, fabsf(at[a][0] - at[b][0]) * .98f / room.unit - .25f));
 }
+// Are all the sheets of this wall out of the picture, by where we think we are? 0 = no, 1 = at the side, 2 = over the top or the bottom
+static int sheets_out(const ar_se3 *pose, int wall) {
+    bool side = false, any = false;
+    for (int m = 0; m < room.ntag; m++) {
+        if (room.tag_wall[m] != wall)
+            continue;
+        float c[3] = {0}, u, v;
+        for (int k = 0; k < 12; k++)
+            c[k % 3] += room.tag[m][k / 3][k % 3] * .25f;
+        any = true;
+        if (!ar_project(&room.lens, pose, c, &u, &v)) {
+            side = true;
+            continue;
+        }
+        if (u >= 0 && u < GX1 - GX0 && v >= 0 && v < GH)
+            return 0;
+        side |= u < 0 || u >= GX1 - GX0;
+    }
+    return !any ? 0 : side ? 1 : 2;
+}
+// A sheet that has just come into view can be read as tilted two ways, and one time in six the first answer was the wrong one: he stood there crooked and then swung round (both quads, 29 Dec).
+// Half a second later it is settled. So nobody new is let in before it has held still for that long; after two seconds he comes anyway
+enum { SETTLE_US = 500000, SETTLE_MOST = 2000000, SETTLE_AWAY = 400000 };
+static bool settling(int wall, uint64_t now, const ar_se3 *p, bool read) {   // read: p is a new one, with the sheet in it
+    static struct { uint64_t seen, since, first, at; float R[9]; bool in; } s[AR_TAGS];
+    if (wall < 0 || wall >= AR_TAGS)
+        return false;
+    if (!s[wall].seen || now - s[wall].seen > SETTLE_AWAY)
+        s[wall].since = s[wall].first = s[wall].at = now, s[wall].in = false, memcpy(s[wall].R, p->R, sizeof p->R);
+    if (!s[wall].in) {
+        if (read) {
+            float d = 0;
+            for (int k = 0; k < 9; k++)
+                d += p->R[k] * s[wall].R[k];
+            const float turned = acosf(fmaxf(-1, fminf(1, (d - 1) * .5f))), pictures = fmaxf(1, (float)(now - s[wall].at) / 16667);
+            if (turned > .0524f * pictures)   // 3 degrees a picture: nobody turns that fast, it has changed its mind
+                s[wall].since = now;
+            memcpy(s[wall].R, p->R, sizeof p->R), s[wall].at = now;
+        }
+        s[wall].in = now - s[wall].since >= SETTLE_US || now - s[wall].first >= SETTLE_MOST;
+    }
+    s[wall].seen = now;
+    return !s[wall].in;
+}
 static bool cowl_on;
 static int cowl_drop = COWL_H;       // so far below their place: 0 = up, COWL_H = out of sight
 static bool cowl_at(int Y, int side, int a, int b, int *x0, int *x1, const uint32_t **px) {   // what they have on screen row Y between a and b
@@ -300,36 +355,12 @@ static bool cowl_at(int Y, int side, int a, int b, int *x0, int *x1, const uint3
     *x0 = e[0] > a ? e[0] : a, *x1 = e[1] < b ? e[1] : b, *px = cowl_px[j];
     return *x1 > *x0;
 }
-static const float DOTS[4][4] = {{.03f, .53f, .16f, .66f}, {.78f, .28f, .91f, .41f}, {.22f, .72f, .09f, .59f}, {.97f, .47f, .84f, .34f}};
-static int glow_lim(int Y, int k) {   // the dots of column k begin so far from the middle; 0 = there are none
-    const float need = DOTS[Y & 3][k] * 400 / (float)glow_now - fmaxf(0, fabsf((float)Y - H / 2) - 170) / 190;   // how far out this dot has to be to light up
-    return need >= 1 ? 0 : need <= 0 ? 1 : 250 + (int)(230 * need);
-}
-static int glow_from(int Y) {   // and all of them together
-    int least = PW;
-    for (int k = 0; k < 4; k++) {
-        const int l = glow_lim(Y, k);
-        least = l && l < least ? l : least;
-    }
-    return least;
-}
-static void glow_row(uint32_t *l, int Y, int a, int b) {   // dots, closer together the nearer to the edge; only where there is nothing else
-    const int w0 = win[Y / 2][1] > win[Y / 2][0] ? 2 * win[Y / 2][0] : 0, w1 = w0 ? 2 * win[Y / 2][1] : 0, mid = PX + PW / 2;
-    for (int k = 0; k < 4; k++) {
-        const int lim = glow_lim(Y, k), e = b < mid - lim ? b : mid - lim;
-        if (!lim) continue;
-        for (int x = (a & ~3) + k; x < e; x += 4)
-            if (x >= a && l[x] == KEY && !(x >= w0 && x < w1)) l[x] = glow_c;
-        for (int x = ((mid + lim > a ? mid + lim : a) & ~3) + k; x < b; x += 4)
-            if (x >= a && x >= mid + lim && l[x] == KEY && !(x >= w0 && x < w1)) l[x] = glow_c;
-    }
-}
 static inline void clear(uint32_t *restrict l, int a, int b) {
     for (int x = a; x < b; x++)
         l[x] = KEY;
 }
 // What the game has on screen row Y between a and b (even), and KEY where it has nothing: at the back the monsters, but not where a sheet hangs or the quad's own prop guards are; then
-// Doom's bar, what is drawn with big pixels, and the glow
+// Doom's bar, and what is drawn with big pixels
 static void game_row(uint32_t *restrict l, int Y, int a, int b) {
     clear(l, a, b);
     bool any = false;
@@ -363,7 +394,6 @@ static void game_row(uint32_t *restrict l, int Y, int a, int b) {
     if (room.shade)
         for (int x = a; x < b; x++)
             if (l[x] == AD_SHADE) l[x] = (x ^ Y) & 1 ? KEY : DUSK;
-    if (glow_now) glow_row(l, Y, a, b);
 }
 // The rows of the screen with anything of ours in them, now or a moment ago: each pixel written once, with its final colour
 static uint32_t put_rows(int *from, int *to) {
@@ -375,14 +405,12 @@ static uint32_t put_rows(int *from, int *to) {
         y0 = 2 * now_b[i].y0 < y0 ? 2 * now_b[i].y0 : y0, y1 = 2 * now_b[i].y1 > y1 ? 2 * now_b[i].y1 : y1;
     for (int i = 0; i < game.ncard; i++)
         y0 = game.card[i].y0 < y0 ? game.card[i].y0 : y0, y1 = game.card[i].y1 > y1 ? game.card[i].y1 : y1;
-    if (glow_now)
-        y0 = 0, y1 = H;
     y0 = y0 < 0 ? 0 : y0, y1 = y1 > H ? H : y1;
     was_y0 = H, was_y1 = 0;
     int same = -1, sa = 0, sb = 0;   // the row that `mine` was made for, if the next one is just like it
     for (int Y = y0; Y < y1; Y++) {
         span_t now = {0};
-        bool big = !glow_now && !(cowl_on && Y >= COWL_Y0 + cowl_drop);
+        bool big = !(cowl_on && Y >= COWL_Y0 + cowl_drop);
         for (int i = 0; i < n_now; i++)
             if (Y / 2 >= now_b[i].y0 && Y / 2 < now_b[i].y1)
                 span_add(&now, 2 * now_b[i].x0, 2 * now_b[i].x1);
@@ -392,10 +420,6 @@ static uint32_t put_rows(int *from, int *to) {
                 span_add(&now, a & ~1, (b + 1) & ~1);
             if (Y + 1 >= c->y0 && Y < c->y1)
                 big &= c->pairs && Y >= c->y0 && Y + 1 < c->y1;
-        }
-        if (glow_now) {
-            const int lim = glow_from(Y);
-            span_add(&now, PX, PX + PW / 2 - lim), span_add(&now, PX + PW / 2 + lim, PX + PW);
         }
         span_t all = now;
         for (int i = 0; i < was[Y].n; i++)
@@ -727,11 +751,17 @@ static void *show_proc(void *arg) {
             continue;
         const bool news = q != seen;
         seen = q;
+        static uint64_t read_at;   // when a sheet of this wall was last really read, and not only guessed at
+        static int read_wall = -1;
+        static bool new_read, new_side;
+        if (news && detected)
+            read_wall = wall, read_at = now, new_read = true;
+        new_side |= news && wall2 >= 0;
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
         const bool fresh=v && now-m.t<90000 && !no_game;
         const bool active=!room.sky || ag_visible(&last_tag,now,news && detected && fresh);
-        const bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
+        bool ok = fresh && active;   // stale: hide everything. Police lights: no monsters at all
         static ar_steady follow[2];   // follow the spot where a wall's monster stands: the wall that counts, and the other one in view
         static int follow_wall[2] = {-1, -1};
         static uint32_t hung;
@@ -788,11 +818,26 @@ static void *show_proc(void *arg) {
             if (!ar_steady_next(&steady, old + (delay < 2 ? 2 : (int)(delay + .5f)), &pose))
                 ar_motion_at(&m, now + lead, &pose);
         }
+        // 10.9: once its sheet has left the picture a place is only guessed from the scenery, for up to a second and a half, and what stood there hung on at the edge. Out at the side: gone at
+        // once. Out over the top or the bottom he may be flying right at it to pick something up: a little longer
+        bool left = false;
+        if (ok) {
+            if (read_wall != wall)
+                read_wall = wall, read_at = now;
+            const int out = now - read_at > 100000 ? sheets_out(&pose, wall) : 0;
+            left = out == 1 || (out == 2 && now - read_at > 600000);
+            if (left)
+                ok = false;
+        }
         {
             const int old = clock ? (int)((tick - (uint32_t)m2.t + 8333) / 16667) : 0;
             game.side_on = room.sky && ok && wall2 >= 0 && wall2 != wall && follow[1].on && now - m2.t < 90000 && ar_steady_next(&follow[1], old + (delay < 2 ? 2 : (int)(delay + .5f)), &game.spose);
             game.swall = wall2;
+            if (game.side_on && now - m2.t < 90000 && sheets_out(&game.spose, wall2) == 1)
+                game.side_on = false;
         }
+        game.hold = ok && settling(wall, now, &m.p, new_read), game.hold_side = game.side_on && settling(wall2, now, &m2.p, new_side);
+        new_read = new_side = false;
         if (!stalled && sh->frames != live_n)
             live_n = sh->frames, t_live = now;
         // the wall in view has gone or changed: what stood there thins out where it was, instead of blinking off
@@ -808,7 +853,9 @@ static void *show_proc(void *arg) {
             last = steady, last_wall = wall, have = true;
         } else if (have)
             gone = last, game.gwall = last_wall, gone_at = now, have = false;
-        game.ghost = gone_at && now - gone_at < 300000;
+        if (left)
+            gone_at = 0;   // nothing thins out there: it isn't there any more
+        game.ghost = gone_at && now - gone_at < 200000;
         if (game.ghost) {
             const uint64_t t = now + 23000, end = gone_at + 23000 + 50000;   // carried on a little, then left standing
             if (!ar_steady_at(&gone, t < end ? t : end, &game.gpose))
@@ -853,7 +900,7 @@ static void *show_proc(void *arg) {
         game.gun=ready && !tally_up && !at_up() && active;
         trig &= active && !no_game;
         if(!active) game.want=false, game.charge_at=0;
-        if (at_up() || (tally_up && !n_now && !game.ncard && was_y1 <= was_y0 && !glow_now && cowl_drop >= COWL_H)) {
+        if (at_up() || (tally_up && !n_now && !game.ncard && was_y1 <= was_y0 && cowl_drop >= COWL_H)) {
             if (ready)
                 fr0g_ar_snd_ready();
             fr0g_ar_snd_live(true);
@@ -893,10 +940,6 @@ static void *show_proc(void *arg) {
         }
         const uint64_t c1 = ar_now_us();
         uint64_t c2 = c1, c3 = c1;
-        bool red;
-        glow_now = game.gun && ok ? ag_flash(&game, (uint32_t)(now / 1000), &red) : 0;
-        if (glow_now)
-            glow_c = red ? 0xffd81410u : 0xffffe08au;
         for (int i = 0; i < game.nbox; i++)
             now_b[n_now++] = game.box[i];
         if (ready)

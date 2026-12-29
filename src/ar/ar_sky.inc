@@ -113,7 +113,8 @@ static bool sky_low(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_
 static void sky_hold(const ar_game *g, ag_monster *m) { if (sky_boss(g, m) && m->hp < sky_floor(g)) m->hp = sky_floor(g); }
 static bool sky_angry(const ar_game *g) { return g->sky.on && g->sky.phase == SKY_BOSS && g->sky.cuts; }
 static float turn_speed(const ar_game *g, const ag_monster *m) {   /* radians a second */
-    return !g->sky.on ? 3.5f : sky_boss(g, m) ? (sky_angry(g) ? .75f : .55f) : .45f;
+    (void)m;
+    return g->sky.on ? 1e6f : 3.5f;   /* 10.9: he always faces you, at once (fr0g, 29 Dec: "take away the turning rate") */
 }
 static void sky_kill(ar_game *g, int i, uint32_t ms) {
     sky_state *s = &g->sky;
@@ -156,7 +157,11 @@ static void take(ar_game *g, int what, int arg, bool full, uint32_t ms) {
     case GIFT_GUN: {
         if (!owns(g, arg)) {
             for (int k = 0; k < AG_WEAPONS; k++) if (AG_ORDER[k] == arg && k >= g->sky.unlocked) g->sky.unlocked = k + 1;
-            g->next = (ag_weapon)arg, g->sky.wheel_set = false, g->flip_at = g->got_at;   /* in his hands until he turns the wheel */
+            g->sky.wheel_set = false;
+            /* 10.9: with the wheel in use the gun is always the one it is on, a new one too. It used to be put in his hands, and MK5-1's lights, which only know the wheel, showed another gun until
+             * he turned it */
+            if (g->dial.source) ag_select(g, AG_PLACE[g->dial.slot]);
+            else g->next = (ag_weapon)arg, g->flip_at = g->got_at;
         }
         g->ammo[GUN[arg].pool] = LOAD[GUN[arg].pool];
         snprintf(g->got, sizeof g->got, "YOU GOT THE %s!", AG_NAME[arg]);
@@ -325,6 +330,7 @@ static ad_box thing(const ad_plane *p, int what, int arg, bool box, float x, flo
 /* what lies at the places of this wall */
 static void stores_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_plane *p, ad_box *all) {
     const sky_state *s = &g->sky;
+    if (pose == &g->spose ? g->hold_side : g->hold) return;
     for (int i = 0; i < s->base_n && g->nbox < AG_BOXES - 12; i++) {
         const ag_monster *m = &g->m[i];
         if (m->wall != g->wall || !sky_store(g, i) || s->place[i].what == GIFT_NONE) continue;

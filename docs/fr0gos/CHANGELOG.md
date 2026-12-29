@@ -2,6 +2,16 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.9 (test build)
+
+- **Nothing hangs on at the side of the picture.** Once a sheet has gone out at the side, what belongs to it goes too. It used to be guessed at for up to a second and a half. With some lenses it even came to a stop just past the edge
+- **Monsters come in straight.** A sheet that has just come into view can be read as tilted two ways, and one time in six the first answer was wrong. Nobody new comes in until it has held still for half a second. On two flights that took the crooked arrivals from 7 to 1
+- **"PICKED UP ..." stays whole.** The sheet it was taken from used to cut through the words, over and over
+- **The gun is always the one the wheel is on**, a new one too, so the quad's lights always fit it
+- The boss and the one before him turn to face you at once
+- **Nothing covers the picture any more**: no light round the edges, no blood on the glass, no drawn-on slash. The health on the bar lights up red when you are hit, and what you pick up lights up gold there
+- Blood is Doom's own: it flies in an arc, hits the wall and runs down it
+
 ## 10.8 (test build)
 
 - **Changing quads no longer freezes the goggles.** Choosing another model on the radio used to stop everything for up to three seconds: two to close the recording, almost one to start the HDZero receivers, one to let the analog picture settle. All of that now happens while the old picture and the HUD carry on, and the screen is only held for the change itself

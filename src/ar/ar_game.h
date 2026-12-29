@@ -181,6 +181,7 @@ typedef struct {
     bool side_on;                            /* a second wall in view: whose, and where you are at it. Its monsters are drawn, and leave you alone */
     int swall;
     ar_se3 spose;
+    bool hold, hold_side;                    /* this wall, or that one, has only just come into view: nobody new is let in yet, until it is sure how it hangs */
     uint32_t got_at, over_at, dry_at;        /* ms: last pick-up; when the run ended (no shells left, none to find); last click on empty; 0 = no */
     ad_box hud_box[5];                       /* ammo counter, message, health, the warning, lap times: they sit still on the screen, so the tracker has to know */
     uint32_t cubes;                          /* loose cubes in the air, for the logs */
@@ -218,7 +219,7 @@ typedef struct {
 #define AG_FLY_MS 420                        /* a rocket always takes this long, near or far: MK5-1's LEDs count the same time and light up with the explosion */
 #define AG_BLAST_M 1.0f                      /* metres: what is this near gets hurt */
 #define AG_GOT_MS 1700                       /* what it was stays up this long */
-#define AG_FLASH_MS 340                      /* the edges of the picture glow this long after a pick-up, */
+#define AG_FLASH_MS 700                      /* the bar is lit this long after a pick-up, */
 #define AG_HURT_MS 480                       /* and red when you are hit */
 #define AG_BEAM_MS 760                       /* a monster takes this long to beam in */
 #define AG_FADE_MS 200                       /* and to thin out when the camera loses its place */
@@ -242,7 +243,7 @@ int ag_boss_in(const ar_game *g);   /* seconds until the boss is back, once he h
 void ag_options(ar_game *g, const ag_options_t *o);   /* from the start menu. Before the first arming a change starts the run again */
 void ag_select(ar_game *g, int weapon);
 bool ag_can(const ar_game *g, ag_weapon w);   /* enough left for one shot */
-int ag_flash(const ar_game *g, uint32_t ms, bool *red);   /* how strongly the edges of the picture glow, 0 to 255 */
+int ag_lit(const ar_game *g, uint32_t ms, bool health);   /* how the ammo or the health on the bar is lit: gold 1 to 4, red -1 to -4 */
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 const char *ag_doom_load(const char *const *dirs, int n);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */

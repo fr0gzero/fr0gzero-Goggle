@@ -280,7 +280,7 @@ static uint32_t dice(ar_game *g) {
 }
 /* ---- loose cubes: bits of monster, fire, blood. They fly about in the wall's own world, fall, and bounce off the wall ---- */
 #define BITS 420
-enum { BIT_GIB, BIT_FIRE, BIT_BLOOD, BIT_EMBER };
+enum { BIT_GIB, BIT_FIRE, BIT_BLOOD, BIT_EMBER, BIT_STAIN };   /* STAIN: blood that has hit the wall, and runs down it */
 typedef struct { float p[3], v[3], size; uint32_t c, at; uint16_t life; uint8_t kind; bool on; int16_t mon; } bit_t;   /* mon: whose wall it bounces off, -1 = none */
 static bit_t BIT[BITS];
 /* what a rocket leaves of a monster: three big lumps of it, each a solid thing made of cubes, tumbling */
@@ -696,12 +696,12 @@ int ag_light(const ar_game *g, uint32_t ms) {
     if (g->weapon == AG_ROCKET) return s < 96 ? 3 : s < 144 ? 2 : s < 190 ? 1 : 0;
     return s < 45 ? 3 : s < 90 ? 2 : s < 130 ? 1 : 0;
 }
-int ag_flash(const ar_game *g, uint32_t ms, bool *red) {
-    const uint32_t s = ms - g->got_at, h = ms - g->hurt_at, r = ms - g->ram_at;
-    if (g->ram_at && r < 260) return *red = r > 45, r <= 45 ? 110 : 190 - (int)(r - 45) * 190 / 215;   /* the saw goes in: a flash, then red */
-    *red = g->hurt_at && h < AG_HURT_MS;
-    if (*red) return h < 50 ? 130 + (int)h * 5 / 2 : 255 - (int)((h - 50) * 255 / (AG_HURT_MS - 50));
-    return !g->got_at || s >= AG_FLASH_MS ? 0 : 205 - (int)(s * 205 / AG_FLASH_MS);
+/* 10.9: nothing lies over the picture any more. The bar says it: the health lights up red when he is hit, and what he has picked up lights up gold. 0 to 4 */
+int ag_lit(const ar_game *g, uint32_t ms, bool health) {
+    const uint32_t s = ms - g->got_at, h = ms - g->hurt_at;
+    if (health && g->hurt_at && h < AG_HURT_MS) return -4 + (int)(h * 4 / AG_HURT_MS);   /* less than 0: red */
+    if (!g->got_at || s >= AG_FLASH_MS || (g->took == GIFT_HEALTH) != health) return 0;
+    return 4 - (int)(s * 4 / AG_FLASH_MS);
 }
 static bool lying(const ar_game *g) {
     for (int i = 0; i < g->n; i++)
@@ -755,6 +755,7 @@ static ad_box fog(const ad_plane *p, float t, float x, float y, int size) {   /*
     return w > 0 && h > 0 ? fd_blit(p, id, (int)x - w / 2, (int)y - h / 2, w, h, 0) : (ad_box){0, 0, 0, 0};
 }
 static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, const ad_plane *p, ad_box used) {
+    if (pose == &g->gpose || (pose == &g->spose ? g->hold_side : g->hold)) return used;   /* a thing doesn't stay behind on the screen once its place has gone */
     for (int i = 0; i < g->n; i++) {
         ag_monster *m = &g->m[i];
         if (!m->drop_at || m->wall != wall || ms - m->drop_at < DROP_MS) continue;
@@ -817,67 +818,8 @@ static void halves(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
         dm_card(g, burn_pic(&SPLIT.half[k], (t - 130) / (SPLIT_MS - 130), .5f, .46f, 3 + k), &f, NULL, p, tone, 16, all);   /* and they turn to ash on the way */
     }
 }
-static void stroke_of(const ad_plane *p, float cx, float cy, float dx, float dy, float half, float bend, float fat, float from, float to, ad_box *all) {
-    static const uint32_t COL[4] = {0xffb81208u, 0xfff04018u, 0xffffc848u, 0xfffffff0u};
-    const float l = sqrtf(dx * dx + dy * dy);
-    dx /= l, dy /= l;
-    for (int c = 0; c < 4; c++) {   /* red outside, white hot inside */
-        const float w = fat * (1 - .24f * (float)c);
-        for (float t = from; t < to; t += .9f / half) {
-            const float s = 2 * t - 1, thick = w * powf(fmaxf(0, 1 - s * s), .8f) - (float)c * .6f;
-            if (thick < .5f) continue;
-            const float x = cx + dx * s * half - dy * bend * (1 - s * s), y = cy + dy * s * half + dx * bend * (1 - s * s);
-            const int h = (int)(thick + .5f);
-            block(p, (int)x, (int)(y - thick * .5f), 2, h > 1 ? h : 1, COL[c]);
-            *all = ad_join(*all, fit(p, (ad_box){(int)x, (int)(y - thick * .5f), (int)x + 2, (int)(y - thick * .5f) + h + 1}));
-        }
-    }
-}
-static ad_box melee(ar_game *g, uint32_t ms, const ad_plane *whole) {
-    ad_plane q_ = *whole;
-    const ad_plane *p = &q_;
-    if (g->cowl && (g->cowl_y >> 1) < q_.clip.y1) q_.clip.y1 = g->cowl_y >> 1;   /* not on the bar */
-    const float t = (float)(ms - SPLIT.at), cx = SPLIT.x, cy = SPLIT.y, big = g->ram_boss ? 1.3f : 1;
-    ad_box all = {0, 0, 0, 0}, drops = {0, 0, 0, 0};
-    const float mid = (float)(p->clip.x0 + p->clip.x1) * .5f, my = (float)(p->clip.y0 + p->clip.y1) * .5f, wide = (float)(p->clip.x1 - p->clip.x0) * .5f, high = (float)(p->clip.y1 - p->clip.y0) * .5f;
-    uint32_t r = SPLIT.at * 2654435761u | 1;
-    if (t > 70) {   /* on the glass */
-        const float gone = fmaxf(0, (t - 480) / (AG_RAM_MS - 480));
-        for (int k = 0; k < 26; k++) {
-            r ^= r << 13, r ^= r >> 17, r ^= r << 5;
-            const float a = 6.2832f * (float)(r & 1023) / 1024, q = .64f + .42f * (float)(r >> 10 & 255) / 255, size = (2 + 10 * (float)(r >> 18 & 63) / 63 * (float)(r >> 24 & 15) / 15) * big;
-            if ((float)(r >> 28) / 16 < gone) continue;
-            const float out = 1 - expf(-(t - 70) / 45), run = fmaxf(0, t - 220) * .013f * size * .35f;
-            const float x = cx + (mid + cosf(a) * q * wide - cx) * out, y = cy + (my + sinf(a) * q * high - cy) * out + run;
-            const uint32_t c = r >> 9 & 1 ? 0xff8e0a08u : 0xffb8140eu;
-            const int s = (int)(size * (t < 150 ? 1.35f : 1)) + 1;
-            for (int j = -s; j <= s; j++) {   /* round, with a tail where it runs */
-                const int w = (int)sqrtf((float)(s * s - j * j));
-                block(p, (int)x - w, (int)y + j, 2 * w + 1, 1, c);
-            }
-            if (run > 1) block(p, (int)x - (s > 2), (int)(y - run), 1 + (s > 2), (int)run, 0xff780806u);
-            if (s > 2) block(p, (int)x - s / 2, (int)y - s / 2, 1 + s / 3, 1 + s / 3, 0xffe84a38u);
-            keep(g, fit(p, (ad_box){(int)x - s - 1, (int)(y - run) - s - 1, (int)x + s + 2, (int)y + s + 2}), &all);
-        }
-    }
-    const float half = 165 * big;
-    if (t > 40 && t < 420) {   /* what the teeth throw off: out of the cut, both ways, and towards you */
-        const float s = (t - 40) * .001f;
-        for (int k = 0; k < 44; k++) {
-            r ^= r << 13, r ^= r >> 17, r ^= r << 5;
-            const float along = ((float)(r & 255) / 128 - 1) * half * .55f, way = r >> 8 & 1 ? 1 : -1, fast = 160 + (float)(r >> 9 & 511), late = (float)(r >> 18 & 63) * .0014f, u = s - late;
-            if (u <= 0 || (float)(r >> 24 & 63) / 64 < (t - 260) / 160) continue;
-            const float x = cx + CUT_X * along + way * CUT_Y * fast * u + along * 2.2f * u, y = cy + CUT_Y * along - way * CUT_X * fast * u + 520 * u * u;
-            const bool spark = k % 5 == 0 && t < 230;
-            const int z = spark ? 2 : 1 + (int)((float)(1 + (r >> 30)) * (1 + 3.2f * u));
-            block(p, (int)x, (int)y, z, z, spark ? 0xffffe070u : r >> 28 & 1 ? 0xffa80f0bu : 0xffd02418u);
-            drops = ad_join(drops, fit(p, (ad_box){(int)x, (int)y, (int)x + z, (int)y + z}));
-        }
-        keep(g, drops, &all);
-    }
-    ad_box cut = {0, 0, 0, 0};
-    if (t < 260) stroke_of(p, cx, cy, -CUT_X, -CUT_Y, half, -14, 15 * big * (1 - fmaxf(0, t - 110) / 150), fmaxf(0, (t - 90) / 170), fminf(1, t / SPLIT_HOLD), &cut);
-    keep(g, cut, &all);
+static ad_box melee(ar_game *g, uint32_t ms, const ad_plane *whole) {   /* 10.9: only his own two halves. The blood is Doom's, and flies about in the room (blood()) */
+    ad_box all = {0, 0, 0, 0};
     halves(g, ms, whole, &all);
     return all;
 }
@@ -999,6 +941,7 @@ static void blood(ar_game *g, int i, uint32_t ms, float across, float down, int 
     ag_monster *m = &g->m[i];
     const frame_t f = frame_of(g, i, ms);
     const float *o = f.o;
+    if (dm_has.blood) n = n > 10 ? 5 + n / 6 : n > 3 ? 4 : n;   /* one picture says more than five cubes */
     while (n--) {
         bit_t *b = bit_new();
         for (int k = 0; k < 3; k++) {
@@ -1006,6 +949,11 @@ static void blood(ar_game *g, int i, uint32_t ms, float across, float down, int 
             b->v[k] = m->mu * (o[k] * (.2f + .6f * chance(g)) + m->side[k] * (chance(g) - .5f) * 2 + g->up[k] * (chance(g) * 1.6f - .2f));
         }
         b->size = m->mu * (.018f + .018f * chance(g)), b->c = RED[dice(g) & 3], b->at = ms, b->life = (uint16_t)(350 + dice(g) % 350), b->kind = BIT_BLOOD, b->mon = (int16_t)i, b->on = true;
+        if (dm_has.blood) {   /* a spray: out of him to all sides and up, and down again in an arc, some of it onto the wall behind him */
+            const float a = 6.2832f * chance(g), q = .5f + 1.5f * chance(g);
+            for (int k = 0; k < 3; k++) b->v[k] = m->mu * (m->side[k] * cosf(a) * q + g->up[k] * (.9f + sinf(a) * q) + o[k] * (chance(g) * 1.5f - .9f));
+            b->size = m->mu * (.10f + .10f * chance(g)), b->life = (uint16_t)(520 + dice(g) % 380);
+        }
     }
 }
 static void fire(ar_game *g, uint32_t ms, const float at[3], int mon) {
@@ -1221,6 +1169,11 @@ static void bits_step(ar_game *g, uint32_t ms, uint32_t dt) {
         if (!b->on) continue;
         if (ms - b->at >= b->life) { b->on = false; continue; }
         const bool light = b->kind == BIT_FIRE || b->kind == BIT_EMBER;
+        if (b->kind == BIT_STAIN) {   /* it runs, slower and slower */
+            const float slow = g->m[b->mon].mu * .10f * t * fmaxf(0, 1 - (float)(ms - b->at) / 900);
+            for (int k = 0; k < 3; k++) b->p[k] -= g->up[k] * slow;
+            continue;
+        }
         const float mu = b->mon >= 0 && !(light && b->kind == BIT_FIRE) ? g->m[b->mon].mu : g->unit;   /* a small monster is a small world of its own; an explosion is not */
         const float pull = (b->kind == BIT_EMBER ? -.55f : light ? -.5f : b->kind == BIT_GIB ? 5.2f : 7) * mu * t, drag = light ? fmaxf(0, 1 - (b->kind == BIT_EMBER ? 1.6f : 4.5f) * t) : 1;
         for (int k = 0; k < 3; k++) b->v[k] = b->v[k] * drag - g->up[k] * pull, b->p[k] += b->v[k] * t;
@@ -1233,6 +1186,11 @@ static void bits_step(ar_game *g, uint32_t ms, uint32_t dt) {
             float o[3], d = 0, v = 0;
             side_of(g, m, o);
             for (int k = 0; k < 3; k++) d += (b->p[k] - m->home[k]) * o[k], v += b->v[k] * o[k];
+            if (b->kind == BIT_BLOOD && dm_has.blood && d < .01f * g->unit && v < 0) {
+                for (int k = 0; k < 3; k++) b->p[k] += o[k] * (.01f * g->unit - d);
+                b->kind = BIT_STAIN, b->at = ms, b->life = (uint16_t)(1600 + dice(g) % 1400);
+                continue;
+            }
             if (d < b->size * .5f && v < 0)
                 for (int k = 0; k < 3; k++) b->p[k] += o[k] * (b->size * .5f - d), b->v[k] = (b->v[k] - 1.4f * v * o[k]) * .75f;
         }
@@ -1279,9 +1237,23 @@ static ad_box draw_bits(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_pl
         const bit_t *b = &BIT[i];
         if (!b->on || (b->mon >= 0 && g->m[b->mon].wall != g->wall)) continue;
         const float q = (float)(ms - b->at) / (float)b->life;
+        if ((b->kind == BIT_BLOOD || b->kind == BIT_STAIN) && dm_has.blood) {   /* Doom's own three pictures of it: a splash, then drops */
+            const float z = pose->R[6] * b->p[0] + pose->R[7] * b->p[1] + pose->R[8] * b->p[2] + pose->t[2];
+            float x, y;
+            if (z < .25f * g->unit || !ar_project(&g->lens, pose, b->p, &x, &y)) continue;
+            const int k = b->kind == BIT_STAIN ? (q < .75f ? 0 : q < .9f ? 1 : 2) : q < .45f ? 0 : q < .75f ? 1 : 2, id = FD_BLUD + k;
+            const float zoom = fminf(60, b->size * g->lens.fx / z) / (float)fd_img[FD_BLUD].w;   /* never a big one in your face */
+            const int w = (int)((float)fd_img[id].w * zoom + .5f), h = (int)((float)fd_img[id].h * zoom + .5f);
+            if (w < 1 || h < 1) continue;
+            const ad_box a = fd_blit(p, id, (int)(x + g->ox) - w / 2, (int)(y + g->oy) - h / 2, w, h, 0);
+            if (a.x1 <= a.x0 || a.y1 <= a.y0) continue;
+            const int c = (a.x0 - p->clip.x0) * BINS / (p->clip.x1 - p->clip.x0);
+            bin[c] = ad_join(bin[c], a);
+            continue;
+        }
         static const uint32_t HOT[8] = {0xfffffbe0, 0xffffdc5c, 0xffffb832, 0xffff8e1c, 0xfff8620e, 0xffc93409, 0xff5a1c10, 0xff2c2422};
         static const uint32_t EMB[8] = {0xffffffff, 0xfffff3b0, 0xffffdb6a, 0xffffb63a, 0xffff8a1e, 0xffee5a10, 0xffb02a08, 0xff5a1408};
-        static const float MOST[4] = {9, 13, 5, 3.4f};   /* no big blocks in your face */
+        static const float MOST[5] = {9, 13, 5, 3.4f, 5};   /* no big blocks in your face */
         uint32_t c = b->c;
         float size = b->size;
         if (b->kind == BIT_EMBER) {
@@ -2162,6 +2134,7 @@ static void side_step(ar_game *g, int i, uint32_t ms, uint32_t dt) {
     if (sky_hide(g, i) || (gone && !m->drop_at)) { m->vis = 0; return; }
     m->sight += m->sight < 6;
     if (m->sight < 3) return;
+    if (m->vis <= 0 && g->hold_side) return;
     if (m->vis <= 0 && !gone) {
         if (!m->shown_at || ms - m->shown_at > AG_AWAY_MS) come(m);
         float X[3];
@@ -2212,9 +2185,9 @@ static void look_at_you(const ar_game *g, ag_monster *m, const ar_se3 *pose, con
     if (l < .15f * g->unit) return;   /* right under or over it: no way to tell */
     const float r[3] = {(u[1] * c[2] - u[2] * c[1]) / l, (u[2] * c[0] - u[0] * c[2]) / l, (u[0] * c[1] - u[1] * c[0]) / l};
     const float co = r[0] * s[0] + r[1] * s[1] + r[2] * s[2], si = (c[0] * s[0] + c[1] * s[1] + c[2] * s[2]) / l;   /* how far it still has to turn */
-    const float a = atan2f(si, co), most = turn_speed(g, m) * (float)(dt < 100 ? dt : 100) * .001f;
+    const float a = atan2f(si, co), most = turn_speed(g, m) * (float)(dt < 100 ? dt + 1 : 100) * .001f;
     const bool new_here = !m->turn_ms || m->turn_ms < m->born;
-    const float left = !new_here ? (a > most ? a - most : a < -most ? a + most : 0) : 0, cs = cosf(left), sn = sinf(left);
+    const float left = !new_here && most < 1e3f ? (a > most ? a - most : a < -most ? a + most : 0) : 0, cs = cosf(left), sn = sinf(left);
     for (int k = 0; k < 3; k++) s[k] = r[k] * cs + c[k] / l * sn;
     m->turn_ms = ms ? ms : 1, m->turning = fabsf(left) > .12f;
     if (!m->alive) return;   /* he burns the way he stood */
@@ -2558,7 +2531,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         /* it beams in where you can see it: once its middle is in the picture. A short absence only fades back */
         const float mx = (at[i].fx + at[i].hx) * .5f, my = (at[i].fy + at[i].hy) * .5f;
         bool outside=mx<p->clip.x0 || mx>=p->clip.x1 || my<p->clip.y0 || my>=p->clip.y1;
-        if(outside && m->vis<=0) continue;
+        if((outside || g->hold) && m->vis<=0) continue;
         if(m->actor && outside) {
             m->wind_at=m->burst=0;
             m->fire_at=ms+400;

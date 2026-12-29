@@ -160,12 +160,22 @@ static bool chol_solve(double *A, double *b, int n) {   /* A n x n, symmetric po
 }
 
 /* ------------------------------------------------------------------ lens */
+static float bent(const ar_lens *l, float t) { const float q = t * t; return t * (1 + q * (l->k[0] + q * (l->k[1] + q * (l->k[2] + q * l->k[3])))); }
+static float steep(const ar_lens *l, float t) { const float q = t * t; return 1 + q * (3 * l->k[0] + q * (5 * l->k[1] + q * (7 * l->k[2] + q * 9 * l->k[3]))); }
 static bool lens_px(const ar_lens *l, const float *x, float *u, float *v) {
     const float r = sqrtf(x[0] * x[0] + x[1] * x[1]);
     if (x[2] <= 0 && r < 1e-6f) return false;
-    const float th = atan2f(r, x[2]), t2 = th * th;
+    const float th = atan2f(r, x[2]);
     if (th > 1.45f) return false;
-    const float d = th * (1 + t2 * (l->k[0] + t2 * (l->k[1] + t2 * (l->k[2] + t2 * l->k[3])))), s = r > 1e-6f ? d / r : 1 / x[2];
+    float d = bent(l, th);
+    /* 10.9: beyond the edge of the glass the curve is only a guess, and 4-1's turns back at 77 degrees: whatever went out at the side came to a stop just past it and hung on there.
+     * From where it flattens it goes on straight. Inside the picture nothing changes */
+    if (th > .9f && steep(l, th) < .45f) {
+        float a = .9f, b = th;
+        for (int i = 0; i < 12; i++) { const float m = (a + b) * .5f; if (steep(l, m) < .45f) b = m; else a = m; }
+        d = bent(l, a) + .45f * (th - a);
+    }
+    const float s = r > 1e-6f ? d / r : 1 / x[2];
     *u = l->fx * x[0] * s + l->cx, *v = l->fy * x[1] * s + l->cy;
     return true;
 }
