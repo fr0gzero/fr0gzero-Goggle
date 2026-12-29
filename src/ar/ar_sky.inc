@@ -317,13 +317,17 @@ static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
 }
 static ad_box fog(const ad_plane *p, float t, float x, float y, int size);
 /* one thing to pick up, as big as it is: metres across. Nothing is written under it, everybody knows what these are */
+static int thing_looks(int what, int arg, bool box, float *wide) {   /* its picture, and how wide it is, metres */
+    *wide = .26f;
+    if (what == GIFT_GUN) return *wide = .52f, fd_weapon(arg);
+    if (what == GIFT_HEALTH) return *wide = .27f, FD_MEDIA0;
+    if (what == GIFT_RAGE) return *wide = .27f, FD_PSTRA0;
+    if (arg < AG_POOLS) return *wide = box ? .27f : .2f, (box ? FD_SBOXA0 : FD_SHELA0) + arg;
+    return FD_BPAKA0;
+}
 static ad_box thing(const ad_plane *p, int what, int arg, bool box, float x, float y, float metre, uint32_t ms) {
-    int pic = FD_BPAKA0;
-    float wide = .26f;
-    if (what == GIFT_GUN) pic = fd_weapon(arg), wide = .52f;
-    else if (what == GIFT_HEALTH) pic = FD_MEDIA0, wide = .27f;
-    else if (what == GIFT_RAGE) pic = FD_PSTRA0, wide = .27f;
-    else if (arg < AG_POOLS) pic = (box ? FD_SBOXA0 : FD_SHELA0) + arg, wide = box ? .27f : .2f;
+    float wide;
+    const int pic = thing_looks(what, arg, box, &wide);
     const int w = (int)fminf(230, fmaxf(what == GIFT_GUN ? 26 : 13, wide * metre)), h = (w * fd_img[pic].h + fd_img[pic].w / 2) / fd_img[pic].w;
     return fd_blit(p, pic, (int)x - w / 2, (int)(y + 2.5f * sinf((float)ms * .005f)) - h / 2, w, h, 0);
 }
@@ -340,7 +344,7 @@ static void stores_draw(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_pl
         const float metre = g->lens.fx * g->unit / fmaxf(.05f, pose->R[6] * X[0] + pose->R[7] * X[1] + pose->R[8] * X[2] + pose->t[2]);
         const uint32_t new_ = ms - s->place[i].since;
         ad_box a = {0};
-        if (new_ > 260) a = thing(p, s->place[i].what, s->place[i].arg, true, u + g->ox, v + g->oy, metre, ms);
+        if (new_ > 260 && !wall_thing(g, m, s->place[i].what, s->place[i].arg, true, X, pose, p, ms, &a)) a = thing(p, s->place[i].what, s->place[i].arg, true, u + g->ox, v + g->oy, metre, ms);
         if (new_ < 700) a = ad_join(a, fog(p, (float)new_ / 700, u + g->ox, v + g->oy, (int)fminf(200, .5f * metre)));
         keep(g, a, all);
     }

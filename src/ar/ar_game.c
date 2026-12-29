@@ -663,6 +663,7 @@ static void draw_ammo(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     text(p,a,x+49-text_w(a,3)/2,y+5,3,0xffffbc78u);
     keep(g,g->hud_box[2]=b,all);
 }
+static bool wall_thing(ar_game *g, const ag_monster *m, int what, int arg, bool box, const float X[3], const ar_se3 *pose, const ad_plane *p, uint32_t ms, ad_box *b);
 #include "ar_sky.inc"
 static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) {
     if (g->sky.on) sky_hud(g, ms, p, all);
@@ -767,6 +768,7 @@ static void drops_step(ar_game *g, uint32_t ms) {
         g->over_at = ms ? ms : 1, say(g, AGE_OVER);
 }
 static ad_box thing(const ad_plane *p, int what, int arg, bool box, float x, float y, float metre, uint32_t ms);
+static int thing_looks(int what, int arg, bool box, float *wide);
 static ad_box fog(const ad_plane *p, float t, float x, float y, int size) {   /* the teleport fog, t: 0..1. All its pictures at the same scale: the last ones are only a spark */
     const int id = FD_TFOGA0 + (t < 0 ? 0 : t > .99f ? 9 : (int)(t * 10)), w = size * fd_img[id].w / fd_img[FD_TFOGA0].w, h = size * fd_img[id].h / fd_img[FD_TFOGA0].w;
     return w > 0 && h > 0 ? fd_blit(p, id, (int)x - w / 2, (int)y - h / 2, w, h, 0) : (ad_box){0, 0, 0, 0};
@@ -782,6 +784,11 @@ static ad_box draw_drops(ar_game *g, uint32_t ms, const ar_se3 *pose, int wall, 
         const float metre = g->lens.fx * g->unit / fmaxf(.05f, pose->R[6] * X[0] + pose->R[7] * X[1] + pose->R[8] * X[2] + pose->t[2]);
         if (m->treat && !m->drop_seen) say(g, AGE_BEAM);
         m->drop_seen = ms ? ms : 1;
+        ad_box flat = {0, 0, 0, 0};
+        if (wall_thing(g, m, m->actor ? m->item : m->drops == AG_HEALTH ? GIFT_HEALTH : GIFT_AMMO, m->item == GIFT_GUN ? m->arg : (int)m->drops, !m->actor || m->drops == AG_BULLET, X, pose, p, ms, &flat)) {
+            keep(g, flat, &used);
+            continue;
+        }
         keep(g, thing(p, m->actor ? m->item : m->drops == AG_HEALTH ? GIFT_HEALTH : GIFT_AMMO, m->item == GIFT_GUN ? m->arg : (int)m->drops, !m->actor || m->drops == AG_BULLET, u + g->ox, v + g->oy, metre, ms), &used);
     }
     return used;
@@ -1837,7 +1844,8 @@ static bool dm_flat(const ar_game *g, const ar_se3 *pose, const float X[3], cons
         const float (*q)[2] = (const float(*)[2])f.q;
         const float e0 = hypotf(q[1][0] - q[0][0], q[1][1] - q[0][1]), e1 = hypotf(q[2][0] - q[1][0], q[2][1] - q[1][1]), e2 = hypotf(q[3][0] - q[2][0], q[3][1] - q[2][1]), e3 = hypotf(q[0][0] - q[3][0], q[0][1] - q[3][1]);
         const float bent = fmaxf(fabsf(e0 - e2) / (e0 + e2), fabsf(e1 - e3) / (e1 + e3));
-        hold = fmaxf(1 - step(.52f, .95f, d / g->unit / fmaxf(.6f, fminf(1.2f, m->tall / g->unit))), step(.34f, .58f, bent));
+        if (!m->through) hold = 0;   /* 11.4: on a wall he stays on it, close up and from the side too */
+        else hold = fmaxf(1 - step(.52f, .95f, d / g->unit / fmaxf(.6f, fminf(1.2f, m->tall / g->unit))), step(.34f, .58f, bent));
     } else if (z > 1.2f * g->unit) return false;   /* seen edge on, from far off */
     if (hold <= 0) *near = f;
     else if (hold >= 1) *near = up_;
@@ -1990,6 +1998,53 @@ static void dm_card(ar_game *g, const vx_frame *v, const ad_flat *front, const a
     if (!cd_place(c, &pic, M[0], back && back->ok ? M[1] : NULL, clip, tone, thin)) return;
     g->ncard++;
     *b = ad_join(*b, (ad_box){c->x0 / 2, c->y0 / 2, (c->x1 + 1) / 2, (c->y1 + 1) / 2});
+}
+/* 11.4: what there is to pick up hangs flat on its wall, a hand's breadth out and as thick as it would be, and stays that way wherever you look from. In a doorway it goes on facing you */
+static const vx_frame *thing_pic(int id) {
+    enum { N = 24 };
+    static struct { int id; vx_frame f; uint32_t pal[256]; uint8_t *ix; } T[N];
+    static int n;
+    for (int i = 0; i < n; i++) if (T[i].id == id) return T[i].ix ? &T[i].f : NULL;
+    if (n >= N) return NULL;
+    const fd_pic a = fd_img[id];
+    const int w = a.w, h = a.h;
+    int colours = 1;
+    T[n].id = id;
+    uint8_t *ix = w > 0 && h > 0 && w <= CD_W && h <= CD_H ? calloc(2, (size_t)(w * h)) : NULL;
+    for (int i = 0; ix && i < w * h; i++) {
+        const int q = a.px[i];
+        if (!q) continue;
+        const uint32_t c = fd_pal[q] | 0xff000000u;
+        int k = 1;
+        while (k < colours && T[n].pal[k] != c) k++;
+        if (k == colours) { if (colours == 256) k = 255; else T[n].pal[colours++] = c; }
+        ix[i] = (uint8_t)k;
+    }
+    if (ix) {
+        cd_rim(ix, w, h, 3, ix + w * h);
+        T[n].ix = ix, T[n].f = (vx_frame){.w = w, .h = h, .ix = ix, .rim = ix + w * h, .k = 1.f / (float)h, .bx = .5f - .5f * (float)w / (float)h, .by = 0, .pal = T[n].pal};
+    }
+    return n++, ix ? &T[n - 1].f : NULL;
+}
+static bool wall_thing(ar_game *g, const ag_monster *m, int what, int arg, bool box, const float X[3], const ar_se3 *pose, const ad_plane *p, uint32_t ms, ad_box *b) {
+    if (m->through || m->turns || m->spot == 5) return false;
+    float wide, r[3], u[3], o[3], P[2][3], z = 0;
+    const vx_frame *v = thing_pic(thing_looks(what, arg, box, &wide));
+    if (!v || g->ncard >= AG_CARDS) return false;
+    face(g, m, r, u, o);
+    for (int k = 0; k < 3; k++) z += (-(pose->R[k] * pose->t[0] + pose->R[3 + k] * pose->t[1] + pose->R[6 + k] * pose->t[2]) - X[k]) * o[k];
+    if (z < 0) return true;   /* from behind its wall there is nothing to see */
+    float at = 0;
+    for (int k = 0; k < 3; k++) at += X[k] * o[k];   /* so far out it is now: the wall itself is at 0 */
+    const float tall = wide * (float)v->h / (float)v->w * g->unit, front = fminf(.075f * g->unit, .6f * (z + at)), thick = fminf(.045f * g->unit, front * .7f), bob = .008f * g->unit * sinf((float)ms * .004f);
+    for (int q = 0; q < 2; q++)
+        for (int k = 0; k < 3; k++) P[q][k] = X[k] + o[k] * (front - (q ? thick : 0) - at) + g->up[k] * (bob - tall * .5f);
+    const ad_flat near = ad_place_flat(&g->lens, g->ox, g->oy, pose, P[0], r, u, tall), far = ad_place_flat(&g->lens, g->ox, g->oy, pose, P[1], r, u, tall);
+    if (!near.ok) return false;
+    static uint32_t tone[3][256];
+    lit_by(tone[0], v->pal, 256), lit_by(tone[1], v->pal, 133), lit_by(tone[2], v->pal, 82);
+    dm_card(g, v, &near, far.ok ? &far : NULL, p, (const uint32_t(*)[256])tone, 16, b);
+    return true;
 }
 /* the prop guards are nearer than anybody in the room: what he has there goes again */
 static void behind_props(const ar_game *g, const ad_plane *p, ad_box b) {

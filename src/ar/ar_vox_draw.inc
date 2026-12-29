@@ -16,7 +16,9 @@ static void vox_dress(const ar_game *g, int i) {   /* is there a body for him? O
     const ag_monster *m = &g->m[i];
     struct vox_view *q = &VIEW[i];
     vox_first = g->m;
-    const char *who = is_card(m) && models[m->actor][0] ? vox_plays(m->actor) : NULL;
+    /* fr0g, 29 Dec: "anything that's on a wall should be a sprite with some depth aligned to the wall". Bodies are for doorways, gaps and the boss: what you can pass through or fly round */
+    const bool body = m->through || m->turns || m->spot == 5;
+    const char *who = body && is_card(m) && models[m->actor][0] ? vox_plays(m->actor) : NULL;
     if (q->w && who && !memcmp(q->w->h.who, who, 4)) return;
     if (m->vis > 0 && !q->w) return;
     const int n = atomic_load_explicit(&vox_n, memory_order_acquire);

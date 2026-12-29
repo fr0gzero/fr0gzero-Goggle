@@ -6,7 +6,8 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 - **Drawn in step with the screen.** The goggles read which row the display is sending out, start each drawing just early enough, and hand it over right before the next picture begins. `beam 0` in the room file goes back to the camera's beat
 - **The tracker takes about half the time**, measured on a model of the processor: whole-number corner work, and the full search in slices
-- **Solid monsters**, when the file for them is on the card. Without it everything looks as before
+- **Solid monsters in doorways, gaps and under the box**: the voxel models of Cheello's Voxel Doom, when the file for them is on the card. The file isn't part of any download
+- **What is on a wall stays on it.** Monsters, weapons, ammo and medikits there are flat pictures with some thickness, in line with the wall from wherever you look
 - The colours are no longer copied for black sheets
 - The newest HDZero source is in: PAL analog, band switching over ELRS, formatting the card
 
