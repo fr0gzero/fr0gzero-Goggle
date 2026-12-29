@@ -29,7 +29,6 @@
 
 #include "fr0g_hud_int.h"
 #include "fr0g_race_ui.h"
-#include "fr0g_strip.h"
 #include "../ar/ar_share.h"   // AR_AIM_Y
 #include "fr0g_reticle.h"   // 6.8: the centre reticle
 
@@ -172,7 +171,7 @@ typedef struct {
     int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
     uint32_t isl_seen, bc_seen, rp_seen;
-    lv_obj_t *race, *strip, *xhair;   // 5.4: a tiny dot at the centre of the picture
+    lv_obj_t *race, *xhair;   // 5.4: a tiny dot at the centre of the picture
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
@@ -2269,7 +2268,6 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     cab_create(fhd, R), cab_show(fhd, false);   // 7.0
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
-    u->strip = strip_create(R, u->SW, u->SH, u->s);   // 11.5
     u->race = race_create(R, u->SW, u->SH, u->s);   // 11.4
     menu_make(&u->menu, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
@@ -2851,7 +2849,6 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         u->dos.theme = arc_on ? "RETRO" : "APEX";
         const bool bt_on = dos_tick(&u->dos, ms, BOOT.show && menu_boot != BOOT.ms0, BOOT.ms0, core_c) && !quiet;
         race_draw(u->race, ms, armed, bt_on);
-        strip_draw(u->strip, ms, armed, bt_on || fight || (fr0g_ar_on() && !fr0g_ar_off()));   // under the picture only while there is no game there: Doom has its own windows in that place
         menu_draw(&u->menu, ms);
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));

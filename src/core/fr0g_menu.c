@@ -50,8 +50,7 @@ static const struct {
     [MN_POPUP] = {"split", {"1.5 S", "2.5 S", "4 S"}, {"HOW LONG A CHECKPOINT'S TIME STAYS UP"}, 3, 1},
     [MN_CROSS] = {"crosshair", {"OFF", "ON"}, {"THE CROSS IN THE MIDDLE WHEN YOU AREN'T SHOOTING"}, 2, 1},
     [MN_TIMER] = {"timer", {"OFF", "2 MIN", "3 MIN", "4 MIN", "5 MIN", "6 MIN", "8 MIN"}, {"BEEPS WHEN YOU HAVE BEEN IN THE AIR THIS LONG"}, 7, 0},
-    [MN_LOWV] = {"lowv", {"NORMAL", "EARLIER", "EARLIEST"}, {"WHEN THE QUAD'S BATTERY IS CALLED LOW", "0.1 V A CELL SOONER", "0.2 V A CELL SOONER"}, 3, 0},
-    [MN_STRIP] = {"strip", OFF_ON, {"TIME, HEIGHT, G, BATTERY AND LINK UNDER THE PICTURE"}, 2, 1}};
+    [MN_LOWV] = {"lowv", {"NORMAL", "EARLIER", "EARLIEST"}, {"WHEN THE QUAD'S BATTERY IS CALLED LOW", "0.1 V A CELL SOONER", "0.2 V A CELL SOONER"}, 3, 0}};
 static const int TIMER_S[7] = {0, 120, 180, 240, 300, 360, 480};
 
 // ---- the goggles' own settings: the same ones as in HDZero's pages, kept where those keep them
@@ -161,7 +160,7 @@ static const struct { const char *name; uint8_t up; line_t l[MENU_LINES + 1]; } 
         {K_WIPE, 0, "NEW COURSE", "FORGETS THIS COURSE AND ITS TIMES"}}},
     [PG_TIMES] = {"BEST TIMES", PG_RACE, {BACK, {K_INFO, 10, "1", 0}, {K_INFO, 11, "2", 0}, {K_INFO, 12, "3", 0}, {K_INFO, 13, "4", 0}, {K_INFO, 14, "5", 0}, {K_INFO, 15, "CHECKPOINTS", 0}, {K_INFO, 16, "BEST POSSIBLE", 0}}},
     [PG_FLIGHT] = {"FLIGHT", PG_HOME, {BACK, {K_OPT, MN_TIMER, "FLIGHT TIMER", 0}, {K_OPT, MN_LOWV, "LOW BATTERY CALL", 0}}},
-    [PG_HUD] = {"HUD", PG_HOME, {BACK, {K_OPT, MN_THEME, "THEME", 0}, {K_OPT, MN_CROSS, "CROSSHAIR", 0}, {K_OPT, MN_STRIP, "FLIGHT STRIP", 0}, {K_OPT, MN_SLIM, "HUD IN A FIGHT", 0}}},
+    [PG_HUD] = {"HUD", PG_HOME, {BACK, {K_OPT, MN_THEME, "THEME", 0}, {K_OPT, MN_CROSS, "CROSSHAIR", 0}, {K_OPT, MN_SLIM, "HUD IN A FIGHT", 0}}},
     [PG_SCREEN] = {"SCREEN", PG_HOME, {BACK, {K_SYS, SY_OLED, "SCREEN BRIGHTNESS", 0}, {K_SYS, SY_BRIGHT, "PICTURE BRIGHTNESS", 0}, {K_SYS, SY_CONTRAST, "CONTRAST", 0}, {K_SYS, SY_COLOUR, "COLOUR", 0}, {K_SYS, SY_DARK, "SCREEN OFF AFTER", 0}}},
     [PG_REC] = {"RECORDING", PG_HOME, {BACK, {K_SYS, SY_REC, "START", 0}, {K_SYS, SY_QUAL, "QUALITY", 0}, {K_SYS, SY_SOUND, "SOUND", 0}, {K_INFO, IN_CARD, "CARD SPACE LEFT", 0}}},
     [PG_GOGGLES] = {"GOGGLES", PG_HOME, {BACK, {K_SYS, SY_FAN, "FAN", 0}, {K_SYS, SY_VOLT, "BATTERY LOW AT", 0}, {K_SYS, SY_ALARM, "BATTERY WARNING", 0}, {K_INFO, IN_BATT, "BATTERY NOW", 0}, {K_INFO, IN_HEAT, "HEAT", 0}}},
@@ -260,7 +259,7 @@ static void *io_run(void *arg) {
     if (io_save)
         mkdir("/mnt/extsd/fr0g", 0755);
     for (int i = 0; i < MN_ROWS; i++) {
-        const char *part = i == MN_THEME || i == MN_CROSS || i == MN_STRIP ? "hud" : i == MN_TIMER || i == MN_LOWV ? "flight" : "game";
+        const char *part = i == MN_THEME || i == MN_CROSS ? "hud" : i == MN_TIMER || i == MN_LOWV ? "flight" : "game";
         if (io_save) {
             ini_putl(part, OPT[i].key, io_v[i], THEME_FILE);
             continue;

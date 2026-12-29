@@ -1,4 +1,4 @@
-// Plates and letters painted straight into the picture LVGL is putting together. For fr0g_race_ui.c and fr0g_strip.c
+// Plates and letters painted straight into the picture LVGL is putting together. For fr0g_race_ui.c
 enum { INK = 0xF2F4F7, FAINT = 0x7C8391, C_RED = 0xFF2A3A, C_GRN = 0x2FE28A, C_YEL = 0xFFD23F, C_PUR = 0xB05CFF, C_CYA = 0x35C6FF, PLATE = 0x131519, DEEP = 0x0C0D10 };
 typedef struct { lv_color_t *p; int x0, y0, x1, y1, w; } brush;   // where we may paint, on the screen's own numbers
 static lv_color_t rgb(uint32_t c) {

@@ -9,7 +9,6 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 - The motion sensor is read once a second instead of a hundred times, unless head tracking is on
 - **The sticks are always on screen**, in a fight too, 30 times a second there and 60 otherwise
 - The lap clock runs 60 times a second, twice as often
-- **Flight strip** under the picture when no game is on: time since take-off, height, G, cell and link. When the numbers stop coming it says SIGNAL LOST and for how long, instead of leaving old ones up
 
 ## 11.4 (test build)
 
