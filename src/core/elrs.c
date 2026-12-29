@@ -35,6 +35,7 @@
 #include "ui/page_scannow.h"
 #include "ui/page_version.h"
 #include "ui/ui_main_menu.h"
+#include "util/system.h"
 
 static mspState_e input_state;
 static uint16_t offset;
