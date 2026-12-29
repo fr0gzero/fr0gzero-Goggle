@@ -181,7 +181,10 @@ static void *grab_proc(void *arg) {
                 for (int r = 5 + T.proved; r < PH && same; r += 90) {
                     uint8_t row[PW];
                     memcpy(row, y + r * stride + PX, PW);
-                    same = !memcmp(row, T.buf[slot] + r * PW, PW);
+                    for (int x = 0; x < PW && same; x++) {   // the engine keeps to video's own range, 16 to 235; the tracker doesn't mind
+                        const int was = row[x] < 16 ? 16 : row[x] > 235 ? 235 : row[x], is = T.buf[slot][r * PW + x], d = was - is;
+                        same = d >= -1 && d <= 1;
+                    }
                 }
                 T.proved++;
                 if (!same)
@@ -424,7 +427,7 @@ void ar_tap_start(int viDev, int viChn) {
     }
     memset(&T, 0, sizeof(T));
     T.dev = viDev, T.chn = c, T.fresh = T.busy = -1;
-    T.engine = g2d_open(T.fast, 3, PW * PH);
+    T.engine = g2d_open(T.fast, 3, PW * PH * 3 / 2);
     for (int i = 0; i < 3; i++)
         T.buf[i] = T.engine ? T.fast[i].v : calloc(1, PW * PH);
     T.gap = calloc(NS, 4), T.copy = calloc(NS, 4), T.wait = calloc(NS, 4), T.work = calloc(NS, 4);
