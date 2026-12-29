@@ -327,8 +327,12 @@ static void centred(const race_t *o, card *c, int y, int h) {
     c->w = S(24) + long_(o->mid, c->a) + (c->b[0] ? S(16) + long_(o->big, c->b) : 0) + S(24) + tail;
     c->x = o->W / 2 - c->w / 2;
 }
-static void delta_text(char *t, size_t n, int32_t d) {
+static void delta_text(char *t, size_t n, int32_t d, bool fine) {
     const uint32_t a = (uint32_t)(d < 0 ? -d : d);
+    if (fine) {
+        snprintf(t, n, "%c%u.%03u", d < 0 ? '-' : '+', (unsigned)(a / 1000), (unsigned)(a % 1000));
+        return;
+    }
     snprintf(t, n, "%c%u.%02u", d < 0 ? '-' : '+', (unsigned)(a / 1000), (unsigned)(a % 1000 / 10));
 }
 static float ease(float x) { return x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) * (1 - x) * (1 - x); }
@@ -414,7 +418,7 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
             time_text(c->b, sizeof c->b, e->split, e->what == RE_LAP ? 3 : 2);
             c->c = e->purple || e->best ? C_PUR : e->known ? e->delta <= 0 ? C_GRN : C_RED : INK, c->c2 = c->c;
             if (e->known)
-                delta_text(c->d, sizeof c->d, e->delta), c->c2 = e->delta <= 0 ? e->best || e->purple ? C_PUR : C_GRN : C_RED;
+                delta_text(c->d, sizeof c->d, e->delta, e->what == RE_LAP), c->c2 = e->delta <= 0 ? e->best || e->purple ? C_PUR : C_GRN : C_RED;
             else if (e->what == RE_LAP)
                 snprintf(c->d, sizeof c->d, e->place < 0 ? "NO TIME" : "BEST"), c->c2 = e->place < 0 ? C_RED : C_PUR;
             else if (e->what == RE_COURSE)
