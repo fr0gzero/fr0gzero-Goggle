@@ -19,6 +19,9 @@
 #include "fr0g_ar_cowl.h"
 #include "fr0g_hud_int.h"
 
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -637,6 +640,16 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     if (p1 <= p0)
         return false;
     int a = p0, b = p1;   // where there is HUD in this stretch
+    // most rows are empty from end to end, and this was a sixth of all the main program did: sixteen at a time
+#ifdef __ARM_NEON
+    const uint32x4_t no = vdupq_n_u32(KEY & 0xffffffu), rgb = vdupq_n_u32(0xffffffu);
+#define BLANK16(q) (~vget_lane_u64(vreinterpret_u64_u16(vand_u16(vand_u16(vmovn_u32(vceqq_u32(vandq_u32(vld1q_u32(q), rgb), no)), vmovn_u32(vceqq_u32(vandq_u32(vld1q_u32((q) + 4), rgb), no))), \
+                                                              vand_u16(vmovn_u32(vceqq_u32(vandq_u32(vld1q_u32((q) + 8), rgb), no)), vmovn_u32(vceqq_u32(vandq_u32(vld1q_u32((q) + 12), rgb), no))))), 0) == 0)
+    while (a + 16 <= b && BLANK16(hud + a))
+        a += 16;
+    while (b - 16 >= a && BLANK16(hud + b - 16))
+        b -= 16;
+#endif
     while (a < b && EMPTY(hud[a]))
         a++;
     while (b > a && EMPTY(hud[b - 1]))
