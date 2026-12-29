@@ -2343,17 +2343,15 @@ void ag_hide(ar_game *g) {
         m->vis=m->beam=0;
     }
 }
-/* The hit marker: four short strokes around the crosshair. A hit is white with red ends, a kill is all red, bigger, and stays a little longer. */
-enum { TICK_MS = 200, TICK_KILL_MS = 420 };
-static void stroke(const ad_plane *p, int cx, int cy, int from, int to, int w, uint32_t body, uint32_t tip) {
-    for (int edge = 1; edge >= 0; edge--)   /* the dark edge first, so that it shows on a white wall too */
-        for (int q = 0; q < 4; q++)
-            for (int i = from - edge; i < to + edge; i++)
-                for (int k = -edge; k < w + edge; k++) {
-                    const int x = q & 1 ? cx + i + k : cx - 1 - i - k, y = q & 2 ? cy + i : cy - 1 - i;
-                    if (x < p->clip.x0 || x >= p->clip.x1 || y < p->clip.y0 || y >= p->clip.y1) continue;
-                    p->px[y * p->stride + x] = edge ? 0xff0c0c0cu : i >= to - (to - from + 1) / 3 ? tip : body;
-                }
+/* The hit marker, as Battlefield has it (fr0g, 29 Dec: "too intense, make them subtle"): four thin short lines round the crosshair, there and gone. No edge, no jump.
+ * A kill is the same in a quiet red and stays a moment longer */
+enum { TICK_MS = 110, TICK_KILL_MS = 260 };
+static void stroke(const ad_plane *p, int cx, int cy, int from, int to, uint32_t c) {
+    for (int q = 0; q < 4; q++)
+        for (int i = from; i < to; i++) {
+            const int x = q & 1 ? cx + i : cx - 1 - i, y = q & 2 ? cy + i : cy - 1 - i;
+            if (x >= p->clip.x0 && x < p->clip.x1 && y >= p->clip.y0 && y < p->clip.y1) p->px[y * p->stride + x] = c;
+        }
 }
 static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plane *p, ad_box *all) {
     if (g->kills < g->tick.kills) g->tick.kills = g->kills, g->tick.at = 0;   /* a new run */
@@ -2364,9 +2362,9 @@ static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plan
     g->tick.seen = ms ? ms : 1, g->tick.kills = g->kills;
     const uint32_t s = ms - g->tick.at, len = g->tick.dead ? TICK_KILL_MS : TICK_MS;
     if (!g->tick.at || s >= len || g->down) return;
-    const int cx = (int)(ax + .5f), cy = (int)(ay + .5f), out = s < 50 ? 2 : 0, shut = s * 4 >= len * 3 ? 2 : 0;   /* it snaps in, and goes from the ends */
-    const int from = (g->tick.dead ? 6 : 5) + out, to = from + (g->tick.dead ? 9 : 6) - shut, w = g->tick.dead ? 3 : 2, r = to + w + 2;
-    stroke(p, cx, cy, from, to, w, g->tick.dead ? 0xffff2a1cu : 0xffffffffu, g->tick.dead ? 0xffff2a1cu : 0xffff3b30u);
+    const int cx = (int)(ax + .5f), cy = (int)(ay + .5f), left = (int)(len - s) * 100 / (int)len;   /* the last of it fades: shorter and dimmer */
+    const int from = 4, to = from + (g->tick.dead ? 5 : 4) - (left < 20 ? 2 : left < 40 ? 1 : 0), r = to + 2;
+    stroke(p, cx, cy, from, to, g->tick.dead ? left < 40 ? 0xff963430u : 0xffc8443cu : left < 40 ? 0xffa8a8a8u : 0xffe4e4e4u);
     keep(g, fit(p, (ad_box){cx - r, cy - r, cx + r, cy + r}), all);
 }
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {

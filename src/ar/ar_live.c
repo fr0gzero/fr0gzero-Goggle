@@ -57,14 +57,34 @@ void ar_live_init(ar_live *a, const ar_lens *l, int n, const int *id, const floa
     ar_pose_init(&a->pose, l);
     a->full = *l;
     a->full.fx *= 2, a->full.fy *= 2, a->full.cx = l->cx * 2 + .5f, a->full.cy = l->cy * 2 + .5f;
-    a->n = n < AR_WALL ? n : AR_WALL, a->at = -1;
+    a->n = n < AR_WALL ? n : AR_WALL, a->at = a->box = -1;
     memcpy(a->id, id, sizeof(int) * (size_t)a->n), memcpy(a->X, X, sizeof(float) * 12 * (size_t)a->n);
     for (int i = 0; i < AR_WALL; i++) a->group[i] = i;
+}
+/* how far who stands at this wall is from the crosshair, px of 960: 0 with the crosshair on him, and of two like that the nearer one counts. So the boss right in
+ * front of you beats a box of shells on the wall behind him. Off the screen counts for a lot */
+static float off_middle(const ar_live *a, int wall, const ar_se3 *p) {
+    float u, v;
+    const float *X = a->aim[wall], z = p->R[6] * X[0] + p->R[7] * X[1] + p->R[8] * X[2] + p->t[2];
+    if (!ar_project(&a->full, p, X, &u, &v)) return 2000;
+    const float x = u - 480, y = v - (float)AR_AIM_AT;
+    return fmaxf(0, hypotf(x, .6f * y) - a->wide[wall] * a->full.fx / fmaxf(.3f, z)) + 25 * fminf(6, fmaxf(0, z)) + (fabsf(x) > 470 ? 300.f : 0);
+}
+/* the same for a sheet the search has just found: who hangs there may be nowhere near the sheet itself. The boss is a metre under his box, and any sheet on the wall
+ * behind him is nearer the middle than the box is: it won every time, and he was gone. Of the two ways one sheet can be tilted, the better */
+static float tag_off(const ar_live *a, const ar_tag *t, int i) {
+    ar_ref r[4];
+    ar_se3 c[2];
+    float d = 1e9f;
+    for (int k = 0; k < 4; k++) r[k].u = (t->u[k] - .5f) * .5f, r[k].v = (t->v[k] - .5f) * .5f, memcpy(r[k].X, a->X[i][k], 12);
+    const int m = ar_marker_tilts(&a->pose.lens, r, c);
+    for (int k = 0; k < m; k++) d = fminf(d, off_middle(a, a->group[i], &c[k]));
+    return d;
 }
 /* Walls: places that are nowhere near each other, or never measured, with one or more markers each. Keep to the one we are at; go over to
  * another when ours is out of sight, or when the other is plainly the one being looked at. Everything known about the old wall is dropped: it
  * means nothing here. here: ours is in view, whether this search found it or not. Leaves only the markers of the chosen wall in t and says how many. */
-static int choose_wall(ar_live *a, ar_tag *t, int f, bool here) {
+static int choose_wall(ar_live *a, ar_tag *t, int f, bool here, bool held) {
     int best = -1, g[32];
     bool ours = false;
     float bd = 1e9f, od = 1e9f;
@@ -72,8 +92,7 @@ static int choose_wall(ar_live *a, ar_tag *t, int f, bool here) {
         g[q] = -1;
         for (int i = 0; i < a->n; i++) {
             if (a->id[i] != t[q].id) continue;
-            const float x = (t[q].u[0] + t[q].u[2]) * .5f - 480, y = (t[q].v[0] + t[q].v[2]) * .5f - 360;
-            const float s = hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]), d = hypotf(x, y) - s;   /* near the middle, and big */
+            const float s = hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]), d = tag_off(a, &t[q], i) - s;   /* whoever is there near the middle, and big */
             g[q] = a->group[i];
             if (g[q] == a->at) ours = true, od = d < od ? d : od;
             else if (d < bd) best = g[q], bd = d;
@@ -81,7 +100,7 @@ static int choose_wall(ar_live *a, ar_tag *t, int f, bool here) {
     }
     (void)od;   /* which of two walls counts is settled by who is nearest the middle, once both are followed */
     if (!ours && !here) {
-        if (best < 0) return 0;
+        if (best < 0 || held) return 0;   /* held: his sheets are out of the picture but the corners of the room still say where he is. The other wall is followed beside him, and the swap below decides */
         a->at = best;
         ar_pose_reset(&a->pose);
         for (int i = 0; i < AR_MAXP; i++) a->pose.pt[i].live = 0;
@@ -119,12 +138,16 @@ void ar_live_walls(ar_live *a, const int *group) {
         for (int k = 1; k < 4; k++) box[a->group[i]] |= fabsf(X[k][2] - X[0][2]) > .01f;
     }
     for (int g = 0; g < AR_WALL; g++)   /* the sides of a box are where they were measured: nothing to work out */
-        if (box[g]) a->wall[g].m = AR_WM + 1;
+        if (box[g]) {
+            a->wall[g].m = AR_WM + 1;
+            for (int i = 0; i < a->n && a->box < 0; i++)   /* five sides, or four, each looking another way: that is one; a wall with sheets of two sizes isn't */
+                for (int k = 1; k < 4 && a->group[i] == g; k++) if (fabsf(a->X[i][k][2] - a->X[i][0][2]) > .05f) a->box = g;
+        }
     for (int g = 0; g < AR_WALL; g++)
         if (a->wall[g].m > 1 && a->wall[g].m <= AR_WM) ar_wall_start(&a->wall[g]);
 }
-void ar_live_aim(ar_live *a, int wall, const float X[3]) {
-    if (wall >= 0 && wall < AR_WALL) memcpy(a->aim[wall], X, 12);
+void ar_live_aim(ar_live *a, int wall, const float X[3], float wide) {
+    if (wall >= 0 && wall < AR_WALL) memcpy(a->aim[wall], X, 12), a->wide[wall] = wide;
 }
 /* Where the sheets really hang, from one flight to the next: a pair is seldom exactly as far apart as the room file says, and with one of them in view the
  * monster is as far off its middle as that. Only what several pictures with both of them have shown is kept, and it still learns: this is where it starts */
@@ -159,6 +182,110 @@ void ar_live_hung(ar_live *a, const char *path, bool save) {
             for (int i = 0; i < a->n && i < AR_WALL && all; i++)
                 if (a->group[i] == g) memcpy(a->wall[g].l[a->slot[i]], l[i], 12), ar_wall_corners(&a->wall[g], a->slot[i], a->X[i]);
         }
+    }
+    if (!fclose(f) && save) rename(next, path);
+}
+/* ---- the sheets round the box ---- */
+static bool near_solve(const ar_near *q, const float own[4][3], float X[4][3]) {
+    float P[4][3];
+    for (int k = 0; k < 4; k++) {   /* where all the lines of sight to this corner come closest */
+        const double *A = q->A[k], *b = q->b[k];
+        const double c0 = A[3] * A[5] - A[4] * A[4], c1 = A[2] * A[4] - A[1] * A[5], c2 = A[1] * A[4] - A[2] * A[3], det = A[0] * c0 + A[1] * c1 + A[2] * c2;
+        const double d0 = A[0] * A[5] - A[2] * A[2], d1 = A[1] * A[2] - A[0] * A[4], e0 = A[0] * A[3] - A[1] * A[1];
+        double m = 0;
+        for (int z = 0; z < 4; z++) m += q->A[z][0] + q->A[z][3] + q->A[z][5];
+        m /= 8;   /* pictures, old ones counting for less */
+        if (!(det > 1e-9) || (c0 + d0 + e0) / det * m > 70) return false;   /* always seen from about the same place: how far away it is doesn't show */
+        P[k][0] = (float)((c0 * b[0] + c1 * b[1] + c2 * b[2]) / det), P[k][1] = (float)((c1 * b[0] + d0 * b[1] + d1 * b[2]) / det), P[k][2] = (float)((c2 * b[0] + d1 * b[1] + e0 * b[2]) / det);
+    }
+    float side = 0, c[3] = {0}, x[3], y[3], l = 0, d = 0, m = 0;
+    for (int z = 0; z < 3; z++) side += (own[1][z] - own[0][z]) * (own[1][z] - own[0][z]);
+    side = sqrtf(side);
+    for (int z = 0; z < 3; z++) c[z] = (P[0][z] + P[1][z] + P[2][z] + P[3][z]) * .25f, x[z] = P[1][z] + P[2][z] - P[0][z] - P[3][z], y[z] = P[0][z] + P[1][z] - P[2][z] - P[3][z];
+    for (int z = 0; z < 3; z++) l += x[z] * x[z], m += y[z] * y[z], d += x[z] * y[z];
+    l = sqrtf(l), m = sqrtf(m);
+    if (fabsf(l * .5f / side - 1) > .12f || fabsf(m * .5f / side - 1) > .12f || fabsf(d) > .15f * l * m) return false;   /* not a square of that size: one of them was read wrong */
+    float u[3], v[3], n = 0;
+    for (int z = 0; z < 3; z++) u[z] = x[z] / l + y[z] / m, v[z] = x[z] / l - y[z] / m;   /* the two diagonals share out what is left of the angle */
+    for (int z = 0; z < 3; z++) l = z ? l + u[z] * u[z] : u[z] * u[z], m = z ? m + v[z] * v[z] : v[z] * v[z];
+    l = side * .70710678f / sqrtf(l), m = side * .70710678f / sqrtf(m);
+    for (int z = 0; z < 3; z++) X[1][z] = c[z] + u[z] * l, X[3][z] = c[z] - u[z] * l, X[2][z] = c[z] + v[z] * m, X[0][z] = c[z] - v[z] * m;
+    for (int k = 0; k < 4; k++) for (int z = 0; z < 3; z++) n += (X[k][z] - P[k][z]) * (X[k][z] - P[k][z]);
+    return n < 4 * .035f * .035f;
+}
+static void near_drop(ar_live *a, int k) {
+    const int src = a->near[k].src;
+    memset(&a->near[k], 0, sizeof a->near[k]), a->near[k].src = src, a->group[a->n + k] = -1;
+}
+/* the box and another wall in one picture, both read just now */
+static void near_learn(ar_live *a, const ar_se3 *box, const ar_se3 *p, int wall) {
+    float eye[3];
+    for (int z = 0; z < 3; z++) eye[z] = -(box->R[z] * box->t[0] + box->R[3 + z] * box->t[1] + box->R[6 + z] * box->t[2]);
+    for (int i = 0; i < a->n; i++) {
+        if (a->group[i] != wall) continue;
+        float C[4][3], U[4], V[4];
+        bool ok = true;
+        for (int k = 0; k < 4 && ok; k++) {
+            ok = ar_project(&a->full, p, a->X[i][k], &U[k], &V[k]) && U[k] > 4 && V[k] > 4 && U[k] < 955 && V[k] < (float)a->rows - 5;
+            for (int z = 0; z < 3; z++) C[k][z] = p->R[3 * z] * a->X[i][k][0] + p->R[3 * z + 1] * a->X[i][k][1] + p->R[3 * z + 2] * a->X[i][k][2] + p->t[z];
+        }
+        if (!ok || hypotf(U[2] - U[0], V[2] - V[0]) < 30) continue;
+        int k = 0;
+        while (k < a->extra && a->near[k].src != i) k++;
+        if (k == a->extra) {
+            if (k >= AR_NEAR || a->n + k >= AR_WALL) continue;
+            a->near[k].src = i, a->id[a->n + k] = a->id[i], a->group[a->n + k] = -1, a->extra++;
+        }
+        ar_near *q = &a->near[k];
+        if (q->known) {   /* still where it was? The box may have been hung somewhere else */
+            float e = 0, u, v;
+            for (int c = 0; c < 4; c++) e += ar_project(&a->full, box, a->X[a->n + k][c], &u, &v) ? fminf(200, hypotf(u - U[c], v - V[c])) * .25f : 200 * .25f;
+            q->off += (e - q->off) * .08f;
+            if (q->off > 22) { near_drop(a, k), a->near_lost++; continue; }
+        }
+        const bool many = q->n >= 400;
+        for (int c = 0; c < 4; c++) {
+            const float l = 1 / sqrtf(C[c][0] * C[c][0] + C[c][1] * C[c][1] + C[c][2] * C[c][2]);
+            double d[3], M[6];
+            for (int z = 0; z < 3; z++) d[z] = (double)((box->R[z] * C[c][0] + box->R[3 + z] * C[c][1] + box->R[6 + z] * C[c][2]) * l);
+            M[0] = 1 - d[0] * d[0], M[1] = -d[0] * d[1], M[2] = -d[0] * d[2], M[3] = 1 - d[1] * d[1], M[4] = -d[1] * d[2], M[5] = 1 - d[2] * d[2];
+            if (many) { for (int z = 0; z < 6; z++) q->A[c][z] *= .998; for (int z = 0; z < 3; z++) q->b[c][z] *= .998; }
+            for (int z = 0; z < 6; z++) q->A[c][z] += M[z];
+            q->b[c][0] += M[0] * eye[0] + M[1] * eye[1] + M[2] * eye[2], q->b[c][1] += M[1] * eye[0] + M[3] * eye[1] + M[4] * eye[2], q->b[c][2] += M[2] * eye[0] + M[4] * eye[1] + M[5] * eye[2];
+        }
+        if (++q->n >= 40 && q->n % 20 == 0) {
+            float X[4][3];
+            if (near_solve(q, (const float (*)[3])a->X[i], X)) memcpy(a->X[a->n + k], X, sizeof X), q->known = true, q->off = 0, a->group[a->n + k] = a->box;
+        }
+    }
+}
+void ar_live_near(ar_live *a, const char *path, bool save) {
+    char next[200];
+    snprintf(next, sizeof next, "%s.new", path);
+    if (!a->walls || a->box < 0) return;
+    FILE *f = fopen(save ? next : path, save ? "w" : "r");
+    if (!f) return;
+    int box = -1, id;
+    for (int i = 0; i < a->n && box < 0; i++) if (a->group[i] == a->box) box = a->id[i];
+    if (save) {
+        for (int k = 0; k < a->extra; k++)
+            if (a->near[k].known) {
+                fprintf(f, "%d %d", box, a->id[a->n + k]);
+                for (int z = 0; z < 12; z++) fprintf(f, " %.4f", a->X[a->n + k][z / 3][z % 3]);
+                fputc('\n', f);
+            }
+    } else {
+        int b;
+        float X[4][3];
+        while (fscanf(f, "%d %d %f %f %f %f %f %f %f %f %f %f %f %f", &b, &id, X[0], X[0] + 1, X[0] + 2, X[1], X[1] + 1, X[1] + 2, X[2], X[2] + 1, X[2] + 2, X[3], X[3] + 1, X[3] + 2) == 14)
+            for (int i = 0; i < a->n && b == box && a->extra < AR_NEAR && a->n + a->extra < AR_WALL; i++) {
+                bool fine = a->id[i] == id && a->group[i] != a->box;
+                for (int z = 0; z < 12; z++) fine &= fabsf(X[z / 3][z % 3]) < 12;
+                if (!fine) continue;
+                const int k = a->extra++;
+                a->near[k].src = i, a->near[k].known = true, a->id[a->n + k] = id, a->group[a->n + k] = a->box, memcpy(a->X[a->n + k], X, sizeof X);
+                break;
+            }
     }
     if (!fclose(f) && save) rename(next, path);
 }
@@ -250,17 +377,22 @@ static bool together(ar_live *a, const int *idx, ar_ref *ref, int nr, uint64_t t
 static int by_pattern(ar_live *a, const ar_img *pic, int wall, float slack, int rounds, ar_se3 *p, int *idx, ar_ref *ref, float *err, bool *sure) {
     ar_sheet s[AR_SHEETS], t;
     int who[AR_SHEETS], n = 0;
-    for (int i = 0; i < a->n && n < AR_SHEETS; i++) {
+    const bool box = wall == a->box && wall >= 0;
+    for (int i = 0; i < a->n + (box ? a->extra : 0) && n < AR_SHEETS; i++) {
         if (a->group[i] != wall) continue;
         t = (ar_sheet){.id = a->id[i], .X = (const float (*)[3])a->X[i]};
         bool ok = ar_sheet_find(pic, &a->full, p, &t, 0);
         if ((!ok || t.like < .8f) && t.seen > .3f && slack > 0) ok = ar_sheet_find(pic, &a->full, p, &t, slack);
         if (!ok || t.like < .62f || t.seen < .3f) continue;
         int j = n++;
-        for (; j && s[j - 1].side * s[j - 1].seen < t.side * t.seen; j--) s[j] = s[j - 1], who[j] = who[j - 1];   /* the one that says the most first */
+        for (; j && s[j - 1].side * s[j - 1].seen < t.side * t.seen && (i < a->n || who[j - 1] >= a->n); j--) s[j] = s[j - 1], who[j] = who[j - 1];   /* the one that says the most first */
         s[j] = t, who[j] = i;
     }
     if (!n) return 0;
+    if (who[0] >= a->n && n < 2 && s[0].side * s[0].seen < 70) {   /* one small sheet across the room says too little about somebody over here. Only this: if it is where it should be, so is he */
+        if (hypotf(s[0].du, s[0].dv) < 9) a->vouch = a->frame;
+        return 0;
+    }
     for (int i = 1; i < n; i++)   /* not where the biggest one says it should be: it hangs somewhere else than we think, or it isn't one at all */
         if (hypotf(s[i].du - s[0].du, s[i].dv - s[0].dv) > fmaxf(4, s[0].side * .12f)) { s[i] = s[n - 1], who[i] = who[n - 1], n--, i--; }
     if (fabsf(s[0].du) + fabsf(s[0].dv) > .7f) {   /* the whole picture has shifted: a small turn of the camera, mostly */
@@ -281,9 +413,11 @@ static int by_pattern(ar_live *a, const ar_img *pic, int wall, float slack, int 
     *err = f.rms * f.rms + .3f * (1 - (float)f.hit / (float)(f.n > 0 ? f.n : 1));
     if (sure) *sure = f.hit >= 26 && f.hit * 10 >= f.n * 6;
     int got = 0;
+    if (box) a->real = 0;
     for (int i = 0; i < n; i++) {
         t = s[i];
         if (!ar_sheet_find(pic, &a->full, p, &t, 0) || t.like < .7f) continue;   /* and is it really there? */
+        if (box && who[i] < a->n) a->real += t.side * t.seen;
         float u[4], v[4];
         bool ok = true;
         for (int k = 0; k < 4 && ok; k++) ok = ar_project(&a->pose.lens, p, a->X[who[i]][k], &u[k], &v[k]);
@@ -349,12 +483,16 @@ static bool other_tilt(ar_live *a, const ar_img *pic, int i, ar_se3 *p, float er
     cost[0] = cost[1], cost[1] = c, *p = best, a->tilts++;
     return true;
 }
-/* how far who stands at this wall is from the middle of the picture, px of 960. Off the screen counts for a lot */
-static float off_middle(const ar_live *a, int wall, const ar_se3 *p) {
-    float u, v;
-    if (!ar_project(&a->full, p, a->aim[wall], &u, &v)) return 2000;
-    const float x = u - 480, y = v - (float)AR_AIM_AT;
-    return hypotf(x, .6f * y) + (fabsf(x) > 470 ? 300.f : 0);
+/* two pictures ago, one picture ago: and now, if it goes on like that? */
+static void onward(const ar_se3 *o, const ar_se3 *p, ar_se3 *n) {
+    float D[9], d[3];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) D[3 * i + j] = p->R[3 * i] * o->R[3 * j] + p->R[3 * i + 1] * o->R[3 * j + 1] + p->R[3 * i + 2] * o->R[3 * j + 2];
+    for (int i = 0; i < 3; i++) d[i] = p->t[i] - (D[3 * i] * o->t[0] + D[3 * i + 1] * o->t[1] + D[3 * i + 2] * o->t[2]);
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) n->R[3 * i + j] = D[3 * i] * p->R[j] + D[3 * i + 1] * p->R[3 + j] + D[3 * i + 2] * p->R[6 + j];
+        n->t[i] = D[3 * i] * p->t[0] + D[3 * i + 1] * p->t[1] + D[3 * i + 2] * p->t[2] + d[i];
+    }
 }
 static void step_side(ar_live *a, const ar_img *pic, uint64_t t_us) {
     if (a->side.on && a->side.wall == a->at) a->side.on = false;
@@ -373,13 +511,24 @@ static void step_side(ar_live *a, const ar_img *pic, uint64_t t_us) {
         }
         p = q;
     }
-    int idx[AR_SHEETS];
+    /* How the camera moved, going by the wall we are at, is only as good as one small sheet across the room can tell: that can be off by centimetres from one picture to the
+     * next, and then he is looked for in the wrong place. So by his own movement too, and right where he was */
+    int idx[AR_SHEETS], n = 0;
     ar_ref ref[4 * AR_SHEETS];
-    ar_se3 g = p;
+    ar_se3 g = p, to[3];
     float err = 0;
-    const int n = by_pattern(a, pic, a->side.wall, 10, 4, &g, idx, ref, &err, NULL);
-    if (n) a->side.p = g, a->side.miss = 0, a->side.seen++, a->side.err = err;
-    else a->side.p = p, a->side.miss++;
+    int m = 0;
+    to[m++] = p;
+    if (a->side.pace && !a->side.miss) onward(&a->side.last, &a->side.p, &to[m++]);
+    to[m++] = a->side.p;
+    const int first = a->side.own < m ? a->side.own : 0;   /* whichever was right the last time goes first */
+    for (int k = 0; k < m && !n; k++) {
+        const int c = k == 0 ? first : k <= first ? k - 1 : k;
+        g = to[c], n = by_pattern(a, pic, a->side.wall, 10, 4, &g, idx, ref, &err, NULL);
+        if (n) a->side.own = c;
+    }
+    if (n) a->side.pace = a->side.miss == 0 && a->side.seen > 0, a->side.last = a->side.p, a->side.p = g, a->side.miss = 0, a->side.seen++, a->side.err = err;
+    else a->side.p = p, a->side.miss++, a->side.pace = false;
     a->side.t = t_us;
     if (a->side.miss > 10) a->side.on = false;
 }
@@ -390,7 +539,7 @@ static void find_side(ar_live *a, const ar_img *pic, const ar_tag *t, int f, uin
     for (int q = 0; q < f; q++)
         for (int i = 0; i < a->n; i++) {
             if (a->id[i] != t[q].id || a->group[i] == a->at) continue;
-            const float d = hypotf((t[q].u[0] + t[q].u[2]) * .5f - 480, (t[q].v[0] + t[q].v[2]) * .5f - 330);
+            const float d = tag_off(a, &t[q], i);
             if (d < bd) bd = d, best = q, who = i;
         }
     if (best < 0 || (a->side.on && a->side.miss < 4 && (a->group[who] == a->side.wall || bd > off_middle(a, a->side.wall, &a->side.p) - 80))) return;
@@ -410,7 +559,7 @@ static void find_side(ar_live *a, const ar_img *pic, const ar_tag *t, int f, uin
         if (s < least) least = s, p = g;
     }
     if (least > 1e8f) return;
-    a->side.on = true, a->side.wall = a->group[who], a->side.p = p, a->side.t = t_us, a->side.miss = a->side.seen = 0;
+    a->side.on = true, a->side.wall = a->group[who], a->side.p = p, a->side.t = t_us, a->side.miss = a->side.seen = a->side.own = 0, a->side.pace = false;
 }
 /* the other wall is the one now: what was followed goes along, so nothing starts again */
 static void swap_walls(ar_live *a, uint64_t t_us) {
@@ -421,7 +570,7 @@ static void swap_walls(ar_live *a, uint64_t t_us) {
     else ar_pose_set(&a->pose, &p, t_us, .3f);
     a->pose.proven = 5, a->pose.tag_us = t_us, a->pose.tag_err = .3f, a->pose.pend_n = 0;
     a->at = w, a->missed = a->suspect = 0, a->tilt_n = 0, a->nearer = 0, a->swaps++;
-    a->side.on = had && o >= 0, a->side.wall = o, a->side.p = q, a->side.miss = 0, a->side.seen = 9, a->side.t = t_us;
+    a->side.on = had && o >= 0, a->side.wall = o, a->side.p = q, a->side.miss = 0, a->side.seen = 9, a->side.t = t_us, a->side.pace = false, a->side.own = 0;
 }
 ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint64_t t_us) {
     ar_ref ref[32];
@@ -431,8 +580,8 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     int nall = 0;
     bool pattern = false;
     int by = 0;   /* sheets read that way */
-    a->frame++, a->pose.sure = false;
-    if (!half) ar_half(pic->px, pic->stride, AR_W * 2, AR_H * 2, a->half), half = a->half;
+    a->frame++, a->pose.sure = false, a->real = 0, a->rows = pic->h;
+    if (!half) ar_half(pic->px, pic->stride, AR_W * 2, pic->h < AR_VH * 2 ? AR_H * 2 : AR_VH * 2, a->half), half = a->half;
     a->last = 0;
     bool know = ar_pose_guess(&a->pose, t_us, &g);
     /* not sure of the place yet, but there is a candidate from a moment ago: look just there, so every picture gets a vote instead of every other */
@@ -466,6 +615,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
                 ar_se3 p = g;
                 float err = 0;
                 int k = by_pattern(a, pic, a->at, slack < 7 ? 14 : 20, 5, &p, idx, ref, &err, &a->pose.sure);
+                if (!k && a->was_at == a->at && !a->missed) p = a->was, k = by_pattern(a, pic, a->at, 14, 5, &p, idx, ref, &err, &a->pose.sure), a->stood += k > 0;   /* or it stopped going the way it went: where it was a picture ago */
                 if (!k) { a->pose.sure = false; continue; }
                 pattern = true, by = k, nr = 4 * k, a->last = k, a->guided += k, a->tried += k;
                 for (int q = 0; q < k; q++) have[q] = a->id[idx[q]];
@@ -508,15 +658,19 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
     const uint64_t blind = a->pose.state == AR_LOST || t_us < a->pose.tag_us ? 0 : t_us - a->pose.tag_us;
     if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
-        const ar_img h = {half, AR_W, AR_H, AR_W};
         ar_tag t[12];
         /* The whole picture at half its size finds nearly all of them, down to 32 pixels a side. The far ones are too small for that: they take the picture as sharp
          * as it is, a quarter of it at a time, in between. That costs no more, and far ones hang about the middle: nobody sees them looking at the floor */
         static const int8_t PART[6] = {0, 2, 0, 1, 0, 3};
-        const int part = PART[a->part++ % 6];
+        const int turn = a->part++ % 6, part = PART[turn];
         int f;
-        if (!part || pic->w < 960 || pic->h < 600) f = ar_tags_search(&h, pic, a->id, a->n, t, 12);
-        else {
+        if (!part || pic->w < 960 || pic->h < 600) {   /* a sixth of the picture more than one search takes: from the top, or, every third time, from the bottom up */
+            const int y = turn == 2 && pic->h >= AR_VH * 2 ? AR_VH - AR_H : 0;
+            const ar_img h = {half + y * AR_W, AR_W, AR_H, AR_W}, big = {pic->px + 2 * y * pic->stride, pic->w, pic->h - 2 * y, pic->stride};
+            f = ar_tags_search(&h, &big, a->id, a->n, t, 12);
+            for (int q = 0; q < f; q++)
+                for (int k = 0; k < 4; k++) t[q].v[k] += (float)(2 * y);
+        } else {
             const int x = 240 * (part - 1), y = 140;
             const ar_img some = {pic->px + y * pic->stride + x, 480, 300, pic->stride};
             f = ar_tags_search(&some, NULL, a->id, a->n, t, 12);
@@ -527,7 +681,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         if (a->walls && f) {
             const int was = a->at;
             memcpy(all, t, sizeof all), nall = f;
-            f = choose_wall(a, t, f, nr > 0);
+            f = choose_wall(a, t, f, nr > 0, a->at >= 0 && a->pose.state == AR_TRACKING && a->pose.n3d >= 12 && a->missed < 7 && blind < 4000000);
             if (a->at != was) nr = a->last = 0, a->tilt_n = 0, a->was_at = -1, a->pose.sure = false;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
@@ -564,10 +718,18 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */
     if (a->walls) {   /* and who else is there? */
         step_side(a, pic, t_us);
+        if (a->box >= 0 && a->at >= 0 && nr && pattern && a->pose.state == AR_TRACKING && a->side.on && !a->side.miss && a->side.seen > 2) {
+            if (a->at == a->box && !a->real) a->by_near++;
+            if (a->real >= 45 && a->at == a->box) near_learn(a, &a->pose.given, &a->side.p, a->side.wall);
+            else if (a->real >= 45 && a->side.wall == a->box) near_learn(a, &a->side.p, &a->pose.given, a->at);
+        } else if (a->at == a->box && a->box >= 0 && nr && by && !a->real) a->by_near++;
         if (nall) find_side(a, pic, all, nall, t_us);
         if (a->side.on && a->side.miss < 3 && a->side.seen >= 2) {
             const bool lost = a->pose.state != AR_TRACKING || a->at < 0;
-            const float s = off_middle(a, a->side.wall, &a->side.p), o = lost ? 5000 : off_middle(a, a->at, &a->pose.pose) + (a->missed > 6 || t_us - a->pose.tag_us > 250000 ? 250.f : 0);
+            /* his sheets are out of the picture: with plenty of corners held in the room he still stands where he stood, for a while. A second wall that can be read is no
+             * reason to drop him: right in front of the boss that is what always happened */
+            const float gone = t_us > a->pose.tag_us ? (float)(t_us - a->pose.tag_us) * 1e-6f : 0, unread = a->vouch == a->frame ? 0 : a->missed > 6 || (gone > .25f && a->pose.n3d < 12) ? 250 : gone > .25f ? fminf(250, 45 * gone) : 0;
+            const float s = off_middle(a, a->side.wall, &a->side.p), o = lost ? 5000 : off_middle(a, a->at, &a->pose.pose) + unread;
             a->nearer = s + 45 < o ? a->nearer + 1 : 0;
             if (a->nearer >= (lost ? 1 : 4)) swap_walls(a, t_us);
         } else a->nearer = 0;

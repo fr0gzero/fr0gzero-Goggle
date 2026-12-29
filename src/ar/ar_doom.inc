@@ -158,9 +158,10 @@ static void dm_place(ar_game *g, int i) {
     float to, lift;
     if (m->spot == 5 || id == A_SPIDER) {   /* under the box: his head right below it */
         const bool him = id == A_SPIDER;
-        const float h = m->fit[0] > 0 ? m->fit[0] * (him ? 1 : .86f) : him ? 1.3f : 1.12f;
+        /* "fit": from the bottom of the box down to the floor. They stand on it, the boss as tall as there is room, his guard a head shorter */
+        const float room = m->fit[0], h = room > 0 ? room * (him ? .98f : .86f) : him ? 1.3f : 1.12f;
         to = h * g->unit / (float)(l1 - t1 + 1);
-        for (int k = 0; k < 3; k++) m->home[k] = g->sky.under[k] - g->up[k] * (to * (float)(48 - t1) + .01f * g->unit);   /* as high as can be: you go round him level with the box */
+        for (int k = 0; k < 3; k++) m->home[k] = g->sky.under[k] - g->up[k] * (room > 0 ? room * g->unit + to * (float)(47 - l1) : to * (float)(48 - t1) + .01f * g->unit);
         ag_size(g, i, to * 48 / KIND[m->kind].tall / g->unit);
         m->dressed = (uint8_t)id;
         return;

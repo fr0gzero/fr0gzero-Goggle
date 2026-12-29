@@ -37,6 +37,7 @@
 #include "ar/ar_fx.h"
 #include "ar/ar_game.h"
 #include "ar/ar_mus.h"
+#include "ar/ar_prof.h"
 #include "ar/ar_share.h"
 #include "ar/ar_steady.h"
 #include "ar/ar_tally.h"
@@ -733,6 +734,7 @@ static void *show_proc(void *arg) {
     int wait_us = room.wait_us, early = 0, tried[2] = {0};
     float score[2] = {0};   // 0 = not tried
     uint32_t sum_d = 0;
+    uint64_t t_prof = 0;
     float delay = 2.4f;   // pictures from the camera to the screen and back, as measured
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
@@ -1083,6 +1085,8 @@ static void *show_proc(void *arg) {
         pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
+        if ((uint32_t)(now - t_prof) > 1000000u)
+            t_prof = now, ar_prof_step("goggles", (uint32_t)(now / 1000000u));
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
                       n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), "sprites", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);

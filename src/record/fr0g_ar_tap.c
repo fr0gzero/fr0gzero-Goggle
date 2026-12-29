@@ -24,11 +24,12 @@
 #include "vi2venc.h"
 
 #include "../ar/ar_live.h"
+#include "../ar/ar_prof.h"
 #include "../ar/ar_share.h"
 #include "../ar/ar_slide.h"
 
 #define PW 960
-#define PH 600
+#define PH 720   // 11.1: all of it. It was 600: right on top of somebody his sheets are in the rows below that
 #define PX 160
 #define NS 20000   // samples kept for the report
 
@@ -197,15 +198,16 @@ static void *grab_proc(void *arg) {
 static void live_make(void) {   // the tracker as it starts: for this lens, with nothing seen yet
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
     if (T.room.walls)
-        ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false);
+        ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false), ar_live_near(T.live, AR_DIR "/around.txt", false);
     for (int i = 0; i < T.room.nmon && T.room.walls; i++) {   // whoever is nearest the crosshair counts: this is about where they are
         const float up = T.room.unit;
         float X[3] = {T.room.mon[i][0], T.room.mon[i][1], T.room.mon[i][2]};
         if (T.room.mon_spot[i] == 4) X[0] = 0, X[1] = -.36f * up;
         else if (T.room.mon_life[i] > 0) X[1] = (.9f - T.room.mon_life[i]) * up;
         else if (T.room.mon_spot[i] >= 2) X[0] = X[1] = 0;
-        else if (T.room.mon_turns[i]) X[1] -= .2f * up;
-        ar_live_aim(T.live, T.room.mon_wall[i], X);
+        else if (T.room.mon_turns[i]) X[1] -= (T.room.mon_fit[i][0] > 0 ? T.room.mon_fit[i][0] * .5f : .2f) * up;
+        const float tall = T.room.mon_fit[i][0] > 0 ? T.room.mon_fit[i][0] : T.room.mon_turns[i] ? 1.2f : T.room.mon_spot[i] == 4 ? .4f : T.room.mon_life[i] > 0 ? 1.3f : .8f;
+        ar_live_aim(T.live, T.room.mon_wall[i], X, .4f * tall * up);
     }
 }
 static void quad_step(void) {   // another quad: its own lens. Between two pictures, on the tracker's own thread
@@ -287,7 +289,8 @@ static void *track_proc(void *arg) {
                 T.sh->hung++;
             }
         }
-        T.n_track++;
+        if (T.n_track++ % 60 == 0)
+            ar_prof_step("record", (uint32_t)(t1 / 1000000u));
         if (T.live->pose.state != AR_TRACKING)
             T.n_lost_cnt++;
         if (T.nw < NS)
@@ -306,7 +309,7 @@ static void *track_proc(void *arg) {
     return NULL;
 }
 static void report(void) {
-    ar_live_hung(T.live, AR_DIR "/hung.txt", true);
+    ar_live_hung(T.live, AR_DIR "/hung.txt", true), ar_live_near(T.live, AR_DIR "/around.txt", true);
     FILE *f = fopen(AR_DIR "/tap.txt", "a");
     if (!f)
         return;
@@ -328,6 +331,16 @@ static void report(void) {
         for (int i = 0; i < T.live->n; i++)
             if (T.live->group[i] == g)
                 fprintf(f, "  marker %d at %.2f %.2f m turned %.0f", T.live->id[i], w->l[T.live->slot[i]][0], w->l[T.live->slot[i]][1], w->l[T.live->slot[i]][2] * 57.3f);
+        fprintf(f, "\n");
+    }
+    if (T.live->box >= 0) {   // and those round the box
+        fprintf(f, "round the box: pictures held by them alone %d, hung elsewhere %d times;", T.live->by_near, T.live->near_lost);
+        for (int k = 0; k < T.live->extra; k++) {
+            const float (*X)[3] = (const float(*)[3])T.live->X[T.live->n + k];
+            const ar_near *q = &T.live->near[k];
+            if (q->known) fprintf(f, "  sheet %d at %.2f %.2f %.2f m, %.1f px", T.live->id[T.live->n + k], (X[0][0] + X[2][0]) * .5f, (X[0][1] + X[2][1]) * .5f, (X[0][2] + X[2][2]) * .5f, q->off);
+            else fprintf(f, "  sheet %d after %d pictures not yet", T.live->id[T.live->n + k], q->n);
+        }
         fprintf(f, "\n");
     }
     fclose(f);
