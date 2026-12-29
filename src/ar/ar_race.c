@@ -11,10 +11,10 @@ static void tell(rc_race *r, rc_what w, uint64_t t) {
     r->ev.seq = s, r->ev.what = w, r->ev.at = (uint32_t)(t / 1000);
 }
 void rc_reset(rc_race *r) {
-    r->state = RC_IDLE, r->next = r->lap = 0, r->seen_id = r->last_id = -1, r->last_t = 0, r->last_lap = 0;
+    r->state = RC_IDLE, r->next = r->lap = 0, r->last_id = -1, r->near_at = 0, r->last_t = 0, r->last_lap = 0;
     memset(r->t, 0, sizeof r->t);
     for (int i = 0; i < 4; i++) r->t[i].id = -1;
-    r->learning = r->c.n < 1;
+    r->learning = !r->c.end;
 }
 void rc_forget(rc_race *r) { memset(&r->c, 0, sizeof r->c), r->dirty = true, rc_reset(r); }
 uint32_t rc_lap_ms(const rc_race *r, uint64_t now) { return r->state == RC_RUN && now > r->lap_at ? (uint32_t)((now - r->lap_at) / 1000) : r->last_lap; }
@@ -42,28 +42,28 @@ static void lap_done(rc_race *r, uint64_t t) {
     r->ev.k = r->lap, r->ev.split = ms, r->ev.sector = part, r->ev.place = place, r->ev.best = place == 1, r->ev.purple = r->fair && sec && part < sec;
     r->ev.known = old != 0, r->ev.delta = (int32_t)ms - (int32_t)old;
     if (!r->fair) r->ev.known = false, r->ev.place = -1;
-    if (r->laps && r->lap >= r->laps) r->state = RC_END;
+    r->state = r->laps && r->lap >= r->laps ? RC_END : c->end != c->id[0] ? RC_WAIT : RC_RUN;
     r->lap_at = r->part_at = t, r->next = 1, r->fair = true;
 }
 static void passed(rc_race *r, int id, uint64_t t) {
     rc_course *c = &r->c;
     r->last_id = id, r->last_t = t;
-    if (r->state != RC_RUN) {
-        if (c->n && c->id[0] != id) {   /* another start: so it is another course */
-            bool part = false;
-            for (int i = 1; i <= c->n; i++) part |= c->id[i] == id;
-            if (part) return;           /* one of the checkpoints: not yet */
-            memset(c, 0, sizeof *c);
-        }
-        if (!c->n) memset(c, 0, sizeof *c), c->id[0] = id, r->learning = true;
-        r->state = RC_RUN, r->lap = 0, r->next = 1, r->fair = true, r->lap_at = r->part_at = r->idle_at = t;
+    if (id == RC_START && (r->state != RC_RUN || (r->learning ? c->n < 2 : c->end != id || r->next <= 1))) {   /* and once more through the start in the middle of a lap: a new try */
+        if (r->learning) memset(c, 0, sizeof *c);
+        c->id[0] = id;
+        if (r->state != RC_WAIT && r->state != RC_RUN) r->lap = 0;
+        r->state = RC_RUN, r->next = 1, r->fair = true, r->lap_at = r->part_at = r->idle_at = t;
         tell(r, RE_START, t);
         return;
     }
+    if (r->state != RC_RUN) return;
     r->idle_at = t;
+    const bool home = id == RC_FINISH || id == RC_START;
+    if (home && t - r->lap_at < 1500000) return;   /* the finish hangs next to the start */
     if (r->learning) {
-        if (id == c->id[0]) {
-            if (c->n) lap_done(r, t);
+        if (home) {
+            c->end = id;
+            lap_done(r, t);
             return;
         }
         for (int i = 1; i <= c->n; i++) if (c->id[i] == id) return;   /* past the same one again: it is that one still */
@@ -78,11 +78,8 @@ static void passed(rc_race *r, int id, uint64_t t) {
         r->part_at = t;
         return;
     }
-    if (id == c->id[0]) {
-        if (r->next <= 1) {             /* straight back through it: a new start */
-            r->lap_at = r->part_at = t, r->fair = true, tell(r, RE_START, t);
-            return;
-        }
+    if (home) {
+        if (id != c->end) return;
         if (r->next <= c->n) r->fair = false;
         lap_done(r, t);
         return;
@@ -168,10 +165,7 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     k->l[k->n].t = t, memcpy(k->l[k->n].c, c, 12), k->n++;
     if (d > 2.2f) k->away = true;
     work_out(k);
-    if (r->state == RC_IDLE || r->state == RC_READY || r->state == RC_END) {
-        const bool cp = r->c.n && r->c.id[0] != id;
-        if (d < 4.5f && !cp && r->state != RC_END) r->state = RC_READY, r->seen_id = id, r->seen_m = d, r->idle_at = t;
-    }
+    if (id == RC_START && d < 4.5f) r->near_m = d, r->near_at = t;
 }
 void rc_step(rc_race *r, uint64_t now) {
     rc_track *first = NULL;
@@ -186,7 +180,6 @@ void rc_step(rc_race *r, uint64_t now) {
         first->due = 0, first->away = false, first->n = 0;
         if (first->id != r->last_id || t > r->last_t + 1200000) passed(r, first->id, t);
     }
-    if (r->state == RC_READY && now - r->idle_at > 1500000) r->state = RC_IDLE;
     if (r->state == RC_RUN && now - r->idle_at > 180000000u) rc_reset(r);   /* three minutes without a checkpoint: he has gone to do something else */
 }
 bool rc_load(rc_race *r, const char *path) {
@@ -197,10 +190,11 @@ bool rc_load(rc_race *r, const char *path) {
     while (fgets(l, sizeof l, f)) {
         int k, id; unsigned a, b; char q[8] = "";
         if (sscanf(l, "sheet %d %d %u %u", &k, &id, &a, &b) == 4 && k >= 0 && k <= RC_CPS) c.id[k] = id, c.best_split[k] = a, c.best_sector[k] = b, c.n = k > c.n ? k : c.n;
+        else if (sscanf(l, "finish %d", &id) == 1) c.end = id;
         else if (sscanf(l, "time %d %u %7s", &k, &a, q) >= 2 && k >= 1 && k <= RC_TOP) c.top[k - 1].ms = a, memcpy(c.top[k - 1].quad, q, sizeof q);
     }
     fclose(f);
-    if (c.n < 1) return false;
+    if (c.id[0] != RC_START || (c.end != RC_START && c.end != RC_FINISH)) return false;
     r->c = c;
     return true;
 }
@@ -209,8 +203,9 @@ bool rc_save(const rc_course *c, const char *path) {
     snprintf(t, sizeof t, "%s.new", path);
     FILE *f = fopen(t, "w");
     if (!f) return false;
-    fprintf(f, "# the course as it was flown. sheet: place (0 = start and finish), its number, the best lap up to the next one, the fastest anybody did that part. thousandths of a second\n");
+    fprintf(f, "# the course as it was flown. sheet: place (0 = the start), its number, the best lap up to the next one, the fastest anybody did that part. thousandths of a second\n");
     for (int k = 0; k <= c->n; k++) fprintf(f, "sheet %d %d %u %u\n", k, c->id[k], (unsigned)c->best_split[k], (unsigned)c->best_sector[k]);
+    if (c->end) fprintf(f, "finish %d\n", c->end);
     for (int i = 0; i < RC_TOP; i++) if (c->top[i].ms) fprintf(f, "time %d %u %s\n", i + 1, (unsigned)c->top[i].ms, c->top[i].quad[0] ? c->top[i].quad : "?");
     const bool ok = !ferror(f);
     fflush(f), fsync(fileno(f));

@@ -1,22 +1,25 @@
-/* fr0gOS race mode. Any sheets that aren't part of the Doom room, hung in any order. The first one you fly past starts the clock: that one is the start and the finish. On the first lap every other
- * one you pass becomes the next checkpoint, so the course is whatever you flew. No setting up.
- * The moment you pass one is not when it is last seen: a sheet leaves the picture before you are there. It is the moment you are nearest to it, worked out from how you came flying in, to a few
- * thousandths of a second, between two pictures of the camera */
+/* fr0gOS race mode. Sheet 80 is the start and sheet 81 the finish, each beside something you fly through, facing you like a road sign. On the first lap every other spare sheet you pass
+ * becomes the next checkpoint, so the course is whatever you flew. No setting up. Without a finish, passing the start again ends the lap.
+ * The moment you pass one is not when it is last seen: a sheet leaves the picture before you are there. It is the moment you are nearest to it, worked out from how you came flying in, between
+ * two pictures of the camera */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 #define RC_CPS 12          /* checkpoints, at most */
+#define RC_START 80
+#define RC_FINISH 81
 #define RC_TOP 5
 #define RC_LOOKS 32        /* half a second of them */
 #define RC_NEAR 1.7f       /* metres: passing it further off than this doesn't count */
 typedef struct { uint32_t ms; char quad[8]; } rc_time;
 typedef struct {           /* kept on the card */
-    int n, id[RC_CPS + 1];           /* id[0]: start and finish; n: checkpoints after it */
+    int n, id[RC_CPS + 1];           /* id[0]: the start; n: checkpoints after it */
+    int end;                         /* the sheet that ends a lap: the finish, or the start again. 0 = no course yet */
     uint32_t best_split[RC_CPS + 1]; /* of the best lap: from the start to checkpoint k, and at the end the lap */
     uint32_t best_sector[RC_CPS + 1];/* the best anybody ever did each part in */
     rc_time top[RC_TOP];
 } rc_course;
-typedef enum { RC_IDLE, RC_READY, RC_RUN, RC_END } rc_state;
+typedef enum { RC_IDLE, RC_RUN, RC_WAIT, RC_END } rc_state;   /* wait: over the finish, on the way back to the start. end: that was the last lap */
 typedef enum { RE_NONE, RE_START, RE_SPLIT, RE_LAP, RE_MISSED, RE_COURSE, RE_END } rc_what;
 typedef struct {           /* the newest thing that happened. seq goes up */
     uint32_t seq, at;      /* at: ms, the picture's own clock */
@@ -41,8 +44,8 @@ typedef struct {
     rc_course c;
     bool learning, fair;   /* fair: none missed on this lap */
     int next, lap, laps;   /* laps: so many, then it is over; 0 = go on */
-    int seen_id;           /* READY: the one that is coming up */
-    float seen_m;
+    float near_m;          /* the start is coming up, this far off */
+    uint64_t near_at;      /* and when it was last seen */
     uint64_t lap_at, part_at, idle_at;   /* us */
     uint32_t split[RC_CPS + 1];
     uint32_t last_lap;

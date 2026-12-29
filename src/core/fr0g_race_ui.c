@@ -108,9 +108,9 @@ bool fr0g_race_line(int i, char *t, int n) {
         char q[20];
         time_text(q, sizeof q, c.top[i].ms, 3);
         snprintf(t, (size_t)n, "%s  %s", c.top[i].quad, q);
-    } else if (i == 5 && c.n)
+    } else if (i == 5 && c.end)
         snprintf(t, (size_t)n, "%d", c.n);
-    else if (i == 6 && c.n) {
+    else if (i == 6 && c.end) {
         uint32_t sum = 0;
         for (int k = 0; k <= c.n; k++) {
             if (!c.best_sector[k])
@@ -390,13 +390,13 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
     if (armed) {
         k.clock = true;
         const bool lap_now = e->what == RE_LAP && age < 1200;   // the lap's own time stands still for a moment, then the next one is running
-        const uint32_t t = lap_now ? e->split : r.state == RC_RUN ? rc_lap_ms(&r, now) : r.state == RC_END ? r.last_lap : 0;
+        const uint32_t t = lap_now ? e->split : r.state == RC_RUN ? rc_lap_ms(&r, now) : r.last_lap;
         time_text(k.t, sizeof k.t, t, 2);
-        k.tc = lap_now ? e->best ? C_PUR : e->known && e->delta <= 0 ? C_GRN : C_YEL : r.state == RC_RUN || r.state == RC_END ? INK : FAINT;
+        k.tc = lap_now ? e->best ? C_PUR : e->known && e->delta <= 0 ? C_GRN : C_YEL : r.state != RC_IDLE ? INK : FAINT;
         if (r.state == RC_RUN)
             r.learning ? snprintf(k.lap, sizeof k.lap, "NEW COURSE") : r.laps ? snprintf(k.lap, sizeof k.lap, "LAP %d/%d", r.lap + 1, r.laps) : snprintf(k.lap, sizeof k.lap, "LAP %d", r.lap + 1);
         else
-            snprintf(k.lap, sizeof k.lap, r.state == RC_END ? "FINISH" : "READY");
+            snprintf(k.lap, sizeof k.lap, r.state == RC_IDLE ? "READY" : "FINISH");
         if (r.c.top[0].ms) {
             char b[16];
             time_text(b, sizeof b, r.c.top[0].ms, 2);
@@ -429,12 +429,12 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
         c->dx = -(int)((1 - in) * S(120)) + (int)(out * S(120));
     }
     // and what to do next
-    if (armed && (r.state == RC_READY || r.state == RC_IDLE || r.state == RC_END)) {
+    if (armed && r.state != RC_RUN) {
         card *c = &k.say;
-        if (r.state == RC_READY)
-            snprintf(c->a, sizeof c->a, "START"), snprintf(c->b, sizeof c->b, "FLY PAST IT"), c->c = C_GRN, k.fill = r.seen_m > 4.5f ? 0 : (int)((4.5f - r.seen_m) / 4.0f * 100);
-        else if (r.state == RC_IDLE && ms - up_ms < 9000)
-            r.c.n ? snprintf(c->a, sizeof c->a, "FLY TO THE START  (SHEET %02d)", r.c.id[0]) : snprintf(c->a, sizeof c->a, "FLY TO A RACE SHEET"), c->c = C_YEL;
+        if (r.near_at && now - r.near_at < 1500000)
+            snprintf(c->a, sizeof c->a, "START"), snprintf(c->b, sizeof c->b, "FLY PAST IT"), c->c = C_GRN, k.fill = (int)((4.5f - r.near_m) / 4.0f * 100);
+        else if ((r.state == RC_IDLE && ms - up_ms < 9000) || (r.state != RC_IDLE && age > stay && age < 9000))
+            snprintf(c->a, sizeof c->a, r.state == RC_IDLE ? "FLY TO THE START  (SHEET %d)" : "BACK TO THE START  (SHEET %d)", RC_START), c->c = C_YEL;
         if (c->a[0])
             centred(o, c, S(206), S(50)), k.fill = k.fill > 100 ? 100 : k.fill;
         const int m = k.fill - k.fill % 4;

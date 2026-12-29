@@ -35,7 +35,7 @@ static const struct {
     const char *key, *val[7], *what[4];   // what: one for all of them, or one for each
     uint8_t n, first;
 } OPT[MN_ROWS] = {
-    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "FLY PAST SPARE SHEETS. THAT IS YOUR COURSE"}, 3, MODE_FLY},
+    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "SHEET 80 STARTS IT, SHEET 81 IS THE FINISH"}, 3, MODE_FLY},
     [MN_THEME] = {"theme", {"RETRO", "APEX"}, {"HOW THE BARS BESIDE THE PICTURE LOOK. RACING IS APEX"}, 2, THEME_RETRO},
     [MN_MUSIC] = {"doom_music", OFF_ON, {"DOOM'S LEVEL MUSIC"}, 2, 0},
     [MN_SKILL] = {"skill", {"EASY", "NORMAL", "HARD", "NIGHTMARE"}, {"THEY HURT LESS AND SHOOT LESS", "THE WAY IT SHOULD BE", "THEY HURT AND SHOOT MORE, AND COME BACK SOONER", "GOOD LUCK"}, 4, 1},
