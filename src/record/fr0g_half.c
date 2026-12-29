@@ -1,7 +1,7 @@
 /* A test, only when AR/try_half is on the card: can the camera hardware itself hand us the picture halved (480 x 360 of the middle 960 x 720)? The tracker works that out by hand now.
  * The chip has a second camera channel on the same input, with a scaler of its own. Twelve seconds, then it is closed again and AR/half.txt says how it went. */
 #include "vi2venc.h"
-#include "ar/ar_share.h"
+#include "../ar/ar_share.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
