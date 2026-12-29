@@ -443,6 +443,12 @@ static void tick(lv_timer_t *tm) {
             fr0g_tlm_tick(ms);
             fr0g_gimbal_tick(ms);
             lvgl_partial_refresh(true);
+            static uint32_t st;
+            if (ms - st >= 31 && fr0g_apex_sticks(ms)) {   // 11.5: but the sticks go on, 30 times a second
+                st = ms;
+                if (!lvgl_nothing_to_do())
+                    lv_refr_now(lv_disp_get_default());
+            }
             return;
         }
         last = ms;

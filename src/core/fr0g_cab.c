@@ -1026,7 +1026,7 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         veil(u, 0, S(800), S(1080), fight);
         u->it[I_MOT].valid = u->it[I_QICO].valid = false;
     }
-    const bool bare = fight && fr0g_menu_slim();
+    const bool bare = false;   // 11.5: the sticks are always there, in a fight too
     if (bare != u->bare) {
         u->bare = bare;
         for (int k = 0; k < 2; k++) {

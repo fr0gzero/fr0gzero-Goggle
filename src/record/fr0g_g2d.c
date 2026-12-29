@@ -64,7 +64,8 @@ bool g2d_cut(uint32_t from, int w, int h, int x, int y, const g2d_buf *to, int c
     g2d_blt_h b;
     memset(&b, 0, sizeof b);
     b.flag_h = G2D_BLT_NONE_H, b.src_image_h = image(from, w, h, x, y, cw, ch), b.dst_image_h = image(to->p, cw, ch, 0, 0, cw, ch);
-    if (!from || ioctl(eng, G2D_CMD_BITBLT_H, &b) < 0) return false;
     struct range r = {(long)to->v, (long)to->v + cw * ch};
+    if (!from || ioctl(ion, 5, &r)) return false;   // now and then a picture is copied by hand: nothing of that may land on top of this one later
+    if (ioctl(eng, G2D_CMD_BITBLT_H, &b) < 0) return false;
     return !ioctl(ion, 5, &r);
 }

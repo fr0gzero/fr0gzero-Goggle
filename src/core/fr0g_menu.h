@@ -5,7 +5,7 @@
 typedef enum { THEME_RETRO, THEME_APEX, THEME_N } fr0g_theme_t;   // Retro is the default: what a missing or broken file gives
 enum { MODE_FLY, MODE_DOOM, MODE_RACE };
 // what is chosen, and kept on the card
-enum { MN_MODE, MN_THEME, MN_MUSIC, MN_SKILL, MN_BOSS, MN_GOD, MN_GUNS, MN_AMMO, MN_AUTO, MN_SLIM, MN_LAPS, MN_RSOUND, MN_POPUP, MN_CROSS, MN_TIMER, MN_LOWV, MN_ROWS };
+enum { MN_MODE, MN_THEME, MN_MUSIC, MN_SKILL, MN_BOSS, MN_GOD, MN_GUNS, MN_AMMO, MN_AUTO, MN_SLIM, MN_LAPS, MN_RSOUND, MN_POPUP, MN_CROSS, MN_TIMER, MN_LOWV, MN_STRIP, MN_ROWS };
 enum { BOSS_FIRST, BOSS_5, BOSS_10, BOSS_20 };
 #define MENU_LINES 11         // at most, on one page
 typedef struct {
