@@ -2441,7 +2441,7 @@ static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plan
     stroke(p, cx, cy, from, to, g->tick.dead ? left < 40 ? 0xff963430u : 0xffc8443cu : left < 40 ? 0xffa8a8a8u : 0xffe4e4e4u);
     keep(g, fit(p, (ad_box){cx - r, cy - r, cx + r, cy + r}), all);
 }
-static ad_box frame_of(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
+static ad_box whole_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
     g->nev = 0;
     g->seen_pose = pose != NULL;
@@ -2709,7 +2709,7 @@ static ad_box frame_of(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger
 ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     const float full = g->unit;
     for (int i = 0; i < g->n; i++) if (g->m[i].pack && g->m[i].wall == g->wall) { g->unit = full * AG_SMALL; break; }
-    const ad_box used = frame_of(g, ms, pose, trigger, ax, ay, p);
+    const ad_box used = whole_frame(g, ms, pose, trigger, ax, ay, p);
     g->unit = full;
     return used;
 }
