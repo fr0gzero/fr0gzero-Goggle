@@ -531,7 +531,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             if (a->at != was) nr = a->last = 0, a->tilt_n = 0, a->was_at = -1, a->pose.sure = false;
         }
         /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
-        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 20000000 ? LOSTWAIT + 2 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 60000000 ? LOSTWAIT + 10 : t_us - a->held_us > 20000000 ? LOSTWAIT + 2 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
         if (a->walls && !nr && f) {   /* lost: with luck this one picture settles it */
             int best = 0, who = 0;
             for (int q = 1; q < f; q++) if (hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]) > hypotf(t[best].u[2] - t[best].u[0], t[best].v[2] - t[best].v[0])) best = q;
@@ -559,7 +559,7 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     const bool put = (!pattern || nr > 4 * by) && together(a, idx, ref, nr, t_us);
     if (put) a->pose.sure = false;
     a->pose.tilt_known = pattern;
-    if (a->pose.state != AR_LOST) a->held_us = t_us;
+    if (a->pose.state != AR_LOST || !a->held_us) a->held_us = t_us;
     ar_pose_step(&a->pose, half, AR_W, t_us, ref, nr);
     if (put) a->pose.nhist = a->pose.nhist > 1 ? 1 : a->pose.nhist;   /* the same moment twice: no speed can come from that */
     if (a->walls) {   /* and who else is there? */

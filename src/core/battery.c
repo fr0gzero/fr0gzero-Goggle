@@ -9,7 +9,7 @@ sys_battery_t g_battery;
 
 static int battery_detect_type() {
     int v = read_voltage();
-    return (v * 10 / 1000 / 42 + 1);
+    return v / 4350 + 1;   // fr0gOS: was 4.2 V a cell exactly, so a full 3S pack at 12.7 V counted as an empty 4S one
 }
 
 void battery_init() {

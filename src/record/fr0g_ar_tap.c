@@ -253,6 +253,10 @@ static void *track_proc(void *arg) {
         T.nap = 0;
         if (T.live->pose.state == AR_LOST && T.live->wait > 0)
             T.nap = T.live->wait, T.live->wait = 0;
+        // A look takes longer than a picture lasts, so there is always a new one waiting by now, and it was looked at straight away: no rest at all.
+        // Outdoors that was more than half of all pictures (hdz_0442) and the HUD paid for it. Lost for long: that one goes too
+        if (T.nap > 2 && T.fresh >= 0)
+            T.fresh = -1, T.n_skip++;
         T.busy = -1;
         pthread_mutex_unlock(&T.mx);
     }

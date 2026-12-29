@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.6 (test build)
+
+- **Away from the sheets the goggles stop looking so hard.** After a minute without one it looks about five times a second, before it was more than half of all pictures: the HUD gets that time. It carries on as before once it sees one
+- A full 3S goggle pack no longer shows as an empty 4S one in red
+- Parts list: 4-1 and 6-1 show the video power they are set to
+
 ## 10.5 (test build)
 
 - **Every quad has its own lens and prop guards.** `for <quad> lens ...` and `for <quad> front ...` in `room.txt`; the goggles know which one is flying by its name, and change over by themselves. Everything else stays with the plain `lens` line
