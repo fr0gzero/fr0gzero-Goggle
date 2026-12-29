@@ -25,6 +25,7 @@
 
 #include "../ar/ar_live.h"
 #include "../ar/ar_share.h"
+#include "../ar/ar_slide.h"
 
 #define PW 960
 #define PH 600
@@ -52,6 +53,9 @@ typedef struct {
     ar_live *live;
     ar_room room;
     ar_share *sh;
+    ar_slide slide;                // has the camera input lost its place?
+    struct { const uint8_t *at; uint32_t sum; } was[16];   // what was in each of the driver's buffers last time
+    uint32_t n_old, slid;
 } tap_t;
 static tap_t T = {.fresh = -1, .busy = -1};
 
@@ -66,6 +70,29 @@ static void spread(FILE *f, const char *name, uint32_t *v, int n) {
     }
     qsort(v, (size_t)n, sizeof(*v), cmp);
     fprintf(f, "%s us: p50 %u p90 %u p95 %u p99 %u max %u (n %d)\n", name, v[n / 2], v[(long)n * 90 / 100], v[(long)n * 95 / 100], v[(long)n * 99 / 100], v[n - 1], n);
+}
+// the same as copying straight across, for a picture that is off by this many pixels. What isn't there is left dark
+static void row_from(uint8_t *to, const uint8_t *plane, long size, long at) {
+    if (at >= 0 && at + PW <= size)
+        memcpy(to, plane + at, PW);
+    else
+        memset(to, 16, PW);
+}
+// While the input has lost its place, two out of three buffers come back without a new picture in them: it is the one of seven pictures ago, or fourteen.
+// The very same bytes, so a few hundred of them tell
+static bool been_here(const uint8_t *y, int off) {
+    uint32_t sum = 2166136261u;
+    for (int r = 45; r < 660; r += 12)
+        for (int x = 190 + r % 37; x < 1100; x += 101) {
+            const long o = (long)r * 1280 + x + off;
+            sum = (sum ^ (o >= 0 && o < 921600 ? y[o] : 0)) * 16777619u;
+        }
+    int k = 0;
+    while (k < 15 && T.was[k].at && T.was[k].at != y)
+        k++;
+    const bool same = T.was[k].at == y && T.was[k].sum == sum;
+    T.was[k].at = y, T.was[k].sum = sum;
+    return same;
 }
 static void *grab_proc(void *arg) {
     (void)arg;
@@ -85,7 +112,7 @@ static void *grab_proc(void *arg) {
             T.sh->tick = (uint32_t)t1;
         // lost, and the search is not going to look at this one: don't copy it either (4 ms), only tell the game that time goes on
         pthread_mutex_lock(&T.mx);
-        const bool off = T.sh && T.sh->off, nap = (off || T.nap > 0) && T.busy < 0 && T.fresh < 0;   // off: he only wants to fly
+        const bool none = T.sh && T.sh->off, nap = (none || T.nap > 0) && T.busy < 0 && T.fresh < 0;   // off: he only wants to fly
         if (nap && T.nap > 0)
             T.nap--;
         pthread_mutex_unlock(&T.mx);
@@ -100,21 +127,37 @@ static void *grab_proc(void *arg) {
         int stride = (int)fr.VFrame.mStride[0];
         if (stride < w || stride >= 2 * w)   // Goggle 2's driver puts the plane's size in bytes here (921600), not the row length
             stride = w;
-        const bool good = !nap && !off && slot >= 0 && y && w >= PX + PW && h >= PH;
+        bool good = !nap && !none && slot >= 0 && y && w >= PX + PW && h >= PH;
         if (!T.n_got)
             T.w = w, T.h = h, T.stride = (int)fr.VFrame.mStride[0], T.fmt = (int)fr.VFrame.mPixelFormat, T.comp = (int)fr.VFrame.mCompressMode, T.first_cnt = fr.VFrame.mFramecnt;
         T.last_cnt = fr.VFrame.mFramecnt;
+        const bool whole = y && w == 1280 && h == 720;
+        const int off = whole && !(T.sh && T.sh->off) ? ar_slide_look(&T.slide, y, stride) : 0;
+        const bool old = off && been_here(y, off);
+        good = good && !old;
+        T.n_old += old, T.slid = off ? T.slid + 1 : 0;
+        if (T.sh)
+            T.sh->slid = T.slid;
         if (T.sh && y && w >= PX + PW && h >= PH) {
             uint32_t v = 0;
             for (int i = 0; i < 8; i++)
-                v |= (uint32_t)(y[(AR_CODE_Y + 1) * stride + AR_CODE_X + i * AR_CODE_N + 1] > 44) << i;
-            T.sh->code = (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
+                v |= (uint32_t)(y[off + (AR_CODE_Y + 1) * stride + AR_CODE_X + i * AR_CODE_N + 1] > 44) << i;
+            T.sh->code = !old && (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
         }
         const int fmt = (int)fr.VFrame.mPixelFormat;
         const bool vu = fmt == MM_PIXEL_FORMAT_YVU_SEMIPLANAR_420, uv = fmt == MM_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
         const uint8_t *c = (vu || uv) && T.room.green && !T.grey ? (const uint8_t *)fr.VFrame.mpVirAddr[1] : NULL;   // the colours, half as many rows
         T.green = c != NULL;
-        if (good)
+        if (good && off) {
+            const long cz = (long)w * h, hz = cz / 2, co = ar_slide_colour(off);
+            for (int r = 0; r < PH; r += 2) {
+                uint8_t *to = T.buf[slot] + r * PW, row[PW];
+                const long a = (long)r * stride + PX + off, b = (long)r / 2 * stride + PX + co;
+                row_from(to, y, cz, a), row_from(to + PW, y, cz, a + stride);
+                if (c && a >= 0 && b >= 0 && b + PW <= hz)
+                    memcpy(row, c + b, PW), ar_green(to, to + PW, row, PW, vu);
+            }
+        } else if (good)
             for (int r = 0; r < PH; r += 2) {
                 uint8_t *to = T.buf[slot] + r * PW, row[PW];
                 memcpy(to, y + r * stride + PX, PW), memcpy(to + PW, y + (r + 1) * stride + PX, PW);
@@ -270,6 +313,7 @@ static void report(void) {
     fprintf(f, "---- fr0g AR tap\nframe %d x %d stride %d format %d compressed %d | virtual channel %d | markers read in %s\n", T.w, T.h, T.stride, T.fmt, T.comp, T.chn, T.green ? "green" : "black and white");
     fprintf(f, "frames borrowed %u, failed gets %u, failed returns %u, skipped by the tracker %u, tracked %u, not locked %u, let go while lost %u\n", T.n_got, T.n_fail, T.n_rel_fail, T.n_skip, T.n_track, T.n_lost_cnt, T.n_nap);
     fprintf(f, "driver frame counter moved %u for %u frames\n", T.last_cnt - T.first_cnt, T.n_got ? T.n_got - 1 : 0);
+    fprintf(f, "slid pictures put back %u, found %u times, not sure of %u, old ones thrown out %u\n", T.slide.n_slid, T.slide.n_found, T.slide.n_unsure, T.n_old);
     if (T.ng > 1)
         spread(f, "time between frames", T.gap + 1, T.ng - 1);
     spread(f, "waiting for a frame", T.wait, T.ng);
@@ -340,7 +384,7 @@ void ar_tap_stop(void) {
     AW_MPI_VI_DisableVirChn(T.dev, T.chn);
     AW_MPI_VI_DestoryVirChn(T.dev, T.chn);
     if (T.sh)
-        T.sh->valid = 0, T.sh->sok = 0;
+        T.sh->valid = 0, T.sh->sok = 0, T.sh->slid = 0;
     report();
     for (int i = 0; i < 3; i++)
         free(T.buf[i]);

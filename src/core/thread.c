@@ -11,6 +11,7 @@
 
 #include <log/log.h>
 
+#include "ar/ar_share.h"
 #include "core/app_state.h"
 #include "core/battery.h"
 #include "core/common.hh"
@@ -116,6 +117,30 @@ static void detect_sdcard(void) {
 // Signal loss|accquire processing
 #define SIGNAL_LOSS_DURATION_THR 20 // 25=4 seconds,
 #define SIGNAL_ACCQ_DURATION_THR 10
+// fr0gOS: after a bad breakup the camera input can lose its place. The recording is slid sideways from then on and two out of three pictures in it are old
+// ones, and the game is fed the same. A new recording starts clean. Once the video has held for two seconds, and not in the middle of a fight if it can
+// wait. It costs four seconds, so if it doesn't help it is tried less and less often
+static void check_input_slid(bool valid) {
+    static uint32_t next, wait = 15000, held;
+    static bool did;
+    static const ar_share *sh;
+    if (!sh)
+        sh = ar_share_open();
+    const uint32_t now = (uint32_t)(ar_now_us() / 1000), slid = sh ? sh->slid : 0;
+    if (!valid || !dvr_is_recording || g_source_info.source != SOURCE_HDZERO || g_app_state != APP_STATE_VIDEO || !slid) {
+        if (did && !slid && valid && dvr_is_recording && now - next > 60000 && now > next)
+            wait = 15000, did = false;   // a minute of good pictures: it helped
+        held = now;
+        return;
+    }
+    if (now - held < 2000 || slid < 60 || (did && (int32_t)(now - next) < 0) || (sh->valid && slid < 1200))
+        return;
+    LOGI("camera input slid for %u pictures: new recording", slid);
+    dvr_cmd(DVR_STOP);
+    dvr_cmd(DVR_START);
+    const uint32_t t = (uint32_t)(ar_now_us() / 1000);
+    next = t + wait, wait = wait < 240000 ? wait * 2 : wait, did = true, held = t;
+}
 static void check_source_signal(int vtmg_change) {
     static uint8_t cnt = 0;
     uint8_t is_valid;
@@ -143,6 +168,8 @@ static void check_source_signal(int vtmg_change) {
     if (g_setting.ht.alarm_state == SETTING_HT_ALARM_STATE_VIDEO) {
         g_setting.ht.alarm_on_video = is_valid;
     }
+
+    check_input_slid(is_valid);
 
     // exit if no SD card or not in video mode
     if (g_setting.record.mode_manual || (!g_sdcard_enable) || (g_app_state != APP_STATE_VIDEO))

@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.7 (test build)
+
+- **HDZero after a bad breakup: monsters stand where they belong again.** The goggles' camera input could lose its place when the video broke up. From then on every picture the game got was slid sideways, by a different amount each time, and two out of three were old ones. On one flight that went on for two and a half minutes. The game now puts each picture back and throws the old ones out
+- **And it cures itself**: once the video has been steady for two seconds the goggles start a new recording, which resets the input. The recording is right again too, in a second file. It waits if you are in the middle of a fight, and tries less often if it doesn't help
+- `tap.txt` says how many pictures were slid and how many were old
+
 ## 10.6 (test build)
 
 - **Away from the sheets the goggles stop looking so hard.** After a minute without one it looks about five times a second, before it was more than half of all pictures: the HUD gets that time. It carries on as before once it sees one

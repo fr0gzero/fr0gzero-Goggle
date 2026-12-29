@@ -33,6 +33,8 @@ typedef struct {
     uint32_t analog;           /* analog video: its colours are too coarse to help */
     uint32_t off;              /* no game wanted: don't look for sheets at all */
     volatile uint32_t code;    /* the drawing that was on that newest picture, by the code in its corner: 0..15, or more if there was none */
+    /* tracker -> goggles: the camera input has lost its place, for this many pictures running (ar_slide.h). Only starting the recording again cures it */
+    volatile uint32_t slid;
 } ar_share;
 ar_share *ar_share_open(void);
 /* The camera's picture as the recorder gets it has our drawing on it. So every drawing carries a number, eight tiny squares in the left bar, dark or
