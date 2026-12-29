@@ -2,6 +2,14 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 11.4 (test build)
+
+- **Drawn in step with the screen.** The goggles read which row the display is sending out, start each drawing just early enough, and hand it over right before the next picture begins. `beam 0` in the room file goes back to the camera's beat
+- **The tracker takes about half the time**, measured on a model of the processor: whole-number corner work, and the full search in slices
+- **Solid monsters**, when the file for them is on the card. Without it everything looks as before
+- The colours are no longer copied for black sheets
+- The newest HDZero source is in: PAL analog, band switching over ELRS, formatting the card
+
 ## 11.3 (test build)
 
 - **The trigger comes back by itself.** The sticks could stop reaching the goggles in the middle of a session, and then the trigger and the weapon wheel were dead until everything was turned off and on. The goggles now notice, restart their backpack chip and write down in `link.txt` what they saw. A damaged message that asks for more room than there is can no longer block or overwrite anything

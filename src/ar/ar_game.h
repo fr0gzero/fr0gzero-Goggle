@@ -249,6 +249,8 @@ int ag_lit(const ar_game *g, uint32_t ms, bool health);   /* how the ammo or the
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */
 const char *ag_doom_load(const char *const *dirs, int n);   /* after ag_art_load: monsters, guns, pick-ups and letters from the Doom files on the card. Their names, or NULL */
+void ag_vox_load(const ar_game *g, const char *path);   /* after ag_looks: vox.bin, the monsters with depth. Read by a thread of its own; until then, and without it, they are Doom's sprites */
+const char *ag_vox_said(void);               /* once, when it is there: what it was. NULL otherwise */
 int ag_doom_boss(void);                      /* whose pictures and voice the boss has */
 bool ag_doom(void);                          /* the monsters are Doom's own */
 bool ag_art_load(const char *path);           /* the monsters' pictures, art.bin; without them there is nothing to see */

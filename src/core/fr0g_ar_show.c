@@ -49,6 +49,7 @@
 #include "core/fr0g_menu.h"
 #include "core/fr0g_note.h"
 #include "core/fr0g_trigger.h"
+#include "driver/beam.h"
 #include "util/time.h"
 #include "core/fr0g_hud.h"
 
@@ -1031,6 +1032,9 @@ static ad_box wheel_first(const ad_plane *p, uint32_t ms) {
 static void fr0g_busy(void) {
     static unsigned long long was[8];
     unsigned long long now[8] = {0}, all = 0;
+    const char *vox = ag_vox_said();
+    if (vox)
+        fr0g_note(AR_DIR "/show.txt", "%s\n", vox);
     FILE *f = fopen("/proc/stat", "r");
     if (!f)
         return;
@@ -1063,6 +1067,11 @@ static void *show_proc(void *arg) {
     uint64_t t_prof = 0;
     glass_on = room.glass && glass_open();
     fr0g_note(AR_DIR "/show.txt", "the game is on %s\n", glass_on ? "a display layer of its own" : "the HUD's picture");
+    const bool beam = glass_on && room.beam && beam_open();   // 11.4: the display chip says which row it is at
+    fr0g_note(AR_DIR "/show.txt", "drawing in step with the %s\n", beam ? "screen" : "camera");
+    uint64_t aim = 0, aim_of[16] = {0};   // the start of the screen's picture that is being drawn for
+    uint32_t period = 16667, late_n = 0, seen_n = 0;
+    int32_t behind_us = 0, least = INT32_MAX;   // from that start to the first camera picture with it in
     float delay = 2.4f;   // pictures from the camera to the screen and back, as measured
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
@@ -1083,7 +1092,17 @@ static void *show_proc(void *arg) {
         // newest reading there is by then, whether the tracker has got to this picture or not
         const uint32_t tick = sh->tick, since = (uint32_t)now - tick, start = (uint32_t)wait_us > took + 4300 ? (uint32_t)wait_us - took - 300 : 4000;
         const bool clock = since < 100000;
-        const bool due = clock ? tick != ticked && since >= start : now - t_draw >= 20000;   // no camera: carry on alone
+        bool due = clock ? tick != ticked && since >= start : now - t_draw >= 20000;   // no camera: carry on alone
+        // 11.4: better still, one drawing for every picture of the SCREEN, begun just early enough to be ready when that starts. The newest reading, the least waiting, and nothing falls on the refresh
+        static uint64_t drawn_for;
+        uint64_t next;
+        const bool step = beam && beam_next(&next, &period) && clock;
+        if (step) {
+            aim = next;
+            if (aim < drawn_for + period / 2)
+                aim += period;   // that one has been drawn
+            due = now + took + 1500 >= aim;
+        }
         // A stopped recorder can leave the sequence odd. Still run the HUD timeout.
         const bool stalled = room.sky && (q & 1) && now - t_live >= 700000;
         if (((q & 1) && !stalled) || ((stalled || q == seen) && !due)) {
@@ -1146,11 +1165,25 @@ static void *show_proc(void *arg) {
         if (!due)
             continue;   // the tracker was late, that picture has been drawn already: it only counts for the next one
         ticked = tick, t_draw = now;
+        if (step)
+            drawn_for = aim;
         if (clock && sh->code < 16 && tick_of[sh->code]) {   // which drawing was on the camera's newest picture?
             const uint32_t code = sh->code, d = (tick - tick_of[code] + 8333) / 16667;
             if (d > 0 && d < 8) {
                 delay += ((float)d - delay) * .12f;
                 codes++, all_codes++, sum_d += d;
+                if (step && code != code_was && aim_of[code]) {
+                    const int32_t e = (int32_t)(tick - (uint32_t)aim_of[code]);
+                    if (e > -20000 && e < 80000)
+                        least = e < least ? e : least, seen_n++;
+                    // the camera's clock and the screen's slip past each other now and then: from one picture to the next it is seen a whole one sooner or later
+                    static int other_n;
+                    other_n = behind_us && (e < behind_us - 5000 || e > behind_us + 12000) ? other_n + 1 : 0;
+                    if (other_n >= 3)
+                        behind_us = e, least = INT32_MAX, seen_n = other_n = 0;
+                    if (seen_n >= 240 || (!behind_us && seen_n >= 60))
+                        behind_us = least ? least : 1, least = INT32_MAX, seen_n = 0;
+                }
                 if (code == code_was)
                     held++, all_held++;
             }
@@ -1159,15 +1192,21 @@ static void *show_proc(void *arg) {
                 const int other = !early;
                 score[early] = (float)sum_d / (float)codes + 10 * (float)held / (float)codes, tried[other]++;
                 const bool poor = held >= 5 || score[early] > 2.5f, stale = !score[other] || tried[other] > 12;
-                if (poor && (stale || score[other] + .3f < score[early]))
+                if (!step && poor && (stale || score[other] + .3f < score[early]))
                     early = other, tried[early] = 0, moved++, wait_us = room.wait_us - (early ? 2800 : 0);
                 codes = held = sum_d = 0;
             }
         }
+        int pics = delay < 2 ? 2 : (int)(delay + .5f);   // so many pictures from now
+        if (step && behind_us) {   // known for this very drawing: the first camera picture that can have it in
+            const int32_t to = (int32_t)((uint32_t)aim - tick) + behind_us - 700;   // a little early or late is the same picture
+            pics = to <= 0 ? 0 : (to + 16666) / 16667;
+            pics = pics < 1 ? 1 : pics > 4 ? 4 : pics;
+        }
         if (ok) {
             const int old = clock ? (int)((tick - (uint32_t)m.t + 8333) / 16667) : 0;   // pictures since the one this was read from
             behind += old > 0;
-            if (!ar_steady_next(&steady, old + (delay < 2 ? 2 : (int)(delay + .5f)), &pose))
+            if (!ar_steady_next(&steady, old + pics, &pose))
                 ar_motion_at(&m, now + lead, &pose);
         }
         // 10.9: once its sheet has left the picture a place is only guessed from the scenery, for up to a second and a half, and what stood there hung on at the edge. Out at the side: gone at
@@ -1183,7 +1222,7 @@ static void *show_proc(void *arg) {
         }
         {
             const int old = clock ? (int)((tick - (uint32_t)m2.t + 8333) / 16667) : 0;
-            game.side_on = room.sky && ok && wall2 >= 0 && wall2 != wall && follow[1].on && now - m2.t < 90000 && ar_steady_next(&follow[1], old + (delay < 2 ? 2 : (int)(delay + .5f)), &game.spose);
+            game.side_on = room.sky && ok && wall2 >= 0 && wall2 != wall && follow[1].on && now - m2.t < 90000 && ar_steady_next(&follow[1], old + pics, &game.spose);
             game.swall = wall2;
             if (game.side_on && now - m2.t < 90000 && sheets_out(&game.spose, wall2) == 1)
                 game.side_on = false;
@@ -1372,7 +1411,7 @@ static void *show_proc(void *arg) {
             static uint32_t sq[AR_CODE_N][8 * AR_CODE_N];
             const bool number = video && game.gun && clock;
             if (number) {
-                serial = (serial + 1) & 15, tick_of[serial] = tick;
+                serial = (serial + 1) & 15, tick_of[serial] = tick, aim_of[serial] = step ? aim : 0;
                 const uint32_t bits = serial | (~serial & 15) << 4;
                 for (int y = 0; y < AR_CODE_N; y++)
                     for (int x = 0; x < 8 * AR_CODE_N; x++)
@@ -1405,7 +1444,7 @@ static void *show_proc(void *arg) {
                         memcpy(saved_code[y],(uint32_t *)fbdev.fb_mem+(y+AR_CODE_Y)*W+AR_CODE_X,sizeof saved_code[0]);
                     code_drawn=true;
                 }
-                serial = (serial + 1) & 15, tick_of[serial] = tick;
+                serial = (serial + 1) & 15, tick_of[serial] = tick, aim_of[serial] = step ? aim : 0;
                 const uint32_t bits = serial | (~serial & 15) << 4;
                 for (int y = AR_CODE_Y; y < AR_CODE_Y + AR_CODE_N; y++)
                     for (int x = 0; x < 8 * AR_CODE_N; x++)
@@ -1437,9 +1476,10 @@ static void *show_proc(void *arg) {
             if (clock) {
                 took = w > took ? (took + w) / 2 : took - (took - w) / 16;
                 took = took > 9000 ? 9000 : took;
-                on_time += now + w <= at + 300;
+                on_time += step ? now + w + 100 <= aim : now + w <= at + 300;
+                late_n += step && now + w + 100 > aim;
             }
-            glass_flip(clock ? at : 0);
+            glass_flip(clock && !step ? at : 0);   // in step with the screen there is nothing to wait for: the chip takes it when its picture starts
         }
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if ((uint32_t)(now - t_prof) > 1000000u)
@@ -1447,6 +1487,8 @@ static void *show_proc(void *arg) {
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
                       n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), "sprites", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
+            if (beam)
+                fr0g_note(AR_DIR "/show.txt", "in step with the screen: a picture every %u us, %u too late, seen %d us after its start\n", period, late_n, behind_us), late_n = 0;
             fr0g_busy();
             if(room.sky && room.wheel) {
                 if(wheel_min<=wheel_max)
@@ -1554,6 +1596,7 @@ void fr0g_ar_start(void) {
     static const char *const CARD[] = {AR_DIR, "/mnt/extsd"};
     const char *doom = ag_doom_load(CARD, 2);   // DOOM1.WAD, the shareware, or the player's own DOOM2.WAD: everything of Doom's comes from there
     if (room.sky) ag_looks(&game);
+    ag_vox_load(&game, AR_DIR "/vox.bin");
     fr0g_note(AR_DIR "/show.txt", "Doom files: %s. Monsters: %s\n", doom ? doom : "none on the card", ag_doom() ? "Doom's own" : "the free ones");
     fr0g_ar_snd_start(0 /* until the start menu says so */, room.dvr_music, ag_doom_boss());
     fr0g_ar_osd_trigger = room.osd_trigger != 0;
