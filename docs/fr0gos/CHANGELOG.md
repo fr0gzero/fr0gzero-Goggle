@@ -2,6 +2,12 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 10.8 (test build)
+
+- **Changing quads no longer freezes the goggles.** Choosing another model on the radio used to stop everything for up to three seconds: two to close the recording, almost one to start the HDZero receivers, one to let the analog picture settle. All of that now happens while the old picture and the HUD carry on, and the screen is only held for the change itself
+- The black moment is shorter: the video output is only restarted when its mode really changes, and HDZero at 60 and NTSC use the same one
+- Closing a recording takes as long as it takes, not always two seconds, and it is written to the card straight away. Pulling the battery right after a flight should no longer cost the end of it
+
 ## 10.7 (test build)
 
 - **HDZero after a bad breakup: monsters stand where they belong again.** The goggles' camera input could lose its place when the video broke up. From then on every picture the game got was slid sideways, by a different amount each time, and two out of three were old ones. On one flight that went on for two and a half minutes. The game now puts each picture back and throws the old ones out

@@ -574,13 +574,19 @@ void Display_UI() {
     pthread_mutex_unlock(&hardware_mutex);
 }
 
+// fr0gOS 10.8: HDZero at 60 and NTSC use the same output. It is only restarted when it really changes, which keeps the black moment of a quad change short
+static void vdpo_720p60(void) {
+    if (g_hw_stat.vdpo_tmg == VDPO_TMG_720P60)
+        return;
+    system_exec("dispw -s vdpo 720p60");
+    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
+}
 void Display_720P60_50_t(int mode, uint8_t is_43) // fps: 0=50, 1=60
 {
     screen.display(0);
     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
 
-    system_exec("dispw -s vdpo 720p60");
-    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
+    vdpo_720p60();
     vclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P60_50, 0);
     pclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P60_50);
 
@@ -701,6 +707,8 @@ void Display_1080P30(int mode) {
 }
 
 void HDZero_open(int bw) {
+    static pthread_mutex_t one_at_a_time = PTHREAD_MUTEX_INITIALIZER;   // 10.8: a quad change does this in the background
+    pthread_mutex_lock(&one_at_a_time);
     if (bw != g_hw_stat.hdz_bw) // reopen with different bw
         HDZero_Close();
 
@@ -712,9 +720,12 @@ void HDZero_open(int bw) {
         g_hw_stat.hdzero_open = 1;
         LOGI("HDZero: open");
     }
+    pthread_mutex_unlock(&one_at_a_time);
 }
 
+extern volatile uint32_t fr0g_hdz_closes;   // 10.8 (elrs.c): so a receiver start-up in the background knows somebody closed it half way
 void HDZero_Close() {
+    fr0g_hdz_closes++;
     DM5680_SetBB(0);
     DM5680_ResetRF(0);
     g_hw_stat.hdzero_open = 0;
@@ -793,8 +804,7 @@ void AV_Mode_Switch_fpga(int is_pal) {
         g_hw_stat.vdpo_tmg = VDPO_TMG_720P50;
         I2C_Write(ADDR_FPGA, 0x80, 0x10);
     } else {
-        system_exec("dispw -s vdpo 720p60");
-        g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
+        vdpo_720p60();
         I2C_Write(ADDR_FPGA, 0x80, 0x00);
     }
     I2C_Write(ADDR_FPGA, 0x06, 0x0F);

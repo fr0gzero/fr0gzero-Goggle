@@ -18,6 +18,24 @@
 #include "util/sdcard.h"
 #include "util/system.h"
 
+// fr0gOS 10.8: the recorder deletes this file as the last step of closing a recording, so that is what to wait for, not a fixed two seconds. Then the
+// card gets everything that is still in memory, so that pulling the battery straight after costs nothing
+static void *card_flush(void *arg) {
+    (void)arg;
+    sync();
+    return NULL;
+}
+static void wait_recorder_closed(void) {
+    usleep(150 * 1000);   // it looks for orders ten times a second
+    int ms = 150;
+    for (; ms < 3000 && access(NOW_RECORDING_FILE, F_OK) == 0; ms += 20)
+        usleep(20 * 1000);
+    LOGI("recording closed after %d ms", ms);
+    pthread_t t;
+    if (!pthread_create(&t, NULL, card_flush, NULL))
+        pthread_detach(t);
+}
+
 bool dvr_is_recording = false;
 bool record_pending = false;
 
@@ -41,7 +59,7 @@ void dvr_update_status() {
             dvr_is_recording = false;
             system_script(REC_STOP);
             record_pending = false;
-            sleep(2);                         // wait for record process
+            wait_recorder_closed();
         }
     }
     pthread_mutex_unlock(&dvr_mutex);
@@ -356,7 +374,7 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
         if (dvr_is_recording) {
             dvr_is_recording = false;
             system_script(REC_STOP);
-            sleep(2); // wait for record process
+            wait_recorder_closed();
         }
     }
 

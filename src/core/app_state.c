@@ -76,7 +76,8 @@ void app_exit_menu() {
     }
 }
 
-void app_switch_to_analog(bool is_av_in) {
+// fr0gOS 10.8: everything but the last wait, so a quad change from the radio doesn't stand still for it
+void app_switch_to_analog_now(bool is_av_in) {
     dvr_update_vi_conf(VR_720P50);
     osd_fhd(0);
     osd_show(true);
@@ -102,7 +103,9 @@ void app_switch_to_analog(bool is_av_in) {
     // audio in&out
     dvr_select_audio_source(g_setting.record.audio_source);
     dvr_enable_line_out(true);
-
+}
+void app_switch_to_analog(bool is_av_in) {
+    app_switch_to_analog_now(is_av_in);
     sleep(1);
     system_script(REC_STOP_LIVE);
 }

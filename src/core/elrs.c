@@ -161,6 +161,14 @@ static int fr0g_model_video(uint8_t id) {   // 1 HDZero, 2 analog, 0 leave it al
     }
 }
 int fr0g_radio_model = -1;   // 6.6: the model picked on the radio (its receiver number), -1 = not heard yet
+volatile uint32_t fr0g_hdz_closes;
+static void *analog_settled(void *arg) {
+    (void)arg;
+    sleep(1);
+    if (g_source_info.source == SOURCE_AV_MODULE && !dvr_is_recording)
+        system_script(REC_STOP_LIVE);
+    return NULL;
+}
 void fr0g_model_select(uint8_t id) {
     static int last = -1;
     fr0g_radio_model = id;
@@ -171,26 +179,34 @@ void fr0g_model_select(uint8_t id) {
     last = id;
     const int want = fr0g_model_video(id);
     LOGI("fr0gOS: radio model %d -> %s", id, want == 1 ? "HDZero" : want == 2 ? "analog" : "no change");
+    // 10.8: the slow parts (starting the HDZero receivers, closing the recording, letting the analog picture settle) happen while the old picture and the
+    // HUD carry on. The screen is only held for the change itself
     if (want == 1 && g_source_info.source != SOURCE_HDZERO) {
         beep();
-        pthread_mutex_lock(&lvgl_mutex);
+        HDZero_Close();
+        const uint32_t closes = fr0g_hdz_closes;
+        g_hw_stat.hdz_bw = g_setting.source.hdzero_bw;
+        HDZero_open(g_hw_stat.hdz_bw);
         dvr_cmd(DVR_STOP);
-        progress_bar.start = 1;
+        pthread_mutex_lock(&lvgl_mutex);
+        if (fr0g_hdz_closes != closes)
+            HDZero_Close();   // a button was pressed meanwhile: start them again from scratch
         app_switch_to_hdzero(true);
         app_state_push(APP_STATE_VIDEO);
         g_source_info.source = SOURCE_HDZERO;
-        dvr_select_audio_source(g_setting.record.audio_source);
         pthread_mutex_unlock(&lvgl_mutex);
+        dvr_select_audio_source(g_setting.record.audio_source);
     } else if (want == 2 && g_source_info.source != SOURCE_AV_MODULE) {
         beep();
-        pthread_mutex_lock(&lvgl_mutex);
         dvr_cmd(DVR_STOP);
-        app_switch_to_analog(0);
+        pthread_mutex_lock(&lvgl_mutex);
+        app_switch_to_analog_now(0);
         app_state_push(APP_STATE_VIDEO);
         g_source_info.source = SOURCE_AV_MODULE;
-        dvr_select_audio_source(g_setting.record.audio_source);
-        dvr_enable_line_out(true);
         pthread_mutex_unlock(&lvgl_mutex);
+        pthread_t t;
+        if (!pthread_create(&t, NULL, analog_settled, NULL))
+            pthread_detach(t);
     }
 }
 
