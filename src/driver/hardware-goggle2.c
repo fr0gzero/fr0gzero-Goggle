@@ -566,7 +566,7 @@ static void vdpo_720p60(void) {
         system_exec("dispw -s vdpo 720p60");
     g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
 }
-static void vdpo_1080p50(void) {
+void vdpo_1080p50(void) {   // also self_test.c
     if (vdpo_mode_now() != 9)
         system_exec("dispw -s vdpo 1080p50");
     g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;

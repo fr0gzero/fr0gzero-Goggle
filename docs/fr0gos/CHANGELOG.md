@@ -6,7 +6,7 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 - **Changing quads no longer freezes the goggles.** Choosing another model on the radio used to stop everything for up to three seconds: two to close the recording, almost one to start the HDZero receivers, one to let the analog picture settle. All of that now happens while the old picture and the HUD carry on, and the screen is only held for the change itself
 - **The black flash is about a second shorter.** The display output was switched off and on for every change, even into the mode it was already in: 1.1 seconds without a picture. HDZero at 60 and NTSC use the same mode, so now it stays on
-- Starts a second faster: the same needless restart happened at power-on
+- Starts about two seconds faster: the same needless restart happened twice at power-on
 - Closing a recording takes as long as it takes, not always two seconds, and it is written to the card straight away. Pulling the battery right after a flight should no longer cost the end of it
 
 ## 10.7 (test build)

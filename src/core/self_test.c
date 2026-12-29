@@ -27,7 +27,8 @@ void self_test() {
     char *msg[2] = {"[Error]", "[Pass] "};
 
 #ifdef HDZGOGGLE2
-    system_exec("dispw -s vdpo 1080p50");
+    extern void vdpo_1080p50(void);
+    vdpo_1080p50();   // fr0gOS 10.8: only if rc.sh hasn't done it already
     system_exec("aww 0x0300b340 0x00000008");
 #endif
 
