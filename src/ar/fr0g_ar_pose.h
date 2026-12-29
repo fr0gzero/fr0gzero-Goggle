@@ -13,6 +13,7 @@
 
 #define AR_W 480          /* picture only, side bars cropped off */
 #define AR_H 300
+#define AR_VH 360         /* all of it: sheets are looked for down here too, corners are not */
 #define AR_LV 3
 #ifndef AR_MAXP
 #define AR_MAXP 96        /* corners followed at once */
@@ -82,12 +83,16 @@ typedef struct {
     int16_t mask[8][4];   /* x0 y0 x1 y1: parts of the picture we drew ourselves; never follow a corner there */
     int nmask;
     int cur, key;         /* picture buffers: newest, last key picture */
-    uint8_t pyr[3][AR_W * AR_H + AR_W * AR_H / 4 + AR_W * AR_H / 16];
+    uint8_t pyr[3][AR_W * AR_VH + AR_W * AR_VH / 4 + AR_W * AR_VH / 16] __attribute__((aligned(16)));
+    uint8_t small[3];     /* how many of the smaller pictures of each are made */
     uint8_t cell[15 * 10];
 } ar_pose;
 
 void ar_pose_init(ar_pose *a, const ar_lens *lens);
 void ar_pose_reset(ar_pose *a);
+/* Where the next picture wants to be: put it there (480 x 360) and nothing has to be copied. Its quarter size is made when asked for */
+uint8_t *ar_pose_next(ar_pose *a);
+const uint8_t *ar_pose_quarter(ar_pose *a);
 /* one frame. refs: marker corners in groups of 4, in order round the marker; nref may be 0. */
 ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us, const ar_ref *refs, int nref);
 /* pose at a (slightly later) time. False = no trustworthy pose: hide every monster and ignore hits. */

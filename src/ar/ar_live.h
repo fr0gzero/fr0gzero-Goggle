@@ -4,7 +4,7 @@
 #include "ar_tags.h"
 #include "fr0g_ar_pose.h"
 #define AR_WALL 64
-#define AR_VH 360                   /* sheets are looked for in the whole picture, half size; the corners in between only in the upper AR_H rows: further down are the quad's own guards */
+/* sheets are looked for in the whole picture, half size; the corners in between only in the upper AR_H rows: further down are the quad's own guards */
 #define AR_AIM_AT 468               /* the crosshair, in rows of the 960 wide picture */
 /* A sheet somewhere about a box that hangs from the roof: seen in the same picture as the box often enough, and from enough sides, it is known where it hangs from
  * there. From then on it counts as one more side of the box, and whoever hangs under the box stays put when the box itself has left the picture */
@@ -36,7 +36,7 @@ typedef struct {
     int rows, box, extra, by_near, near_lost, stood, vouch;   /* the wall that is a box, -1 = none; how many places in id[] and X[] after n are sheets round it; counters */
     float real;                      /* the sides of the box itself in this picture, px together */
     ar_near near[AR_NEAR];           /* near[k] goes with id[n + k] */
-    uint8_t half[AR_W * AR_VH];
+    int todo;                        /* slices of the picture still to look through */
 } ar_live;
 void ar_live_init(ar_live *a, const ar_lens *lens480, int n, const int *id, const float X[][4][3]);
 /* after filling in group[]: which markers share a wall */

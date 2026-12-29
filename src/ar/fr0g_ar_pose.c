@@ -52,6 +52,12 @@ int ar_kill[8];
 #ifndef ITERS
 #define ITERS 2
 #endif
+#ifndef PLAIN
+#define PLAIN 1
+#endif
+#ifndef SOFTI
+#define SOFTI 1
+#endif
 #ifndef DOUBT
 #define DOUBT 2                   /* frames in a row the markers must object before we listen */
 #endif
@@ -200,7 +206,13 @@ bool ar_project(const ar_lens *l, const ar_se3 *p, const float X[3], float *u, f
 
 /* ------------------------------------------------------------------ picture pyramid + corner following */
 static uint8_t *lev(ar_pose *a, int which, int l) {
-    return a->pyr[which] + (l == 0 ? 0 : l == 1 ? AR_W * AR_H : AR_W * AR_H + AR_W * AR_H / 4);
+    return a->pyr[which] + (l == 0 ? 0 : l == 1 ? AR_W * AR_VH : AR_W * AR_VH + AR_W * AR_VH / 4);
+}
+uint8_t *ar_pose_next(ar_pose *a) {   /* the one buffer nobody needs */
+    int k = 0;
+    while (k == a->cur || k == a->key) k++;
+    a->small[k] = 0;
+    return a->pyr[k];
 }
 /* half size, each pixel the average of four. Sixteen at a time on the goggles; the plain version gives the very same numbers */
 #ifdef __ARM_NEON
@@ -222,75 +234,128 @@ void ar_half(const uint8_t *restrict s, int stride, int w, int h, uint8_t *restr
         d += w / 2;
     }
 }
-static void halve(const uint8_t *restrict s, int w, int h, uint8_t *restrict d) { ar_half(s, w, w, h, d); }
-/* 9 x 9 (+ border) samples at a sub-pixel spot, 5 fractional bits */
-static void grab(const uint8_t *im, int w, float x, float y, int half, int16_t *restrict o) {
-    const int ix = (int)floorf(x), iy = (int)floorf(y);
-    const int fx = (int)((x - ix) * 64), fy = (int)((y - iy) * 64);
-    const int a = (64 - fx) * (64 - fy), b = fx * (64 - fy), c = (64 - fx) * fy, d = fx * fy, n = 2 * half + 1;
-    for (int j = 0; j < n; j++) {
-        const uint8_t *p = im + (iy - half + j) * w + ix - half, *q = p + w;
-        for (int i = 0; i < n; i++)
-            o[i] = (int16_t)((a * p[i] + b * p[i + 1] + c * q[i] + d * q[i + 1]) >> 7);
-        o += n;
+/* the smaller ones: only made when something asks for them, which is seldom once a sheet says where the camera is */
+static void levels(ar_pose *a, int which) {
+    if (a->small[which] >= 2) return;
+    if (!a->small[which]) ar_half(lev(a, which, 0), AR_W, AR_W, AR_VH, lev(a, which, 1));
+    ar_half(lev(a, which, 1), AR_W / 2, AR_W / 2, AR_VH / 2, lev(a, which, 2)), a->small[which] = 2;
+}
+const uint8_t *ar_pose_quarter(ar_pose *a) {   /* of the picture that is being made ready, 240 x 180 */
+    int k = 0;
+    while (k == a->cur || k == a->key) k++;
+    if (!a->small[k]) ar_half(lev(a, k, 0), AR_W, AR_W, AR_VH, lev(a, k, 1)), a->small[k] = 1;
+    return lev(a, k, 1);
+}
+/* The patch round a corner is 8 wide and 9 high: one vector a row. Brightness times 32, at a spot between the pixels. n: 8, or 16 for the first look, which needs a
+ * border. On the A7 floats go through the vector unit one at a time, 16-bit whole numbers eight in two cycles: so everything here is whole numbers.
+ * The plain version gives the very same numbers */
+#define PH 9
+#undef PN
+#define PN (8 * PH)
+#ifdef __ARM_NEON
+static inline int16x8_t across(const uint8_t *p, uint8x8_t f, uint8x8_t g) { return vreinterpretq_s16_u16(vmlal_u8(vmull_u8(vld1_u8(p), g), vld1_u8(p + 1), f)); }
+#endif
+static inline void grab(const uint8_t *im, int w, float x, float y, int left, int up, int n, int rows, int16_t *restrict o) {   /* x, y > 8 */
+    const int X = (int)(x * 64), Y = (int)(y * 64), fx = X & 63, fy = (Y & 63) * 512;
+    const uint8_t *p = im + ((Y >> 6) - up) * w + (X >> 6) - left;
+#ifdef __ARM_NEON
+    const uint8x8_t f = vdup_n_u8((uint8_t)fx), g = vdup_n_u8((uint8_t)(64 - fx));
+    for (int c = 0; c < n; c += 8) {
+        const uint8_t *q = p + c;
+        int16x8_t a = across(q, f, g);
+        for (int j = 0; j < rows; j++) {
+            q += w;
+            const int16x8_t b = across(q, f, g);
+            vst1q_s16(o + j * n + c, vshrq_n_s16(vaddq_s16(a, vqrdmulhq_n_s16(vsubq_s16(b, a), (int16_t)fy)), 1));
+            a = b;
+        }
     }
+#else
+    for (int j = 0; j < rows; j++, p += w)
+        for (int i = 0; i < n; i++) {
+            const int a = p[i] * (64 - fx) + p[i + 1] * fx, b = p[i + w] * (64 - fx) + p[i + w + 1] * fx;
+            o[j * n + i] = (int16_t)((a + ((2 * (b - a) * fy + 32768) >> 16)) >> 1);
+        }
+#endif
+}
+static inline void slopes(const int16_t *t, int16_t *restrict gx, int16_t *restrict gy, int16_t *restrict tt, float G[3]) {   /* t: 16 x 11 */
+#ifdef __ARM_NEON
+    int32x4_t xx = vdupq_n_s32(0), xy = xx, yy = xx;
+    for (int j = 0; j < PH; j++) {
+        const int16_t *r = t + (j + 1) * 16 + 1;
+        const int16x8_t a = vshrq_n_s16(vsubq_s16(vld1q_s16(r + 1), vld1q_s16(r - 1)), 1), b = vshrq_n_s16(vsubq_s16(vld1q_s16(r + 16), vld1q_s16(r - 16)), 1);
+        vst1q_s16(gx + 8 * j, a), vst1q_s16(gy + 8 * j, b), vst1q_s16(tt + 8 * j, vld1q_s16(r));
+        xx = vmlal_s16(vmlal_s16(xx, vget_low_s16(a), vget_low_s16(a)), vget_high_s16(a), vget_high_s16(a));
+        xy = vmlal_s16(vmlal_s16(xy, vget_low_s16(a), vget_low_s16(b)), vget_high_s16(a), vget_high_s16(b));
+        yy = vmlal_s16(vmlal_s16(yy, vget_low_s16(b), vget_low_s16(b)), vget_high_s16(b), vget_high_s16(b));
+    }
+    const int64x2_t A = vpaddlq_s32(xx), B = vpaddlq_s32(xy), C = vpaddlq_s32(yy);
+    G[0] = (float)(vgetq_lane_s64(A, 0) + vgetq_lane_s64(A, 1)), G[1] = (float)(vgetq_lane_s64(B, 0) + vgetq_lane_s64(B, 1)), G[2] = (float)(vgetq_lane_s64(C, 0) + vgetq_lane_s64(C, 1));
+#else
+    int64_t A = 0, B = 0, C = 0;
+    for (int j = 0; j < PH; j++) {
+        const int16_t *r = t + (j + 1) * 16 + 1;
+        for (int i = 0; i < 8; i++) {
+            const int a = (r[i + 1] - r[i - 1]) >> 1, b = (r[i + 16] - r[i - 16]) >> 1;
+            gx[8 * j + i] = (int16_t)a, gy[8 * j + i] = (int16_t)b, tt[8 * j + i] = r[i], A += a * a, B += a * b, C += b * b;
+        }
+    }
+    G[0] = (float)A, G[1] = (float)B, G[2] = (float)C;
+#endif
+}
+static inline void differ(const int16_t *tt, const int16_t *im, const int16_t *gx, const int16_t *gy, float *bx, float *by) {
+#ifdef __ARM_NEON
+    int32x4_t ex = vdupq_n_s32(0), ey = ex;
+    for (int j = 0; j < PN; j += 8) {
+        const int16x8_t e = vsubq_s16(vld1q_s16(tt + j), vld1q_s16(im + j)), a = vld1q_s16(gx + j), b = vld1q_s16(gy + j);
+        ex = vmlal_s16(vmlal_s16(ex, vget_low_s16(e), vget_low_s16(a)), vget_high_s16(e), vget_high_s16(a));
+        ey = vmlal_s16(vmlal_s16(ey, vget_low_s16(e), vget_low_s16(b)), vget_high_s16(e), vget_high_s16(b));
+    }
+    const int64x2_t A = vpaddlq_s32(ex), B = vpaddlq_s32(ey);
+    *bx = (float)(vgetq_lane_s64(A, 0) + vgetq_lane_s64(A, 1)), *by = (float)(vgetq_lane_s64(B, 0) + vgetq_lane_s64(B, 1));
+#else
+    int64_t A = 0, B = 0;
+    for (int j = 0; j < PN; j++) { const int e = tt[j] - im[j]; A += e * gx[j], B += e * gy[j]; }
+    *bx = (float)A, *by = (float)B;
+#endif
 }
 /* follow one corner from picture p to picture c; (u,v) old spot, (*gu,*gv) first guess in, answer out */
 static bool follow(ar_pose *a, int p, int c, int top, float u, float v, float *gu, float *gv) {
     float dx = *gu - u, dy = *gv - v;
+    if (top) levels(a, p), levels(a, c);
     for (int l = top; l >= 0; l--) {
         const int w = AR_W >> l, h = AR_H >> l;
-        const float s = 1.0f / (1 << l), x = (u + .5f) * s - .5f, y = (v + .5f) * s - .5f, m = WIN + 2;
-        if (x < m || y < m || x > w - 2 - m || y > h - 2 - m) {
+        const float s = 1.0f / (float)(1 << l), x = (u + .5f) * s - .5f, y = (v + .5f) * s - .5f, m = 7;
+        if (x < m || y < m || x > (float)w - 4 - m || y > (float)h - 2 - m) {   /* sixteen wide the first time: three more on the right */
             if (l) continue;
             KILL(0);
             return false;
         }
-        int16_t t[(2 * WIN + 3) * (2 * WIN + 3)], gx[PN], gy[PN], tt[PN], im[PN];
-        grab(lev(a, p, l), w, x, y, WIN + 1, t);
-        const int n = 2 * WIN + 1, N = n + 2;
-        int32_t sxx = 0, sxy = 0, syy = 0;
-        float G0 = 0, G1 = 0, G2 = 0;
-        for (int j = 0; j < n; j++) {
-            const int16_t *r = t + (j + 1) * N + 1;
-            sxx = sxy = syy = 0;
-            for (int i = 0; i < n; i++) {
-                const int gX = (r[i + 1] - r[i - 1]) >> 1, gY = (r[i + N] - r[i - N]) >> 1;
-                gx[j * n + i] = (int16_t)gX, gy[j * n + i] = (int16_t)gY, tt[j * n + i] = r[i];
-                sxx += gX * gX, sxy += gX * gY, syy += gY * gY;
-            }
-            G0 += sxx, G1 += sxy, G2 += syy;
-        }
-        const float det = G0 * G2 - G1 * G1, tr = G0 + G2;
-        if (det < 1e-3f * tr * tr || tr < 2e4f) {
+        int16_t t[16 * (PH + 2)], gx[PN], gy[PN], tt[PN], im[PN];
+        float G[3], bx, by;
+        grab(lev(a, p, l), w, x, y, 5, PH / 2 + 1, 16, PH + 2, t), slopes(t, gx, gy, tt, G);
+        const float det = G[0] * G[2] - G[1] * G[1], tr = G[0] + G[2];
+        if (det < 1e-3f * tr * tr || tr < 1.8e4f) {
             if (l) continue;
             KILL(1);
             return false;
         }
+        const float id = 1 / det;
         float qx = x + dx * s, qy = y + dy * s;
         for (int it = 0; it < 8; it++) {
-            if (!(qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m)) {
+            if (!(qx > m && qy > m && qx < (float)w - 2 - m && qy < (float)h - 2 - m)) {
                 if (l) break;
                 KILL(2);
                 return false;
             }
-            grab(lev(a, c, l), w, qx, qy, WIN, im);
-            float bx = 0, by = 0;
-            for (int j = 0; j < n; j++) {
-                int32_t ex = 0, ey = 0;
-                for (int i = 0; i < n; i++) {
-                    const int e = tt[j * n + i] - im[j * n + i];
-                    ex += e * gx[j * n + i], ey += e * gy[j * n + i];
-                }
-                bx += ex, by += ey;
-            }
-            const float mx = (G2 * bx - G1 * by) / det, my = (G0 * by - G1 * bx) / det;
+            grab(lev(a, c, l), w, qx, qy, 4, PH / 2, 8, PH, im), differ(tt, im, gx, gy, &bx, &by);
+            const float mx = (G[2] * bx - G[1] * by) * id, my = (G[0] * by - G[1] * bx) * id;
             qx += mx, qy += my;
             if (mx * mx + my * my < .0009f) break;
         }
         if (l == 0) {   /* does it still look the same? */
-            if (!(qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m)) return false;
-            grab(lev(a, c, 0), w, qx, qy, WIN, im);
+            if (!(qx > m && qy > m && qx < (float)w - 2 - m && qy < (float)h - 2 - m)) return false;
+            grab(lev(a, c, 0), w, qx, qy, 4, PH / 2, 8, PH, im);
             int32_t e = 0, mean = 0;
             for (int i = 0; i < PN; i++) mean += tt[i] - im[i];
             mean /= PN;
@@ -300,7 +365,7 @@ static bool follow(ar_pose *a, int p, int c, int top, float u, float v, float *g
             }
             if (e > LOOK * 32 * PN) { KILL(3); return false; }
         }
-        if (qx > m && qy > m && qx < w - 2 - m && qy < h - 2 - m) dx = (qx - x) / s, dy = (qy - y) / s;
+        if (qx > m && qy > m && qx < (float)w - 2 - m && qy < (float)h - 2 - m) dx = (qx - x) / s, dy = (qy - y) / s;
     }
     *gu = u + dx, *gv = v + dy;
     return true;
@@ -334,7 +399,9 @@ static float solve(const obs *o, int n, float f, ar_se3 *p, int iters) {
     for (int it = 0; it < iters; it++) {
         double H[36] = {0}, g[6] = {0};
         float se = 0, sw = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n;) {   /* sixteen at a time in single numbers: a double multiply takes four times as long */
+        float h_[36] = {0}, g_[6] = {0};
+        for (const int end = i + 16 < n ? i + 16 : n; i < end; i++) {
             float x[3], h[3];
             mv(p->R, o[i].X, x);
             for (int k = 0; k < 3; k++) x[k] += p->t[k];
@@ -357,9 +424,11 @@ static float solve(const obs *o, int n, float f, ar_se3 *p, int iters) {
             }
             for (int r_ = 0; r_ < 6; r_++) {
                 for (int c_ = 0; c_ <= r_; c_++)
-                    H[r_ * 6 + c_] += w * (J[0][r_] * J[0][c_] + J[1][r_] * J[1][c_] + J[2][r_] * J[2][c_]);
-                g[r_] -= w * (J[0][r_] * e[0] + J[1][r_] * e[1] + J[2][r_] * e[2]);
+                    h_[r_ * 6 + c_] += w * (J[0][r_] * J[0][c_] + J[1][r_] * J[1][c_] + J[2][r_] * J[2][c_]);
+                g_[r_] -= w * (J[0][r_] * e[0] + J[1][r_] * e[1] + J[2][r_] * e[2]);
             }
+        }
+        for (int k = 0; k < 6; k++) { g[k] += (double)g_[k]; for (int m = 0; m <= k; m++) H[k * 6 + m] += (double)h_[k * 6 + m]; }
         }
         if (sw <= 0) return -1;
         rms = sqrtf(se / sw);
@@ -1244,27 +1313,35 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
 #endif
     const float f = (a->lens.fx + a->lens.fy) * .5f;
     const int prev = a->cur;
+    uint8_t *to = lev(a, 0, 0);
     int cur = 0;
-    while (cur == prev || cur == a->key) cur++;   /* the one buffer nobody needs */
-    for (int y = 0; y < AR_H; y++) memcpy(lev(a, cur, 0) + y * AR_W, luma + y * stride, AR_W);
-    halve(lev(a, cur, 0), AR_W, AR_H, lev(a, cur, 1));
-    halve(lev(a, cur, 1), AR_W / 2, AR_H / 2, lev(a, cur, 2));
+    while (cur == prev || cur == a->key) cur++;
+    to = lev(a, cur, 0);
+    if (luma != to) {   /* it wasn't put there right away */
+        for (int y = 0; y < AR_H; y++) memcpy(to + y * AR_W, luma + y * stride, AR_W);
+        a->small[cur] = 0;
+    }
     a->cur = cur;
 
     ar_se3 guess = a->pose;
     const bool had = a->state == AR_TRACKING && predict(a, t_us, &guess);
     /* 1. follow the corners, starting where the expected camera move would put them */
     float dRot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    if (had) mmt(guess.R, a->pose.R, dRot);
+    /* a sheet has just said where the camera is, a good deal better than going on as before could */
+    float df = 9;
+    if (a->sure && had) { float q[9], w_[3]; mmt(a->given.R, guess.R, q), rlog(q, w_), df = dot3(w_, w_); }
+    const ar_se3 *to_ = df < .09f ? &a->given : &guess;
+    if (had) mmt(to_->R, a->pose.R, dRot);
     int alive = 0;
     for (int i = 0; i < AR_MAXP; i++) {
         ar_pt *q = &a->pt[i];
         if (!q->live) continue;
         if (a->nmask && masked(a, q->u, q->v)) { q->live = 0, clear_vis(a, i); continue; }
         float gu = q->u, gv = q->v;
+        bool plain = false;
         if (had) {
             float u0, v0, u1, v1;
-            if (q->w > 0 && ar_project(&a->lens, &a->pose, q->X, &u0, &v0) && ar_project(&a->lens, &guess, q->X, &u1, &v1)) gu += u1 - u0, gv += v1 - v0;
+            if (q->w > 0 && ar_project(&a->lens, &a->pose, q->X, &u0, &v0) && ar_project(&a->lens, to_, q->X, &u1, &v1)) gu += u1 - u0, gv += v1 - v0, plain = q->w > .3f;
             else {
                 float r[3], x[3];
                 lens_ray(&a->lens, q->u, q->v, r);
@@ -1272,9 +1349,14 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                 if (lens_px(&a->lens, x, &u1, &v1)) gu = u1, gv = v1;
             }
         }
-        if (follow(a, prev, cur, AR_LV - 1, q->u, q->v, &gu, &gv)) {
+        /* Its distance is known, so it must be right there: straight from the last key picture then, in full size only. That is all the work for most of them */
+        if (PLAIN && plain && KEYLOCK && q->nk && a->key != prev) {
+            float ku = gu, kv = gv;
+            if (follow(a, a->key, cur, 0, q->ku, q->kv, &ku, &kv) && fabsf(ku - gu) + fabsf(kv - gv) < 2.5f) { q->u = ku, q->v = kv, alive++; continue; }
+        }
+        if (follow(a, prev, cur, plain && to_ == &a->given ? 1 : AR_LV - 1, q->u, q->v, &gu, &gv)) {
             q->u = gu, q->v = gv, alive++;
-            if (KEYLOCK && q->nk && a->key != prev) {   /* then line it up with the last key picture, so small errors don't add up */
+            if (KEYLOCK && q->nk && a->key != prev && !plain) {   /* then line it up with the last key picture, so small errors don't add up */
                 float ku = gu, kv = gv;
                 if (follow(a, a->key, cur, 0, q->ku, q->kv, &ku, &kv) && fabsf(ku - gu) + fabsf(kv - gv) < 1.5f) q->u = ku, q->v = kv;
             }
@@ -1443,7 +1525,7 @@ ar_state ar_pose_step(ar_pose *a, const uint8_t *luma, int stride, uint64_t t_us
                     for (int k = 0; k < 3; k++) q->b[k] = s_ * q->X[k];
                 }
             if (YOUNG) cross(a);
-            refine(a, loose ? 2 * ITERS : ITERS, loose);
+            refine(a, loose ? 2 * ITERS : soft ? SOFTI : ITERS, loose);   /* a sheet has the last word anyway: once is enough then */
             a->pose = a->kf[a->nkf - 1].p;
             {   /* never accept a correction that fits worse, or throws the camera somewhere else */
                 float dR_[9], w_[3], a_[3], b_[3];

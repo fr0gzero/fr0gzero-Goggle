@@ -35,6 +35,9 @@ void ar_green(uint8_t *y, uint8_t *y1, const uint8_t *c, int n, bool v_first) {
 #endif
 }
 
+#ifndef GAP
+#define GAP 12
+#endif
 #ifndef SUSPECT
 #define SUSPECT 3                 /* frames in a row with most of the big markers unread before a full look */
 #endif
@@ -581,7 +584,10 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
     bool pattern = false;
     int by = 0;   /* sheets read that way */
     a->frame++, a->pose.sure = false, a->real = 0, a->rows = pic->h;
-    if (!half) ar_half(pic->px, pic->stride, AR_W * 2, pic->h < AR_VH * 2 ? AR_H * 2 : AR_VH * 2, a->half), half = a->half;
+    uint8_t *own = ar_pose_next(&a->pose);   /* straight to where the corners are followed */
+    if (!half) ar_half(pic->px, pic->stride, AR_W * 2, pic->h < AR_VH * 2 ? AR_H * 2 : AR_VH * 2, own);
+    else memcpy(own, half, AR_W * AR_VH);
+    half = own;
     a->last = 0;
     bool know = ar_pose_guess(&a->pose, t_us, &g);
     /* not sure of the place yet, but there is a candidate from a moment ago: look just there, so every picture gets a vote instead of every other */
@@ -651,32 +657,50 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
 /* A wall with several sheets, and fewer read than should be in view: they may be right there, only not quite where they are expected. Once it
      * is well known where they hang, something is in the way instead: look less often. */
     const ar_wall *wl = a->walls && a->at >= 0 && a->wall[a->at].m > 1 && a->wall[a->at].m <= AR_WM ? &a->wall[a->at] : NULL;
-    const int gap = !wl || nr == 0 ? 24 : nr == 4 ? 6 : nr / 4 < expect ? (wl->seen < 150 ? 5 : 16) : 24;
+    /* with plenty of the box in view and him under the crosshair nobody else is wanted yet; else a slice costs little, so look more often than when it cost all of a picture */
+    const bool busy = a->box >= 0 && a->at == a->box && a->real >= 45 && nr;
+    const int gap = busy ? 24 : !wl || nr == 0 ? GAP : nr == 4 ? 6 : nr / 4 < expect ? (wl->seen < 150 ? 5 : 16) : 24;
     const bool others = a->look >= gap;
     const bool check = others || (a->suspect >= SUSPECT && (a->suspect - SUSPECT) % SUSPECT_EVERY == 0);
     /* the slow path: lost, or markers should be here and none can be read (a knock, or something in the way) */
     /* or it has simply been too long: a position that has drifted far enough expects no markers at all, and would never look */
     const uint64_t blind = a->pose.state == AR_LOST || t_us < a->pose.tag_us ? 0 : t_us - a->pose.tag_us;
-    if (check || (!nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && --a->wait < 0)) {
+    const bool need = !nr && (a->pose.state == AR_LOST || a->missed >= 4 || blind > BLIND_LOOK) && a->todo <= 0 && --a->wait < 0;
+    if ((check || need) && a->todo <= 0) {   /* that is all of it once, and three of the sharp ones; the near ones first */
+        a->todo = a->pose.state == AR_LOST ? 1 : 8;
+        if (a->todo > 1) a->part = (a->part + 3) / 4 * 4 % 48;
+    }
+    if (a->todo > 0) {
         ar_tag t[12];
-        /* The whole picture at half its size finds nearly all of them, down to 32 pixels a side. The far ones are too small for that: they take the picture as sharp
-         * as it is, a quarter of it at a time, in between. That costs no more, and far ones hang about the middle: nobody sees them looking at the floor */
-        static const int8_t PART[6] = {0, 2, 0, 1, 0, 3};
-        const int turn = a->part++ % 6, part = PART[turn];
-        int f;
-        if (!part || pic->w < 960 || pic->h < 600) {   /* a sixth of the picture more than one search takes: from the top, or, every third time, from the bottom up */
-            const int y = turn == 2 && pic->h >= AR_VH * 2 ? AR_VH - AR_H : 0;
-            const ar_img h = {half + y * AR_W, AR_W, AR_H, AR_W}, big = {pic->px + 2 * y * pic->stride, pic->w, pic->h - 2 * y, pic->stride};
-            f = ar_tags_search(&h, &big, a->id, a->n, t, 12);
-            for (int q = 0; q < f; q++)
-                for (int k = 0; k < 4; k++) t[q].v[k] += (float)(2 * y);
-        } else {
-            const int x = 240 * (part - 1), y = 140;
-            const ar_img some = {pic->px + y * pic->stride + x, 480, 300, pic->stride};
-            f = ar_tags_search(&some, NULL, a->id, a->n, t, 12);
-            for (int q = 0; q < f; q++)
-                for (int k = 0; k < 4; k++) t[q].u[k] += (float)x, t[q].v[k] += (float)y;
+        /* A slice of the picture at a time, so that no picture has to pay for all of it (that was 14 ms, 22 in a full room):
+         *   0      all of it at a quarter of its size: the near ones, from 64 pixels a side
+         *   1 - 4  at half its size, 132 rows with 40 to 52 of them shared with the next: down to 32 pixels a side
+         *   5 - 16 as sharp as it is, 480 x 110 round about the middle: the far ones. Nobody sees them looking at the floor
+         * While something is known about the place: one slice a picture. Just lost: following corners costs nothing then, so two */
+        static const uint8_t TURN[24] = {0, 2, 3, 5, 0, 1, 4, 6, 0, 2, 3, 7, 0, 1, 4, 8, 0, 2, 3, 9, 0, 1, 4, 10}, TOP[4] = {0, 80, 160, 228};
+        int f = 0;
+        for (int more = a->pose.state == AR_LOST && t_us - a->held_us < 1500000 ? 2 : 1; more > 0 && f < 9; more--) {
+            int part = TURN[a->part % 24];
+            if (part >= 5) part += a->part / 24 % 2 * 6;
+            a->part = (a->part + 1) % 48;
+            const int had = f;
+            if (pic->w < 960 || pic->h < 600 || part == 0) {
+                const ar_img q = {ar_pose_quarter(&a->pose), 240, pic->h < AR_VH * 2 ? 150 : 180, 240};
+                f += ar_tags_search(&q, pic, a->id, a->n, t, 12);
+            } else if (part < 5) {
+                const int y = TOP[part - 1], h_ = pic->h / 2 - y < 132 ? pic->h / 2 - y : 132;
+                const ar_img h = {half + y * AR_W, AR_W, h_, AR_W}, big = {pic->px + 2 * y * pic->stride, pic->w, pic->h - 2 * y, pic->stride};
+                f += ar_tags_search(&h, &big, a->id, a->n, t + f, 12 - f);
+                for (int q = had; q < f; q++) for (int k = 0; k < 4; k++) t[q].v[k] += (float)(2 * y);
+            } else {
+                const int x = 240 * ((part - 5) % 3), y = 140 + 64 * ((part - 5) / 3);
+                const ar_img some = {pic->px + y * pic->stride + x, 480, 110, pic->stride};
+                f += ar_tags_search(&some, NULL, a->id, a->n, t + f, 12 - f);
+                for (int q = had; q < f; q++) for (int k = 0; k < 4; k++) t[q].u[k] += (float)x, t[q].v[k] += (float)y;
+            }
+            for (int q = had; q < f; q++) for (int i = 0; i < had; i++) if (q < f && t[i].id == t[q].id) t[q--] = t[--f], i = had;   /* one that both slices have */
         }
+        if (a->todo > 0) a->todo--;
         a->look = 0;
         if (a->walls && f) {
             const int was = a->at;
@@ -684,8 +708,8 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
             f = choose_wall(a, t, f, nr > 0, a->at >= 0 && a->pose.state == AR_TRACKING && a->pose.n3d >= 12 && a->missed < 7 && blind < 4000000);
             if (a->at != was) nr = a->last = 0, a->tilt_n = 0, a->was_at = -1, a->pose.sure = false;
         }
-        /* never two frames running: a full look costs most of a frame on the goggles, and the picture and HUD need the time */
-        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 60000000 ? LOSTWAIT + 10 : t_us - a->held_us > 20000000 ? LOSTWAIT + 2 : LOSTWAIT) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
+        /* lost: a rest in between only once it has been so for long */
+        a->searches++, a->wait = a->pose.state == AR_LOST ? (a->pose.pend_n > 0 && t_us - a->pose.pend_us < 200000 ? 0 : t_us - a->held_us > 60000000 ? LOSTWAIT + 5 : t_us - a->held_us > 20000000 ? LOSTWAIT + 1 : 0) : a->missed >= 4 && a->missed < 24 ? 1 : blind > 500000 ? 3 : 7;
         if (a->walls && !nr && f) {   /* lost: with luck this one picture settles it */
             int best = 0, who = 0;
             for (int q = 1; q < f; q++) if (hypotf(t[q].u[2] - t[q].u[0], t[q].v[2] - t[q].v[0]) > hypotf(t[best].u[2] - t[best].u[0], t[best].v[2] - t[best].v[0])) best = q;

@@ -8,11 +8,13 @@ static const uint64_t CODE[100] = {
 #include "ar_codes.inc"
 };
 
-static inline float at(const ar_img *im, float x, float y) {   /* bilinear; caller keeps it inside */
-    const int ix = (int)x, iy = (int)y, fx = (int)((x - (float)ix) * 32), fy = (int)((y - (float)iy) * 32);
-    const uint8_t *p = im->px + iy * im->stride + ix, *q = p + im->stride;
-    return (float)((p[0] * (32 - fx) + p[1] * fx) * (32 - fy) + (q[0] * (32 - fx) + q[1] * fx) * fy) * (1 / 1024.0f);
+static inline int at_(const ar_img *im, int x, int y) {   /* bilinear, times 1024; x and y in 1/32 of a pixel; caller keeps it inside */
+    const int fx = x & 31, fy = y & 31;
+    const uint8_t *p = im->px + (y >> 5) * im->stride + (x >> 5), *q = p + im->stride;
+    const int a = (p[0] << 5) + (p[1] - p[0]) * fx, b = (q[0] << 5) + (q[1] - q[0]) * fx;
+    return (a << 5) + (b - a) * fy;
 }
+static inline float at(const ar_img *im, float x, float y) { return (float)at_(im, (int)(x * 32), (int)(y * 32)) * (1 / 1024.0f); }
 static bool inside(const ar_img *im, float x, float y, float m) { return x >= m && y >= m && x < (float)im->w - 1 - m && y < (float)im->h - 1 - m; }
 
 /* square (0..1, 0..1) -> picture */
@@ -37,24 +39,25 @@ static bool edges(const ar_img *im, float *u, float *v, float slack, float *resi
         if (len < 8) return false;
         const float tx = dx / len, ty = dy / len, nx = ty, ny = -tx;   /* outward for clockwise corners */
         const float reach = slack < len * .22f ? slack : len * .22f;
-        const int n = len < 24 ? 8 : len < 60 ? 12 : 16, steps = (int)ceilf(reach * 2) + 2;
+        const int n = len < 24 || slack > 3 ? 8 : len < 60 ? 12 : 16, steps = (int)ceilf(reach * 2) + 2;
         float px[16], py[16], off[16];
         int k = 0;
         for (int i = 0; i < n; i++) {
             const float f = .1f + .8f * ((float)i + .5f) / (float)n, x = u[s] + dx * f, y = v[s] + dy * f, r0 = (float)steps * .5f + 1;
             if (!inside(im, x - nx * r0, y - ny * r0, 1) || !inside(im, x + nx * r0, y + ny * r0, 1)) continue;
-            float g[40], prev2 = at(im, x - nx * r0, y - ny * r0), prev = at(im, x - nx * (r0 - 1), y - ny * (r0 - 1)), best = 0;
-            const int m = steps < 38 ? steps : 38;
-            int bi = -1;
+            const int DX = (int)(nx * 1024), DY = (int)(ny * 1024), m = steps < 38 ? steps : 38;
+            int X = (int)((x - nx * r0) * 1024), Y = (int)((y - ny * r0) * 1024), prev2 = at_(im, X >> 5, Y >> 5), prev = (X += DX, Y += DY, at_(im, X >> 5, Y >> 5)), top = 0, bi = -1, g[40];
             for (int j = 0; j <= m; j++) {   /* 1 px steps, central difference */
-                const float o = (float)j - r0 + 2, c = at(im, x + nx * o, y + ny * o);
+                X += DX, Y += DY;
+                const int c = at_(im, X >> 5, Y >> 5);
                 g[j] = c - prev2, prev2 = prev, prev = c;
-                if (g[j] > best) best = g[j], bi = j;
+                if (g[j] > top) top = g[j], bi = j;
             }
+            const float best = (float)top * (1 / 1024.f);
             if (bi < 0 || best < 8) continue;
             float d = (float)bi - r0 + 1;
             if (bi > 0 && bi < m) {
-                const float a = g[bi - 1], b = g[bi + 1], q = a - 2 * best + b;
+                const float a = (float)g[bi - 1] * (1 / 1024.f), b = (float)g[bi + 1] * (1 / 1024.f), q = a - 2 * best + b;
                 if (q < -1e-3f) d += .5f * (a - b) / q;
             }
             px[k] = x + nx * d, py[k] = y + ny * d, off[k] = d, k++;
@@ -127,6 +130,30 @@ static float cells(const ar_img *im, const float *u, const float *v, float c[36]
         c[i] = at(im, x, y);
     }
     return wht - blk;
+}
+/* Before any real work: is it dark just inside this outline and lighter just outside it, on two sides at least? A shelf of books has a hundred dark things that
+ * aren't, and telling so by sliding their sides about took half the time of a search. Lenient: the corners are only roughly known here */
+#ifndef NICE
+#define NICE 3
+#define SIDES 2
+#endif
+static bool framed(const ar_img *im, const float *u, const float *v) {
+    float H[8];
+    int good = 0, all = 0;
+    homog(u, v, H);
+    for (int k = 0; k < 4; k++) {
+        int d = 0;
+        for (int i = 0; i < 5; i++) {
+            static const float T[5] = {.12f, .31f, .5f, .69f, .88f}, IN[4] = {.0625f, .9375f, .0625f, .9375f}, OUT[4] = {-.09f, 1.09f, -.09f, 1.09f};
+            float x, y, z, w;
+            if (k < 2) hmap(H, T[i], IN[k], &x, &y), hmap(H, T[i], OUT[k], &z, &w);
+            else hmap(H, IN[k], T[i], &x, &y), hmap(H, OUT[k], T[i], &z, &w);
+            if (!inside(im, x, y, 0) || !inside(im, z, w, 0)) return false;   /* cells() would say no as well */
+            d += at_(im, (int)(z * 32), (int)(w * 32)) - at_(im, (int)(x * 32), (int)(y * 32));
+        }
+        good += d > NICE * 5 * 1024, all += d;
+    }
+    return good >= SIDES && all > 3 * 20 * 1024;
 }
 /* yes or no for each of them */
 static uint64_t bits(const float *u, const float *v, const float c[36], float blk, float wht) {
@@ -254,6 +281,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     static blob B[24000];
     static int32_t more[24000], head[24000];   /* the runs of one shape, one after the other */
     const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / TL, th = h / TL;
+    const float times = full && full->w >= 4 * im->w ? 4 : 2;
     int nr = 0, found = 0;
     /* How dark is black? Darker than what is round about, on average: that finds a faint frame, a small one, one on a dark wall and one in the sun. One time in four
      * the other way, nearer to the darkest there than to the brightest: that holds for a big one, and for one with little paper round it. */
@@ -264,11 +292,11 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
         uint8_t mn[SW], mx[SW];
         uint16_t sm[SW];
         const uint8_t *restrict p0 = im->px + ty * TL * im->stride, *restrict p1 = p0 + im->stride, *restrict p2 = p1 + im->stride, *restrict p3 = p2 + im->stride;
-        for (int x = 0; x < SW; x++) {
+        for (int x = 0; x < w; x++) {
             const uint8_t a = p0[x] < p1[x] ? p0[x] : p1[x], b = p2[x] < p3[x] ? p2[x] : p3[x], c = p0[x] > p1[x] ? p0[x] : p1[x], d = p2[x] > p3[x] ? p2[x] : p3[x];
             mn[x] = a < b ? a : b, mx[x] = c > d ? c : d;
         }
-        for (int x = 0; x < SW; x++) sm[x] = (uint16_t)(p0[x] + p1[x] + p2[x] + p3[x]);
+        for (int x = 0; x < w; x++) sm[x] = (uint16_t)(p0[x] + p1[x] + p2[x] + p3[x]);
         for (int tx = 0; tx < tw; tx++) {
             const uint8_t *p = mn + tx * TL, *q = mx + tx * TL;
             const uint16_t *z = sm + tx * TL;
@@ -278,7 +306,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     }
     /* dark runs, joined to the row above */
     int prev = 0, prevn = 0;
-    uint8_t thr[SW], dark[SW + 8];   /* a pixel is dark when it is below thr; 0 = nothing here worth a look */
+    uint8_t thr[SW], above[SW] = {0}, dark[SW + 8];   /* a pixel is dark when it is below thr; 0 = nothing here worth a look */
     memset(thr, 0, sizeof thr), memset(dark, 0, sizeof dark);
     for (int y = 0; y < th * TL; y++) {
         const uint8_t *restrict p = im->px + y * im->stride;
@@ -301,7 +329,16 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
                 memset(thr + tx * TL, z < 0 ? 0 : z, TL);
             }
         }
-        for (int x = 0; x < SW; x++) dark[x] = p[x] < thr[x] ? 255 : 0;
+        for (int x = 0; x < w; x++) dark[x] = p[x] < thr[x] ? 255 : 0;
+        /* A speck with nothing dark beside, above or below it is noise. A bare wall has thousands, and each costs as much as a side of a sheet.
+         * Below: against this row's own limits, which is near enough */
+        if (y + 1 < th * TL) {
+            const uint8_t *restrict n = p + im->stride;
+            uint8_t in[SW + 8];
+            memcpy(in, dark, (size_t)w);
+            for (int x = 1; x < w - 1; x++) dark[x] = in[x] & (uint8_t)(in[x - 1] | in[x + 1] | above[x] | (n[x] < thr[x] ? 255 : 0));
+            memcpy(above, in, (size_t)w);
+        }
         /* only the places where dark starts or stops matter: eight pixels at a time until one turns up */
         const int e = tw * TL;
         for (int x = 0; x < e;) {
@@ -343,35 +380,37 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
         const blob b = B[c];
         const int bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
         if (b.n < 20 || bw < 7 || bh < 7 || bw > 5 * bh || bh > 5 * bw || b.x0 < 2 || b.y0 < 2 || b.x1 > w - 3 || b.y1 > h - 3 || b.n < bw * bh / 6) continue;
-        /* four corners: farthest from the middle, farthest from that, then farthest either side of that diagonal */
-        const float mx = (float)(b.x0 + b.x1) * .5f, my = (float)(b.y0 + b.y1) * .5f;
-        float P[4][2] = {{0}}, d0 = -1, d1 = -1, d2 = 0, d3 = 0;
-        for (int pass = 0; pass < 3; pass++)
-            for (int i = head[c]; i >= 0; i = more[i]) {
-                for (int e = 0; e < 2; e++) {
-                    const float x = (float)(e ? R[i].b : R[i].a), y = (float)R[i].y;
-                    if (pass == 0) {
-                        const float d = (x - mx) * (x - mx) + (y - my) * (y - my);
-                        if (d > d0) d0 = d, P[0][0] = x, P[0][1] = y;
-                    } else if (pass == 1) {
-                        const float d = (x - P[0][0]) * (x - P[0][0]) + (y - P[0][1]) * (y - P[0][1]);
-                        if (d > d1) d1 = d, P[2][0] = x, P[2][1] = y;
-                    } else {
-                        const float d = (P[2][0] - P[0][0]) * (y - P[0][1]) - (P[2][1] - P[0][1]) * (x - P[0][0]);
-                        if (d < d2) d2 = d, P[1][0] = x, P[1][1] = y;
-                        if (d > d3) d3 = d, P[3][0] = x, P[3][1] = y;
-                    }
-                }
-            }
+        /* four corners: farthest from the middle, farthest from that, then farthest either side of that diagonal. In half pixels, whole numbers */
+        const int mx = b.x0 + b.x1, my = b.y0 + b.y1;
+        int Q[4][2] = {{0}}, D0 = -1, D1 = -1, D2 = 0, D3 = 0;
+        for (int i = head[c]; i >= 0; i = more[i]) {
+            const int y = 2 * R[i].y - my, l = 2 * R[i].a - mx, r_ = 2 * R[i].b - mx, x = l * l >= r_ * r_ ? 0 : 1, z = x ? r_ : l, d = z * z + y * y;
+            if (d > D0) D0 = d, Q[0][0] = x ? R[i].b : R[i].a, Q[0][1] = R[i].y;
+        }
+        for (int i = head[c]; i >= 0; i = more[i]) {
+            const int y = R[i].y - Q[0][1], l = R[i].a - Q[0][0], r_ = R[i].b - Q[0][0], x = l * l >= r_ * r_ ? 0 : 1, z = x ? r_ : l, d = z * z + y * y;
+            if (d > D1) D1 = d, Q[2][0] = x ? R[i].b : R[i].a, Q[2][1] = R[i].y;
+        }
+        for (int i = head[c], X = Q[2][0] - Q[0][0], Y = Q[2][1] - Q[0][1]; i >= 0; i = more[i]) {
+            const int k = X * (R[i].y - Q[0][1]), l = k - Y * (R[i].a - Q[0][0]), r_ = k - Y * (R[i].b - Q[0][0]);
+            if (l < D2) D2 = l, Q[1][0] = R[i].a, Q[1][1] = R[i].y;
+            if (r_ < D2) D2 = r_, Q[1][0] = R[i].b, Q[1][1] = R[i].y;
+            if (l > D3) D3 = l, Q[3][0] = R[i].a, Q[3][1] = R[i].y;
+            if (r_ > D3) D3 = r_, Q[3][0] = R[i].b, Q[3][1] = R[i].y;
+        }
+        const float d1 = (float)D1, d2 = (float)D2, d3 = (float)D3;
+        float P[4][2];
+        for (int i = 0; i < 4; i++) P[i][0] = (float)Q[i][0], P[i][1] = (float)Q[i][1];
         if (d1 < 60 || d2 > -.25f * d1 * .5f || d3 < .25f * d1 * .5f) continue;   /* too thin for a square */
         float u[4], v[4], r;
         for (int i = 0; i < 4; i++) u[i] = P[i][0], v[i] = P[i][1];   /* 0,1,2,3 is clockwise on screen (y down) by construction of the signs */
         const ar_img *use = im;
         float slack = 2.5f;
         if (full) {
-            for (int i = 0; i < 4; i++) u[i] = u[i] * 2 + .5f, v[i] = v[i] * 2 + .5f;
-            use = full, slack = 5;
+            for (int i = 0; i < 4; i++) u[i] = u[i] * times + .5f * (times - 1), v[i] = v[i] * times + .5f * (times - 1);
+            use = full, slack = times * 2.5f;
         }
+        if (!framed(use, u, v)) continue;
         float e1[4], e2[4], cell[36], blk, wht, next;
         memcpy(e1, u, sizeof e1), memcpy(e2, v, sizeof e2);
         const bool neat = edges(use, e1, e2, slack, &r) && edges(use, e1, e2, 2, &r);
