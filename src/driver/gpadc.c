@@ -2,9 +2,11 @@
 
 #if defined(HDZBOXPRO) || defined(HDZGOGGLE2)
 
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -43,6 +45,24 @@ int gpdac0_get() {
     return -1;
 #endif
 
+    // fr0gOS 11.5: straight from the chip. This used to start a shell and a program for every reading, eight times a second on analog, and each start copies the page tables of all of this one:
+    // that alone kept a third of both cores busy (measured on 29 Dec 2026)
+    {
+        static volatile const uint32_t *reg;
+        static int tried;
+        if (!reg && !tried) {
+            tried = 1;
+            const int fd = open("/dev/mem", O_RDONLY | O_SYNC);
+            if (fd >= 0) {
+                void *p = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0x05070000);
+                close(fd);
+                if (p != MAP_FAILED)
+                    reg = (volatile const uint32_t *)p;
+            }
+        }
+        if (reg)
+            return (int)reg[0x80 / 4];
+    }
     sprintf(buf, "awr 0x05070080 > %s", ADC0_FILE);
     system(buf);
     usleep(10 * 1000); // 10ms

@@ -185,8 +185,8 @@ void ht_detect_motion() {
     }
 }
 
+static int dec_cnt = 0;
 static void get_imu_data() {
-    static int dec_cnt = 0;
 
 #ifndef EMULATOR_BUILD
     get_bmi270(&ht_data.sensor_data);
@@ -214,6 +214,13 @@ static void get_imu_data() {
 }
 
 static void timer_callback_imu(union sigval timer_data) {
+    // fr0gOS 11.5: nobody uses the angles: then once a second is enough, for "are they lying still?". A hundred a second was 4000 interrupts
+    static int idle_n;
+    if (!g_setting.ht.enable && !ht_data.enable && g_setting.ht.alarm_state == SETTING_HT_ALARM_STATE_OFF && !calibrating) {
+        if (++idle_n < AHRS_UPDATE_FREQUENCY)
+            return;
+        idle_n = 0, dec_cnt = AHRS_UPDATE_FREQUENCY - 1;
+    }
     get_imu_data();
     calculate_orientation();
 }

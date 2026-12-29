@@ -8,6 +8,7 @@
  * Everything is measured and written to /mnt/extsd/AR/tap.txt when recording stops.
  */
 #include "fr0g_ar_tap.h"
+#include "fr0g_g2d.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -41,6 +42,9 @@ typedef struct {
     pthread_mutex_t mx;
     pthread_cond_t cv;
     uint8_t *buf[3];
+    g2d_buf fast[3];               // the same three, where the 2D engine can write them
+    bool engine;                   // it does
+    int proved, n_engine;          // pictures compared with the slow way
     bool race;                     // the spare sheets instead of the room's
     int fresh, busy, nap;          // buffer index: newest picture, the one being tracked (-1 none)
     uint64_t t_fresh, pts_fresh;
@@ -158,6 +162,19 @@ static void *grab_proc(void *arg) {
                 row_from(to, y, cz, a), row_from(to + PW, y, cz, a + stride);
                 if (c && a >= 0 && b >= 0 && b + PW <= hz)
                     memcpy(row, c + b, PW), ar_green(to, to + PW, row, PW, vu);
+            }
+        } else if (good && !c && T.engine && w == 1280 && h == 720 && g2d_cut(fr.VFrame.mPhyAddr[0], w, h, PX, 0, &T.fast[slot], PW, PH)) {
+            T.n_engine++;
+            if (T.proved < 8) {   // not on trust: at the start a few rows are compared with what the camera really has there
+                bool same = true;
+                for (int r = 5 + T.proved; r < PH && same; r += 90) {
+                    uint8_t row[PW];
+                    memcpy(row, y + r * stride + PX, PW);
+                    same = !memcmp(row, T.buf[slot] + r * PW, PW);
+                }
+                T.proved++;
+                if (!same)
+                    T.engine = false, T.proved = -1, good = false;
             }
         } else if (good)
             for (int r = 0; r < PH; r += 2) {
@@ -352,6 +369,7 @@ static void report(void) {
     spread(f, "waiting for a frame", T.wait, T.ng);
     spread(f, "copy the picture and give the frame back", T.copy, T.ng);
     spread(f, "marker reader + tracker", T.work, T.nw);
+    fprintf(f, "2D engine: %s, %d of %u pictures\n", T.proved < 0 ? "WRONG PIXELS, not used" : T.engine ? "on" : "not there", T.n_engine, T.n_got);
     fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d, put right by several markers %d times, half sheets %d, other wall taken %d, tilts put right %d\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches, T.live->jumps, T.live->halves, T.live->swaps, T.live->tilts);
     for (int g = 0; g < AR_WALL; g++) {   // where the sheets of a wall turned out to hang
         const ar_wall *w = &T.live->wall[g];
@@ -395,8 +413,9 @@ void ar_tap_start(int viDev, int viChn) {
     }
     memset(&T, 0, sizeof(T));
     T.dev = viDev, T.chn = c, T.fresh = T.busy = -1;
+    T.engine = g2d_open(T.fast, 3, PW * PH);
     for (int i = 0; i < 3; i++)
-        T.buf[i] = calloc(1, PW * PH);
+        T.buf[i] = T.engine ? T.fast[i].v : calloc(1, PW * PH);
     T.gap = calloc(NS, 4), T.copy = calloc(NS, 4), T.wait = calloc(NS, 4), T.work = calloc(NS, 4);
     T.live = calloc(1, sizeof(ar_live));
     ar_room_load(&T.room, AR_ROOM_PATH);
@@ -429,8 +448,11 @@ void ar_tap_stop(void) {
     if (T.sh)
         T.sh->valid = 0, T.sh->sok = 0, T.sh->slid = 0;
     report();
-    for (int i = 0; i < 3; i++)
-        free(T.buf[i]);
+    if (T.fast[0].v)
+        g2d_close(T.fast, 3);
+    else
+        for (int i = 0; i < 3; i++)
+            free(T.buf[i]);
     free(T.gap), free(T.copy), free(T.wait), free(T.work), free(T.live);
     T.on = false;
 }
