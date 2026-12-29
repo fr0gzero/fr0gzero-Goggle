@@ -545,12 +545,37 @@ void hw_screen_on(int bON) {
     pthread_mutex_unlock(&hardware_mutex);
 }
 
+// fr0gOS 10.8: every "dispw -s" switches the processor's video output off and on again, 1.1 s without a picture (measured), even into the mode it is
+// already in. So ask the display driver first. HDZero at 60 and NTSC are the same mode, and at power-on rc.sh has set the menu's already
+static int vdpo_mode_now(void) {
+    int mode = -1;
+    FILE *fp = fopen("/sys/class/disp/disp/attr/sys", "r");
+    if (!fp)
+        return -1;
+    char line[256];
+    while (mode < 0 && fgets(line, sizeof(line), fp)) {
+        const char *p = strstr(line, "vdpo output mode(");
+        if (p)
+            mode = atoi(p + 17);
+    }
+    fclose(fp);
+    return mode;
+}
+static void vdpo_720p60(void) {
+    if (vdpo_mode_now() != 5)
+        system_exec("dispw -s vdpo 720p60");
+    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
+}
+static void vdpo_1080p50(void) {
+    if (vdpo_mode_now() != 9)
+        system_exec("dispw -s vdpo 1080p50");
+    g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
+}
 void Display_UI_init() {
     g_hw_stat.source_mode = SOURCE_MODE_UI;
     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
 
-    system_exec("dispw -s vdpo 1080p50");
-    g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
+    vdpo_1080p50();
     system_exec("aww 0x0300b340 0x00000008");
     Display_VO_SWITCH(0);
 
@@ -574,13 +599,6 @@ void Display_UI() {
     pthread_mutex_unlock(&hardware_mutex);
 }
 
-// fr0gOS 10.8: HDZero at 60 and NTSC use the same output. It is only restarted when it really changes, which keeps the black moment of a quad change short
-static void vdpo_720p60(void) {
-    if (g_hw_stat.vdpo_tmg == VDPO_TMG_720P60)
-        return;
-    system_exec("dispw -s vdpo 720p60");
-    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
-}
 void Display_720P60_50_t(int mode, uint8_t is_43) // fps: 0=50, 1=60
 {
     screen.display(0);
