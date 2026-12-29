@@ -254,6 +254,32 @@ bool ar_room_load(ar_room *r, const char *path) {
             const float at[7] = {0, hangs ? -H - .04f - row * (float)(48 - BODY[kd].top) : H + .04f - row * (float)(47 - BODY[kd].low), 0, 1, 0, 0, 0};
             r->walls = true, r->mon_turns[r->nmon] = r->mon_through[r->nmon] = true, r->mon_any[r->nmon] = strncmp(k, "any", 3) == 0, r->mon_wall[r->nmon] = r->nwall++, r->mon_kind[r->nmon] = kd;
             memcpy(r->mon[r->nmon++], at, sizeof(at));
+        } else if (strncmp(l, "pack ", 5) == 0) {
+            // pack <black> <box> <feet> <tall> <radius> <how many> <front> <right> <back> <left>: a small box round a post, under a bed or a table, with a marker on each of its four sides,
+            // and small ones standing on the floor round it, off its corners. Millimetres: the black square, how wide the box is, from the middle of the markers down to the floor, how
+            // tall they are, and how far from the post
+            int m[4], n;
+            if (sscanf(l, "%*s %f %f %f %f %f %d %d %d %d %d", v, v + 1, v + 2, v + 3, v + 4, &n, m, m + 1, m + 2, m + 3) != 10) continue;
+            bool ok = v[0] >= 50 && v[1] >= v[0] && v[1] <= 600 && v[2] >= 40 && v[2] <= 2000 && v[3] >= 100 && v[3] <= 1200 && v[4] >= 100 && v[4] <= 2000 && n >= 1 && n <= 4 && r->ntag + 4 <= AR_TAGS && r->nmon + n <= AR_MONS;
+            for (int i = 0; i < 4 && ok; i++) ok = m[i] >= 0 && m[i] < 100;
+            if (!ok) continue;
+            const float h = v[0] * .0005f, W = v[1] * .0005f;
+            static const float RI[4][2] = {{1, 0}, {0, -1}, {-1, 0}, {0, 1}};   // which way is right, x and z, when you look at that side
+            for (int i = 0; i < 4; i++) {
+                float (*c)[3] = r->tag[r->ntag];
+                for (int q = 0; q < 4; q++) {
+                    const float a = q == 1 || q == 2 ? h : -h;
+                    c[q][0] = RI[i][0] * a - RI[i][1] * W, c[q][1] = q < 2 ? h : -h, c[q][2] = RI[i][1] * a + RI[i][0] * W;
+                }
+                r->tag_wall[r->ntag] = r->nwall, r->tag_id[r->ntag++] = m[i];
+            }
+            for (int i = 0; i < n; i++) {
+                static const float AT[4][2] = {{1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
+                const float x = AT[i][0] * .7071f * v[4] * .001f, z = AT[i][1] * .7071f * v[4] * .001f, at[7] = {x, -v[2] * .001f, z, 1, 0, 0, 0}, fit[4] = {v[3] * .001f, -v[2] * .001f, x, z};
+                r->mon_turns[r->nmon] = r->mon_through[r->nmon] = true, r->mon_spot[r->nmon] = 1, r->mon_wall[r->nmon] = r->nwall, r->mon_kind[r->nmon] = kind_of("imp"), r->mon_pack[r->nmon] = (uint8_t)(i + 1);
+                memcpy(r->mon_fit[r->nmon], fit, sizeof fit), memcpy(r->mon[r->nmon++], at, sizeof at);
+            }
+            r->walls = true, r->nwall++;
         } else if (sscanf(l, "wait_ms %f", v) == 1 && v[0] >= 5 && v[0] <= 16)
             r->wait_us = (int)(v[0] * 1000);
         else if (sscanf(l, "trigger %d", &id) == 1 && id >= 5 && id <= 16)

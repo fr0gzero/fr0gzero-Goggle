@@ -2441,7 +2441,7 @@ static void draw_tick(ar_game *g, uint32_t ms, float ax, float ay, const ad_plan
     stroke(p, cx, cy, from, to, g->tick.dead ? left < 40 ? 0xff963430u : 0xffc8443cu : left < 40 ? 0xffa8a8a8u : 0xffe4e4e4u);
     keep(g, fit(p, (ad_box){cx - r, cy - r, cx + r, cy + r}), all);
 }
-ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
+static ad_box frame_of(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
     ad_box used = {0, 0, 0, 0};
     g->nev = 0;
     g->seen_pose = pose != NULL;
@@ -2703,4 +2703,13 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
     }
     if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_tick(g, ms, ax, ay, p, &used);
     return gun_last(g, ms, p, used, g->shown > 0);
+}
+
+/* Among the small ones round a post everything that is so many metres is less: how near they come back to you, how big what they throw is and how near it has to be to hit, how far the saw reaches */
+ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float ax, float ay, const ad_plane *p) {
+    const float full = g->unit;
+    for (int i = 0; i < g->n; i++) if (g->m[i].pack && g->m[i].wall == g->wall) { g->unit = full * AG_SMALL; break; }
+    const ad_box used = frame_of(g, ms, pose, trigger, ax, ay, p);
+    g->unit = full;
+    return used;
 }

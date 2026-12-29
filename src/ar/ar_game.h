@@ -45,7 +45,8 @@ typedef struct {
     bool any;                                /* a different kind every time, and now and then a pick-up instead */
     uint8_t spot;                            /* who may be here: 0 = anybody, 1 = what stands, 2 = what flies, 3 = a big Cacodemon, 4 = nobody: things to pick up, 5 = one of the big ones, under the box */
     float free;                              /* between two sheets with this much room, metres; 0 = not */
-    float fit[3];                            /* measured, for this place alone: how tall, where its feet are against the middle of its sheets, and how far to the right, metres. 0 = the usual */
+    float fit[4];                            /* measured, for this place alone: how tall, where its feet are against the middle of its sheets, how far to the right, and how far out, metres. 0 = the usual */
+    uint8_t pack;                            /* one of a pack of small ones round a post: which, from 1. All distances are smaller there: AG_SMALL */
     float life, floor[3];                    /* as big as life: metres from its markers down to the floor, and that spot on the floor. 0: hangs under its marker */
     bool through;                            /* there is no wall behind it: at half health it staggers, and you can fly right through it */
     bool turns;                              /* you can get all the way round it: it turns to look at you */
@@ -229,7 +230,9 @@ typedef struct {
 #define AG_AWAY_MS 1200                      /* out of view for longer than this: it beams in again */
 #define AG_GUN_MS 980                        /* bang to ready */
 #define AG_GUN_HOLD 1500                     /* the gun stays up this long after the last monster has gone from view */
+#define AG_SMALL .35f
 void ag_cast(ar_game *g,int i,int tag);
+void ag_pack(ar_game *g, int i, int which);   /* one of the small ones round a post. After ag_cast */
 void ag_looks(ar_game *g);                   /* once, after the model pack: monsters to stand in for the ones it doesn't have */
 /* A predicted pose alone must never keep the game on screen outdoors. */
 static inline bool ag_visible(uint64_t *seen,uint64_t now,bool fresh_tag) {

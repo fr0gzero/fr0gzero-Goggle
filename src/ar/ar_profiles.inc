@@ -33,6 +33,11 @@ static bool suits(const ag_monster *m,int actor) {   /* nothing that stands hang
     return m->spot==3 ? actor==A_CACO : !m->spot || (m->spot==2)==flies(actor);
 }
 /* Who lives where. It is always the same one: when he is dead he comes back, and nobody else does */
+void ag_pack(ar_game *g, int i, int which) {
+    static const uint8_t WHO[4] = {A_IMP, A_SHOT, A_DEMON, A_ZOMBIE};
+    ag_monster *m = &g->m[i];
+    m->pack = (uint8_t)which, m->actor = WHO[(which - 1) & 3], m->any = false, m->hp = full_hp(m);
+}
 void ag_cast(ar_game *g,int i,int tag) {
     static const unsigned char by_tag[70] = {
         [4]=A_SOUL,[5]=A_CACO,[6]=A_CACO,[7]=A_SHOT,[8]=A_DEMON,[9]=A_IMP,

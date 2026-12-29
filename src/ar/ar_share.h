@@ -87,7 +87,8 @@ typedef struct {
     int start_guns;                          // how many of the seven guns you have at the start, 2 to 7. Marker 08 gives you the next one
     int boss_kills;                          // so many, and he comes
     int roof_id;
-    float mon_fit[AR_MONS][3];               /* "fit": how tall, where its feet are against the middle of its sheets, how far to the right; metres. 0 = the usual size */
+    float mon_fit[AR_MONS][4];               /* "fit": how tall, where its feet are against the middle of its sheets, how far to the right, how far out; metres. 0 = the usual size */
+    uint8_t mon_pack[AR_MONS];               /* 1, 2, ...: one of a pack of small ones on the floor round a post */
     ar_quad quad[AR_QUADS];                  /* "for <name>" lines. The first one has no name: any other quad */
     int nquad;
     bool glass;                /* the game on a layer of the display chip of its own (driver/glass.h). 0 = into the HUD's picture, as up to 11.1 */

@@ -16,7 +16,7 @@ typedef struct {
     uint8_t v[MN_ROWS];
 } menu_t;
 #define MENU_HOLD_MS 1000   // this long to the right opens it
-#define MENU_IDLE_MS 2500   // let go this long: it closes and the choices stay
+#define MENU_IDLE_MS 5000   // let go this long: it closes and the choices stay
 #define MENU_READ_MS 9000   // on a page there is only something to read on
 // One step. st: yaw, throttle, roll, pitch, -1..1; NULL = no fresh sticks. boot: when this quad was first heard (0 = not yet).
 // True if something was changed. It only ever reads the sticks: nothing is sent anywhere

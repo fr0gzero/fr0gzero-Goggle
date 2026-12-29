@@ -260,9 +260,10 @@ static void live_make(void) {   // the tracker as it starts: for this lens, with
         if (T.room.mon_spot[i] == 4) X[0] = 0, X[1] = -.36f * up;
         else if (T.room.mon_life[i] > 0) X[1] = (.9f - T.room.mon_life[i]) * up;
         else if (T.room.mon_spot[i] >= 2) X[0] = X[1] = 0;
+        else if (T.room.mon_pack[i]) X[0] = X[2] = 0, X[1] += T.room.mon_fit[i][0] * .5f * up;
         else if (T.room.mon_turns[i]) X[1] -= (T.room.mon_fit[i][0] > 0 ? T.room.mon_fit[i][0] * .5f : .2f) * up;
         const float tall = T.room.mon_fit[i][0] > 0 ? T.room.mon_fit[i][0] : T.room.mon_turns[i] ? 1.2f : T.room.mon_spot[i] == 4 ? .4f : T.room.mon_life[i] > 0 ? 1.3f : .8f;
-        ar_live_aim(T.live, T.room.mon_wall[i], X, .4f * tall * up);
+        ar_live_aim(T.live, T.room.mon_wall[i], X, (T.room.mon_pack[i] ? hypotf(T.room.mon_fit[i][2], T.room.mon_fit[i][3]) : .4f * tall) * up);
     }
 }
 static void quad_step(void) {   // another quad: its own lens. Between two pictures, on the tracker's own thread

@@ -168,6 +168,10 @@ static void dm_place(ar_game *g, int i) {
     }
     if (m->fit[0] > 0) {   /* measured: so tall, his feet there, so far to the right */
         to = m->fit[0] * g->unit / (float)(l1 - t1 + 1);
+        if (m->pack) {   /* round a post: he turns about, so where he stands can't go by which way he looks */
+            m->home[0] = m->fit[2] * g->unit, m->home[1] = 0, m->home[2] = m->fit[3] * g->unit;
+            for (int k = 0; k < 3; k++) m->home[k] += g->up[k] * (m->fit[1] * g->unit - to * (float)(47 - l1));
+        } else
         for (int k = 0; k < 3; k++) m->home[k] = m->side[k] * m->fit[2] * g->unit + g->up[k] * (m->fit[1] * g->unit - to * (float)(47 - l1));
         ag_size(g, i, to * 48 / KIND[m->kind].tall / g->unit);
         m->dressed = (uint8_t)id;

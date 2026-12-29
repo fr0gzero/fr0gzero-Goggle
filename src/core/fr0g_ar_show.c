@@ -279,7 +279,7 @@ static void window(const ar_se3 *pose, int wall, bool more) {   // more: another
             ok = ar_project(&room.lens, pose, P, &u[k], &v[k]);
             u[k] += GX0, mu += u[k] * .25f, mv += v[k] * .25f;
         }
-        if (!ok || !(fabsf(mu) < 2000 && fabsf(mv) < 2000))
+        if (!ok || !(fabsf(mu) < 2000 && fabsf(mv) < 2000) || (u[1] - u[0]) * (v[2] - v[0]) - (v[1] - v[0]) * (u[2] - u[0]) <= 0)   // the far side of a box
             continue;
         for (int k = 0; k < 4; k++) {   // and a little to spare: this is where it will be in two pictures' time
             const float d = hypotf(u[k] - mu, v[k] - mv), e = d > 1 ? 1 + 4 / d : 1;
@@ -337,6 +337,8 @@ static void spot_of(int wall, float X[3]) {   // the middle of whoever is at thi
             continue;
         for (int k = 0; k < 3; k++)
             X[k] = m->home[k] + room.up[k] * m->tall * .5f;
+        if (m->pack)   // several, round a post: the middle of them all
+            X[0] = X[2] = 0;
         return;
     }
     for (int k = 0; k < 3; k++)
@@ -1606,6 +1608,8 @@ void fr0g_ar_start(void) {
                 ag_cast(&game,i,room.tag_id[j]);
                 if (room.tag_id[j] == room.roof_id) roof = i;
             }
+        for (int i = 0; i < game.n && i < room.nmon; i++)
+            if (room.mon_pack[i]) ag_pack(&game, i, room.mon_pack[i]);
         if (!ag_sky_start(&game, roof)) LOGE("Sky: check the cube's ID in room.txt");
     }
     if (!ag_art_load(AR_DIR "/art.bin")) {
