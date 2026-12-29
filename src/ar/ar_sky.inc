@@ -271,7 +271,7 @@ static ad_box sky_saw(const ar_game *g, uint32_t ms, const ad_plane *p) {
         const float q=t<40?0:t<250?(t-40)/210:1, e=1-(1-q)*(1-q)*(1-q);
         dx=118-216*e+(t>300?60*fminf(1,(t-300)/200):0), dy=-12*sinf(3.1416f*e);
     }
-    return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2+(int)dx,p->clip.y1-(g->cowl?17:0)-(one?6:0)+(int)dy+(cutting?(int)(ms/21%3):0)+(int)(k*k*110*GZ));
+    return put(p,P_SAW+f,(p->clip.x0+p->clip.x1)/2+(int)dx,p->clip.y1-(one?6:0)+(int)dy+(cutting?(int)(ms/21%3):0)+(int)(k*k*110*GZ));
 }
 /* The boss's health, along the top. The part he has just lost stays bright for a moment and then runs out, and there is a mark where you have to go at him */
 static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
@@ -283,9 +283,9 @@ static void sky_hud(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
             char line[48];
             snprintf(line,sizeof line,"%s IS DEAD",name);
             const int mid=(p->clip.x0+p->clip.x1)/2;
-            ad_box a=text(p,line,mid-text_w(line,3)/2,26,3,ms/220&1?0xffffd43au:0xfffff2c0u);
+            ad_box a=text(p,line,mid-text_w(line,2)/2,WORDS_Y(p)-31,2,ms/220&1?0xffffd43au:0xfffff2c0u);
             snprintf(line,sizeof line,"ROUND %d",s->wins+1);
-            if (ms-s->won_at>1500) a=ad_join(a,text(p,line,mid-text_w(line,2)/2,56,2,0xffff5a30u));
+            if (ms-s->won_at>1500) a=ad_join(a,text(p,line,mid-text_w(line,2)/2,WORDS_Y(p),2,0xffff5a30u));
             keep(g,g->hud_box[4]=a,all);
         }
         return;

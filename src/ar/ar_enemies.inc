@@ -6,6 +6,7 @@ static void player_hit(ar_game *g,int damage,uint32_t ms) {
     if(g->down || !damage || g->opt.god) return;
     damage=damage*HARD[g->opt.skill&3]/100;
     if(damage<1) damage=1;
+    g->hurt=(g->hurt_at && ms-g->hurt_at<120?g->hurt:0)+damage;   /* a burst counts together */
     g->hurt_at=ms?ms:1;
     g->hp-=damage;
     say(g,AGE_OUCH);

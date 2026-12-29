@@ -14,6 +14,8 @@ typedef struct {
     float C[6][3];               /* how unsure: of the value, of both, of the speed */
     float h[8][2];               /* across and down as they were read, the newest first, a 60th of a second apart */
     int nh;
+    struct { float R[9], t[3]; uint64_t at; } was[3];   /* the last readings just as they came, the newest first */
+    int nw;
 } ar_steady;
 void ar_steady_step(ar_steady *s, const ar_se3 *p, uint64_t t_us, const float X[3]);   /* every newly tracked picture */
 bool ar_steady_at(const ar_steady *s, uint64_t t_us, ar_se3 *out);

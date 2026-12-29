@@ -69,10 +69,11 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool on, want;       // want: the monsters are waiting for the screen
 #define KEY 0xff7f7f7fu               // the HUD's empty colour (style_osd): the screen hardware swaps it for the video
 #define EMPTY(p) (((p) & 0xffffffu) == 0x7f7f7fu)
-#define MAXB (AG_BOXES + 5)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
+#define MAXB (AG_BOXES + 6)           // monsters and their shells, the gun with its flash, smoke and shell, ammo, a message, plus the score
 
 static uint32_t *plane, *under;      // monsters, at half size (0 = nothing here); the HUD's own pixels in the picture area
 static int16_t text_x[H][2];         // from where to where each row of the picture has HUD on it
+static uint32_t text_m[H][W / 32];   // and exactly where: a bit for every pixel. 11.3: laying the game under the HUD read every one of its pixels for that, half a megabyte a picture; this is a thirtieth
 static uint32_t *fb_row[H];          // where each row went last time (follows the screen-shift that protects the OLEDs)
 static bool video;                   // the HUD is in its 720p layout
 static ad_box now_b[MAXB], old_b[MAXB];   // what is on the screen now, and what was before
@@ -507,8 +508,75 @@ static uint32_t put_rows(int *from, int *to) {
 }
 // The same on a layer of its own. Each of its three pictures knows what was drawn in it the last time round; only that and what is there now is touched. Where the HUD has writing
 // the glass stays clear: the HUD goes over the game, and it is on the layer below
+/* He is hit: red over everything, thin in the middle, thick at the edges. The chip can't lay a see-through red over live video (the FPGA only knows video or not, pixel by pixel), so it is
+ * done the way printers do it: single red pixels, more of them the redder. They lie as evenly as they can (blue noise), and somewhere else in every picture, sixty times a second, so
+ * the eye sees a haze and no dots. Only a layer of its own makes that possible. The sheets stay clear: the tracker reads them right through it (tried in the virtual room) */
+static const uint8_t BLUE[64 * 64] = {
+#include "ar/blue64.inc"
+};
+#define RED 0xffb01008u
+static uint8_t haze_x[PW + 16], haze_y[H];
+static void haze_row(uint8_t *m, int Y, int gain, uint32_t roll) {   // m: 255 where this row is red
+    if (!haze_x[0]) {
+        for (int x = 0; x < PW; x++)
+            haze_x[x] = (uint8_t)(1 + 76 * (x - PW / 2 + .5f) * (x - PW / 2 + .5f) / (PW / 2 * PW / 2));
+        for (int y = 0; y < H; y++)
+            haze_y[y] = (uint8_t)(76 * (y - H / 2 + .5f) * (y - H / 2 + .5f) / (H / 2 * H / 2));
+    }
+    const uint8_t *n = BLUE + ((Y + (roll >> 8 & 63)) & 63) * 64;
+    const int ox = (int)(roll & 63);
+#ifdef __ARM_NEON
+    uint8_t t[64 + 64 + 16];
+    memcpy(t, n, 64), memcpy(t + 64, n, 64), memcpy(t + 128, n, 16);
+    const uint8x16_t y = vdupq_n_u8(haze_y[Y]), rim = vdupq_n_u8(19), all = vdupq_n_u8(15);
+    const uint8x8_t g = vdup_n_u8((uint8_t)gain);
+    for (int x = 0; x < PW; x += 16) {
+        const uint8x16_t s = vaddq_u8(vqsubq_u8(vaddq_u8(vld1q_u8(haze_x + x), y), rim), all);
+        const uint8x16_t k = vcombine_u8(vqshrn_n_u16(vmull_u8(vget_low_u8(s), g), 7), vqshrn_n_u16(vmull_u8(vget_high_u8(s), g), 7));
+        vst1q_u8(m + x, vcltq_u8(vld1q_u8(t + ((x + ox) & 63)), k));
+    }
+#else
+    for (int x = 0; x < PW; x++) {
+        const int s = haze_x[x] + haze_y[Y], k = ((s > 19 ? s - 19 : 0) + 15) * gain >> 7;
+        m[x] = n[(x + ox) & 63] < (k > 255 ? 255 : k) ? 255 : 0;
+    }
+#endif
+}
 static bool glass_on;
 static uint64_t glass_at;   // when it was last drawn
+static struct { bool any, hide; int y0, y1, shift; const uint32_t *code; } flip;   // put together, and waiting for its moment
+static void big_row(uint32_t *restrict out, int Y, const span_t *all) {   // all: what to write, in screen pixels, even ones
+    const uint32_t *restrict p = plane + Y / 2 * GW;
+    span_t q = {0};
+    for (int i = 0; i < n_now; i++)
+        if (Y / 2 >= now_b[i].y0 && Y / 2 < now_b[i].y1)
+            span_add(&q, now_b[i].x0, now_b[i].x1);
+    for (int i = 0; i < all->n; i++) {
+        int x = all->s[i][0] / 2;
+        const int end = (all->s[i][1] + 1) / 2;
+        for (int k = 0; k < q.n && x < end; k++) {
+            int f = q.s[k][0] > x ? q.s[k][0] : x, e = q.s[k][1] < end ? q.s[k][1] : end;
+            if (e <= f)
+                continue;
+            if (f > x)
+                memset(out + 2 * x, 0, (size_t)(f - x) * 8);
+            x = f;
+#ifdef __ARM_NEON
+            const uint32x4_t solid = vdupq_n_u32(0xff000000u), none = vdupq_n_u32(0);
+            for (; x + 8 <= e; x += 8) {
+                const uint32x4_t v = vld1q_u32(p + x), w = vld1q_u32(p + x + 4);
+                const uint32x4_t a = vorrq_u32(v, vbicq_u32(solid, vceqq_u32(v, none))), b = vorrq_u32(w, vbicq_u32(solid, vceqq_u32(w, none)));
+                const uint32x4x2_t c = vzipq_u32(a, a), d = vzipq_u32(b, b);
+                vst1q_u32(out + 2 * x, c.val[0]), vst1q_u32(out + 2 * x + 4, c.val[1]), vst1q_u32(out + 2 * x + 8, d.val[0]), vst1q_u32(out + 2 * x + 12, d.val[1]);
+            }
+#endif
+            for (; x < e; x++)
+                out[2 * x] = out[2 * x + 1] = p[x] ? p[x] | 0xff000000u : 0;
+        }
+        if (end > x)
+            memset(out + 2 * x, 0, (size_t)(end - x) * 8);
+    }
+}
 static uint32_t put_glass(const uint32_t *code) {
     static uint32_t line[W];
     static span_t been[3][H];
@@ -518,7 +586,10 @@ static uint32_t put_glass(const uint32_t *code) {
     int y0 = been_y[k][0], y1 = been_y[k][1], from = -1, to = -1, n0 = H, n1 = 0, shift = 0;
     uint32_t px = 0;
     const bool there = fr0g_hud_in_view();
-    const int bar = cowl_on ? COWL_Y0 + cowl_drop : H;
+    const int bar = cowl_on ? COWL_Y0 + cowl_drop : H, red = there && game.gun ? ag_hurt(&game, (uint32_t)(ar_now_us() / 1000)) : 0;
+    static uint32_t roll;
+    if (red)
+        roll = roll * 1103515245u + 12345u;
     if (there) {
         for (int i = 0; i < n_now; i++)
             y0 = 2 * now_b[i].y0 < y0 ? 2 * now_b[i].y0 : y0, y1 = 2 * now_b[i].y1 > y1 ? 2 * now_b[i].y1 : y1;
@@ -526,19 +597,21 @@ static uint32_t put_glass(const uint32_t *code) {
             y0 = game.card[i].y0 < y0 ? game.card[i].y0 : y0, y1 = game.card[i].y1 > y1 ? game.card[i].y1 : y1;
         if (bar < H)
             y0 = bar < y0 ? bar : y0, y1 = H;
+        if (red)
+            y0 = 0, y1 = H;
     }
     y0 = y0 < 0 ? 0 : y0, y1 = y1 > H ? H : y1;
     int same = -1, sa = 0, sb = 0;
     for (int Y = y0; Y < y1; Y++) {
         span_t now = {0};
-        bool big = Y < bar;
+        bool big = Y < bar, sharp = false;
         for (int i = 0; i < n_now && there; i++)
             if (Y / 2 >= now_b[i].y0 && Y / 2 < now_b[i].y1)
                 span_add(&now, 2 * now_b[i].x0, 2 * now_b[i].x1);
         for (int i = 0, a, b; i < game.ncard && there; i++) {
             const cd_card *c = &game.card[i];
             if (cd_span(c, Y, &a, &b))
-                span_add(&now, a & ~1, (b + 1) & ~1);
+                span_add(&now, a & ~1, (b + 1) & ~1), sharp = true;
             if (Y + 1 >= c->y0 && Y < c->y1)
                 big &= c->pairs && Y >= c->y0 && Y + 1 < c->y1;
         }
@@ -548,6 +621,8 @@ static uint32_t put_glass(const uint32_t *code) {
                 if (b > a)
                     span_add(&now, a & ~1, (b + 1) & ~1);
             }
+        if (red)
+            now.n = 1, now.s[0][0] = PX, now.s[0][1] = PX + PW;
         for (int i = 0; i < now.n; i++) {   // nothing of ours is ever beside the picture
             now.s[i][0] = now.s[i][0] < PX ? PX : now.s[i][0], now.s[i][1] = now.s[i][1] > PX + PW ? PX + PW : now.s[i][1];
             if (now.s[i][1] <= now.s[i][0])
@@ -568,32 +643,68 @@ static uint32_t put_glass(const uint32_t *code) {
             memset(out + a, 0, (size_t)(b - a) * 4);
             continue;
         }
-        if (!(Y & 1 && same == Y - 1 && a >= sa && b <= sb))
-            game_row(line, Y, a, b), sa = a, sb = b;
-        same = big ? Y : -1;
-        for (int i = 0; i < all.n; i++)
-            for (int x = all.s[i][0]; x < all.s[i][1]; x++)
-                out[x] = line[x] == KEY ? 0 : line[x] | 0xff000000u;
+        if (!sharp && Y < bar && !room.shade) {   // nothing here but big pixels: straight from where they were drawn
+            big_row(out, Y, &all), same = -1;
+        } else {
+            if (!(Y & 1 && same == Y - 1 && a >= sa && b <= sb))
+                game_row(line, Y, a, b), sa = a, sb = b;
+            same = big ? Y : -1;
+            for (int i = 0; i < all.n; i++)
+                for (int x = all.s[i][0]; x < all.s[i][1]; x++)
+                    out[x] = line[x] == KEY ? 0 : line[x] | 0xff000000u;
+        }
+        if (red) {
+            uint8_t m[PW + 16];
+            haze_row(m, Y, red, roll >> 8);
+            for (int i = 0; i < cuts[Y / 2].n; i++) {
+                const int c0 = 2 * cuts[Y / 2].s[i][0] - PX, c1 = 2 * cuts[Y / 2].s[i][1] - PX, e0 = c0 < 0 ? 0 : c0, e1 = c1 > PW ? PW : c1;
+                if (e1 > e0)
+                    memset(m + e0, 0, (size_t)(e1 - e0));
+            }
+#ifdef __ARM_NEON
+            const uint32x4_t ink = vdupq_n_u32(RED);
+            uint32_t *o = out + PX;
+            for (int x = 0; x < PW; x += 8) {
+                const int16x8_t w = vmovl_s8(vreinterpret_s8_u8(vld1_u8(m + x)));
+                vst1q_u32(o + x, vbslq_u32(vreinterpretq_u32_s32(vmovl_s16(vget_low_s16(w))), ink, vld1q_u32(o + x)));
+                vst1q_u32(o + x + 4, vbslq_u32(vreinterpretq_u32_s32(vmovl_s16(vget_high_s16(w))), ink, vld1q_u32(o + x + 4)));
+            }
+#else
+            for (int x = 0; x < PW; x++)
+                out[PX + x] = m[x] ? RED : out[PX + x];
+#endif
+        }
         const int t0 = text_x[Y][0] > a ? text_x[Y][0] : a, t1 = text_x[Y][1] < b ? text_x[Y][1] : b;
-        const uint32_t *restrict u = under + Y * W;
-        for (int x = t0; x < t1; x++)
-            out[x] = EMPTY(u[x]) ? out[x] : 0;
+        for (int w = t0 >> 5; w << 5 < t1; w++)
+            for (uint32_t m = text_m[Y][w]; m;) {
+                const int s = __builtin_ctz(m), r = ~(m >> s) ? __builtin_ctz(~(m >> s)) : 32;
+                memset(out + (w << 5) + s, 0, (size_t)r * 4);
+                m = s + r >= 32 ? 0 : m & ~0u << (s + r);
+            }
         for (int i = 0; i < all.n; i++)
             px += (uint32_t)(all.s[i][1] - all.s[i][0]);
     }
     been_y[k][0] = n0, been_y[k][1] = n1;
-    if (n1 <= n0 && !code) {   // nothing to show: the layer goes, and with it the work of laying it over
-        if (to >= from && from >= 0)
-            glass_show(from, to + 1, 0, 0, 0, NULL);
-        glass_hide();
-        return px;
-    }
+    flip.any = true, flip.y0 = from < 0 ? 0 : from, flip.y1 = to + 1, flip.code = code, flip.shift = 0;
+    flip.hide = n1 <= n0 && !code;   // nothing to show: the layer goes, and with it the work of laying it over
     if (fb_row[H / 2])
         shift = (int)((fb_row[H / 2] - (uint32_t *)fbdev.fb_mem) % W);   // the HUD's picture is moved about a little against burning in, and the game with it
-    shift = shift > W / 2 ? shift - W : shift;
-    if (!glass_show(from < 0 ? 0 : from, to + 1, shift, AR_CODE_X, AR_CODE_Y, code))
-        glass_on = false, glass_hide(), fr0g_note(AR_DIR "/show.txt", "the display layer was refused: back to the HUD's picture\n");
+    flip.shift = shift > W / 2 ? shift - W : shift;
     return px;
+}
+// The picture is ready: at that moment (0 = now) it goes to the chip, which shows it from its next refresh on. Up to 11.2 the waiting came first and then the putting together, 4 to 5 ms of it in
+// a fight, now and then 20: one picture in thirty came too late, and the monster stood still for one
+static void glass_flip(uint64_t at) {
+    if (!flip.any)
+        return;
+    flip.any = false;
+    for (uint64_t t = ar_now_us(); t < at && at - t < 20000; t = ar_now_us())
+        if (at - t > 250)
+            usleep((useconds_t)(at - t - 200));
+    if ((!flip.hide || flip.y1 > flip.y0) && !glass_show(flip.y0, flip.y1, flip.shift, AR_CODE_X, AR_CODE_Y, flip.code))
+        glass_on = false, glass_hide(), fr0g_note(AR_DIR "/show.txt", "the display layer was refused: back to the HUD's picture\n");
+    else if (flip.hide)
+        glass_hide();
 }
 static uint32_t put_cowl(cowl_box r) {   // a piece of the screen again, whole: HUD, game, panels, video
     static uint32_t row[W];
@@ -623,12 +734,44 @@ bool fr0g_ar_on(void) { return on; }
 static volatile uint32_t fight_at;   // ms: when the gun was last up; 0 = never
 bool fr0g_ar_off(void) { return on && doom_off; }
 bool fr0g_ar_fighting(void) { return ago(fight_at) < 3500; }
+bool fr0g_ar_aiming(void) {
+    static uint32_t last;   // only the HUD's thread asks
+    const uint32_t t = (uint32_t)(ar_now_us() / 1000);
+    if (on && game.gun && !no_game && !game.down && (game.lift > 0 || game.shown > 0))
+        last = t ? t : 1;
+    return last && t - last < 400;
+}
 void fr0g_ar_lock(void) {
     if (on)
         pthread_mutex_lock(&mx);
 }
 // The HUD hands over x0..x1 of one row. Only that stretch is looked at: a thin frame down the side of the picture used to drag the whole row
 // through memory, 1 500 rows for every HUD picture. False = nothing of ours there, copy it as it is
+static void text_bits(int y, const uint32_t *hud, int p0, int p1, int a, int b) {   // p0..p1: what there is to know afresh; a..b: all the HUD in it
+    uint16_t *m = (uint16_t *)text_m[y];
+    for (int x = p0; x < p1;) {
+        if (!(x & 15) && x + 16 <= p1) {
+            uint32_t v = 0;
+            if (x < b && x + 16 > a) {
+#ifdef __ARM_NEON
+                const uint32x4_t no = vdupq_n_u32(KEY & 0xffffffu), rgb = vdupq_n_u32(0xffffffu);
+#define IS(q) vmovn_u32(vceqq_u32(vandq_u32(vld1q_u32(q), rgb), no))
+                static const uint8_t bit[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+                const uint8x8_t w = vld1_u8(bit), l = vbic_u8(w, vmovn_u16(vcombine_u16(IS(hud + x), IS(hud + x + 4)))), h = vbic_u8(w, vmovn_u16(vcombine_u16(IS(hud + x + 8), IS(hud + x + 12))));
+                uint8x8_t t = vpadd_u8(l, h);
+                t = vpadd_u8(t, t), t = vpadd_u8(t, t);
+                v = vget_lane_u16(vreinterpret_u16_u8(t), 0);
+#else
+                for (int k = 0; k < 16; k++)
+                    v |= (uint32_t)!EMPTY(hud[x + k]) << k;
+#endif
+            }
+            m[x >> 4] = (uint16_t)v, x += 16;
+        } else {
+            m[x >> 4] = (uint16_t)((m[x >> 4] & ~(1u << (x & 15))) | (uint32_t)!EMPTY(hud[x]) << (x & 15)), x++;
+        }
+    }
+}
 bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, int x1) {
     if (!on)
         return false;
@@ -654,6 +797,7 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
         a++;
     while (b > a && EMPTY(hud[b - 1]))
         b--;
+    text_bits(y, hud, p0, p1, a, b);
     int16_t *t = text_x[y];
     if (p0 <= PX && p1 >= PX + PW)
         t[0] = (int16_t)a, t[1] = (int16_t)b;   // the whole row: start afresh
@@ -742,6 +886,7 @@ static void tally_frame(uint32_t ms, bool pull) {   // instead of the game. It h
     }
     n_old = 0;
     pthread_mutex_unlock(&mx);
+    glass_flip(0);
     if (s == ATS_TICK)
         fr0g_ar_snd_play(ARS_GAT, 0, 130);
     else if (s == ATS_BANG)
@@ -862,6 +1007,25 @@ static void who_flies(ar_share *sh, bool first) {
     sh->analog = analog, sh->off = off;
     __sync_synchronize();
     sh->quad_seq++;
+}
+// Before the first flight: he likes to start on the chainsaw, and that is the wheel's first place (asked for on 29 Dec). It stays up until the wheel is there, or he takes off
+static ad_box wheel_first(const ad_plane *p, uint32_t ms) {
+    static bool asked, done;
+    static uint32_t since;   // it is there: say so, for a moment
+    if (done || !room.wheel || no_game || fl_state != FL_BEFORE || !fr0g_hud_in_view() || fr0g_rs_age() > 1000)
+        return (ad_box){0, 0, 0, 0};
+    const bool left = fr0g_radio_ch[room.weapon_ch - 1] < -.85f;
+    if (left && !since)
+        since = ms ? ms : 1;
+    if (since) {
+        if (!asked || ms - since > 1800) {
+            done = true;
+            return (ad_box){0, 0, 0, 0};
+        }
+        return ag_notice(p, "CHAINSAW READY", "");
+    }
+    asked = true;
+    return ag_notice(p, "SCROLL WHEEL ALL THE WAY LEFT", "FOR THE CHAINSAW");
 }
 // How busy both cores are, all programs together, and which of our own threads take the most: that is how 11.0 found one that did nothing at all, on a whole core
 static void fr0g_busy(void) {
@@ -1115,12 +1279,12 @@ static void *show_proc(void *arg) {
             window(&game.spose, game.swall, true);
         cowl_box cb[COWL_PARTS + 2];
         const int ncb = cowl_done((uint32_t)(now / 1000), drop_was, cb);
-        if (clock) {
+        const uint64_t at = now - since + (uint64_t)wait_us;
+        if (clock && !glass_on) {
             uint64_t t = ar_now_us();
             const uint32_t d = (uint32_t)(t - now);
             took = d > took ? (took + d) / 2 : took - (took - d) / 16;
             took = took > 8000 ? 8000 : took;
-            const uint64_t at = now - since + (uint64_t)wait_us;
             on_time += t <= at + 300;
             for (; t < at; t = ar_now_us())
                 if (at - t > 250)
@@ -1199,6 +1363,11 @@ static void *show_proc(void *arg) {
         }
         if (active && (!room.sky || game.gun) && !no_game && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
+        {
+            const ad_box say = wheel_first(&p, (uint32_t)(now / 1000));
+            if (say.x1 > say.x0)
+                now_b[n_now++] = say;
+        }
         if (glass_on) {
             static uint32_t sq[AR_CODE_N][8 * AR_CODE_N];
             const bool number = video && game.gun && clock;
@@ -1264,6 +1433,14 @@ static void *show_proc(void *arg) {
         shown_n += ok, box_n += (uint32_t)n_now;
         pthread_mutex_unlock(&mx);
         const uint32_t w = (uint32_t)(ar_now_us() - now);
+        if (glass_on) {
+            if (clock) {
+                took = w > took ? (took + w) / 2 : took - (took - w) / 16;
+                took = took > 9000 ? 9000 : took;
+                on_time += now + w <= at + 300;
+            }
+            glass_flip(clock ? at : 0);
+        }
         n++, wsum += w, part[0] += c1 - cl, part[3] += cl - c0, part[1] += c2 - c1, part[2] += c3 - c2, wmax = w > wmax ? w : wmax, late += w > 8000;
         if ((uint32_t)(now - t_prof) > 1000000u)
             t_prof = now, ar_prof_step("goggles", (uint32_t)(now / 1000000u));

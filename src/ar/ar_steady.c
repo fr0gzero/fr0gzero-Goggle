@@ -19,6 +19,13 @@ static const float NEXT[3][8] = {{0.8286f, 0.5720f, 0.1515f, -0.0965f, -0.1395f,
                                  {0.8805f, 0.6471f, 0.2094f, -0.0835f, -0.2105f, -0.1809f, -0.1760f, -0.0860f},
                                  {0.9310f, 0.7096f, 0.2413f, -0.0912f, -0.2142f, -0.2256f, -0.2143f, -0.1366f}};
 
+/* 11.3. Those keep a hovering quad's shaking down, but they were fitted to the tracker of 23 December and hang back in a turn: 1.8 pictures ahead instead of 2, 2.6 instead of 3. In a fast yaw
+ * the monster was 16 px off its place, and came back when he stopped (fr0g, 29 Dec). These are fitted to three flights with today's tracker, and a steady turn comes out exact */
+static const float SURE[3][8] = {{1.8121f, 0.0273f, -0.4124f, -0.3480f, -0.1202f, 0.0338f, -0.1018f, 0.1091f},
+                                 {2.3623f, -0.2478f, -0.6266f, -0.2614f, -0.2644f, 0.0538f, -0.1850f, 0.1691f},
+                                 {2.5713f, -0.0078f, -0.6728f, -0.6468f, -0.2804f, 0.0432f, -0.2464f, 0.2397f}};
+#define PX_ (1 / 413.f)   /* a pixel of 960, seen straight on */
+
 static void turn(const float w[3], const float R[9], float o[9]) {   /* o = exp(w) R */
     const float a = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), s = a > 1e-6f ? sinf(a) / a : 1, c = a > 1e-6f ? (1 - cosf(a)) / (a * a) : .5f;
     const float E[9] = {1 - c * (w[1] * w[1] + w[2] * w[2]), c * w[0] * w[1] - s * w[2], c * w[0] * w[2] + s * w[1],
@@ -63,6 +70,7 @@ void ar_steady_step(ar_steady *s, const ar_se3 *p, uint64_t t_us, const float X[
         memcpy(s->X, X, sizeof s->X), memcpy(s->x, z, sizeof z), memcpy(s->R, p->R, sizeof s->R);
         for (int a = 0; a < 6; a++) s->C[a][0] = TUNE[WHICH[a]][1], s->C[a][2] = a == 2 ? 1e-4f : 1e-3f;
         s->h[0][0] = z[0], s->h[0][1] = z[1], s->nh = 1;
+        memcpy(s->was[0].R, p->R, sizeof p->R), memcpy(s->was[0].t, p->t, sizeof p->t), s->was[0].at = t_us, s->nw = 1;
         return;
     }
     s->t = t_us;
@@ -75,6 +83,8 @@ void ar_steady_step(ar_steady *s, const ar_se3 *p, uint64_t t_us, const float X[
         ar_steady_step(s, p, t_us, X);
         return;
     }
+    memmove(&s->was[1], &s->was[0], 2 * sizeof s->was[0]);
+    memcpy(s->was[0].R, p->R, sizeof p->R), memcpy(s->was[0].t, p->t, sizeof p->t), s->was[0].at = t_us, s->nw += s->nw < 3;
     float fix[3];
     for (int a = 0; a < 6; a++) {
         const float q = TUNE[WHICH[a]][0] * dt, r = TUNE[WHICH[a]][1];
@@ -105,6 +115,25 @@ bool ar_steady_at(const ar_steady *s, uint64_t t_us, ar_se3 *out) {
     for (int i = 0; i < 3; i++) out->t[i] = P[i] - (out->R[3 * i] * s->X[0] + out->R[3 * i + 1] * s->X[1] + out->R[3 * i + 2] * s->X[2]);
     return true;
 }
+/* where the spot will be if the camera goes on turning and moving as it did over the last two pictures. Out at the side a turn moves things faster and faster across the picture: this knows */
+static bool by_turning(const ar_steady *s, float ahead, float at[2]) {
+    if (s->nw < 3 || s->was[0].at - s->was[2].at > 5 * (uint64_t)STEP_US || s->was[0].at <= s->was[2].at) return false;
+    const float k = ahead * STEP_US / (float)(s->was[0].at - s->was[2].at);
+    float w[3], R[9], e[2][3], P[3] = {0, 0, 0};
+    between(s->was[0].R, s->was[2].R, w);
+    for (int z = 0; z < 3; z++) w[z] *= k;
+    turn(w, s->was[0].R, R);
+    for (int q = 0; q < 2; q++) {
+        const float *Q = s->was[2 * q].R, *t = s->was[2 * q].t;
+        for (int z = 0; z < 3; z++) e[q][z] = -(Q[z] * t[0] + Q[3 + z] * t[1] + Q[6 + z] * t[2]);
+    }
+    for (int i = 0; i < 3; i++)
+        for (int z = 0; z < 3; z++) P[i] += R[3 * i + z] * (s->X[z] - e[0][z] - k * (e[0][z] - e[1][z]));
+    if (P[2] < .05f) return false;
+    at[0] = P[0] / P[2], at[1] = P[1] / P[2];
+    return true;
+}
+static float ramp(float x, float a, float b) { return fmaxf(0, fminf(1, (x - a) / (b - a))); }
 bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out) {
     if (!ar_steady_at(s, s->t + (uint64_t)((float)ahead * STEP_US), out)) return false;
     const int old = ahead < 2 ? 0 : ahead - 2;
@@ -113,7 +142,16 @@ bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out) {
     for (int i = 0; i < 3; i++) X[i] = out->R[3 * i] * s->X[0] + out->R[3 * i + 1] * s->X[1] + out->R[3 * i + 2] * s->X[2];
     const float d = X[2] + out->t[2];
     float at[2] = {0, 0};
-    for (int k = 0; k < 8; k++) at[0] += NEXT[old][k] * s->h[k][0], at[1] += NEXT[old][k] * s->h[k][1];
+    const float px = hypotf(s->h[0][0] - s->h[3][0], s->h[0][1] - s->h[3][1]) / 3 / PX_, go = ramp(px, 1.5f, 5);   /* pixels a picture: hardly moving, the shaking counts; on the move, the lead does */
+    for (int k = 0; k < 8; k++) {
+        const float w = NEXT[old][k] + (SURE[old][k] - NEXT[old][k]) * go;
+        at[0] += w * s->h[k][0], at[1] += w * s->h[k][1];
+    }
+    float by[2];
+    if (px > 12 && by_turning(s, (float)ahead, by)) {
+        const float b = .5f * ramp(px, 12, 20) + .5f * ramp(px, 32, 52);
+        at[0] += (by[0] - at[0]) * b, at[1] += (by[1] - at[1]) * b;
+    }
     out->t[0] = at[0] * d - X[0], out->t[1] = at[1] * d - X[1];
     return true;
 }

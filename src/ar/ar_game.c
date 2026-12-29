@@ -629,10 +629,14 @@ static ad_box text(const ad_plane *p,const char *t,int x,int y,int k,uint32_t c)
     fd_write(p,t,x,y,k,c);
     return fit(p,(ad_box){x,y,x+fd_width(t,k)+1,y+7*k+1});
 }
+/* 11.3: every word is along the foot of the picture, between the windows (fr0g, 29 Dec: "the text goes at the bottom of the screen, not the top") */
+#define WORDS_Y(p) ((p)->clip.y1 - 21)
+/* the windows leave this much between them. Longer than that goes above them */
+static int words_y(const ad_plane *p, const char *t) { return WORDS_Y(p) - (text_w(t, 2) > 226 ? 31 : 0); }
 ad_box ag_notice(const ad_plane *p, const char *top, const char *under) {
     const int mid = (p->clip.x0 + p->clip.x1) / 2;
-    const ad_box a = text(p, top, mid - text_w(top, 2) / 2, 75, 2, 0xff9bee42u);
-    return under[0] ? ad_join(a, text(p, under, mid - text_w(under, 2) / 2, 98, 2, 0xffffffffu)) : a;
+    const ad_box a = text(p, top, mid - text_w(top, 2) / 2, under[0] ? WORDS_Y(p) - 22 : WORDS_Y(p), 2, 0xff9bee42u);
+    return under[0] ? ad_join(a, text(p, under, mid - text_w(under, 2) / 2, WORDS_Y(p), 2, 0xffffffffu)) : a;
 }
 static void draw_ammo(ar_game *g,uint32_t ms,const ad_plane *p,ad_box *all) {
     int x=p->clip.x1-104,y=p->clip.y1-50+(int)((1-g->lift)*55);
@@ -662,28 +666,26 @@ static void draw_words(ar_game *g, uint32_t ms, const ad_plane *p, ad_box *all) 
     }
     if (g->got_at && ms - g->got_at < AG_GOT_MS && !g->down) {   /* what he has just picked up: there in the same picture as the light and the sound, big for a moment */
         const uint32_t t = ms - g->got_at;
-        const int k = t < 90 ? 3 : 2;
-        b = text(p, g->got, mid - text_w(g->got, k) / 2, 62 - (k == 3 ? 4 : 0), k, t < 200 ? 0xfffffbe0u : t < 1300 ? 0xffffd23fu : 0xffb08a20u);
+        b = text(p, g->got, mid - text_w(g->got, 2) / 2, words_y(p, g->got), 2, t < 200 ? 0xfffffbe0u : t < 1300 ? 0xffffd23fu : 0xffb08a20u);
     }
     else if (g->over_at && (g->lift > 0 || g->down)) {
         const char *w = g->down ? "YOU DIED" : "OUT OF AMMO";
-        b = text(p, w, mid - text_w(w, 3) / 2, 75, 3, 0xffff3b30u);
-        if (ms - g->over_at >= 1500) b = ad_join(b, text(p, "PULL TRIGGER TO TRY AGAIN", mid - text_w("PULL TRIGGER TO TRY AGAIN", 2) / 2, 106, 2, 0xffffffffu));
+        b = text(p, w, mid - text_w(w, 3) / 2, WORDS_Y(p) - 62, 3, 0xffff3b30u);
+        if (ms - g->over_at >= 1500) b = ad_join(b, text(p, "PULL TRIGGER TO TRY AGAIN", mid - text_w("PULL TRIGGER TO TRY AGAIN", 2) / 2, WORDS_Y(p) - 31, 2, 0xffffffffu));
     }
     if (g->flip_at && !g->cowl && ms - g->flip_at < 1600 && g->lift > 0 && !g->down) {   /* which one you have picked. The bar says so too, and there it isn't in front of anything */
         const char *w = AG_NAME[g->next];
-        const ad_box t = text(p, w, mid - text_w(w, 2) / 2, 188, 2, ag_can(g, g->next) ? 0xffffbf39u : 0xffff5048u);
+        const ad_box t = text(p, w, mid - text_w(w, 2) / 2, WORDS_Y(p) - 22, 2, ag_can(g, g->next) ? 0xffffbf39u : 0xffff5048u);
         if (b.x1 > b.x0) keep(g, t, all);
         else b = t;
     }
     g->hud_box[1] = b, keep(g, b, all);
-    if (!g->hostile || g->down || g->hp >= AG_LOW_HP) return;
+    if (!g->hostile || g->down || g->hp >= AG_LOW_HP || g->opt.god) return;
     /* nearly dead: this stays, gun or no gun, until there is some health again */
     const char *w = "LOW HEALTH";
     const bool lit = ms % 700 < 450;
-    const int tw = text_w(w, 2), x = mid - tw / 2, y = p->clip.y0 + (g->sky.on ? 32 : 22);
-    b = fd_blit(p,FD_WELL,x-10,y-7,tw+20,28,0);
-    text(p, w, x, y, 2, lit ? 0xffff5048u : 0xffa3181fu);
+    const int tw = text_w(w, 2), x = mid - tw / 2, y = WORDS_Y(p) - (g->got_at && ms - g->got_at < AG_GOT_MS ? 22 : 0);
+    b = text(p, w, x, y, 2, lit ? 0xffff5048u : 0xffa3181fu);
     keep(g, g->hud_box[3] = b, all);
 }
 /* how bright the gun's own fire is right now, 0 to 3: from the same times as the pictures of it above */
@@ -695,6 +697,13 @@ int ag_light(const ar_game *g, uint32_t ms) {
     if (g->weapon == AG_PLASMA) return s < 60 ? 2 : 0;
     if (g->weapon == AG_ROCKET) return s < 96 ? 3 : s < 144 ? 2 : s < 190 ? 1 : 0;
     return s < 45 ? 3 : s < 90 ? 2 : s < 130 ? 1 : 0;
+}
+/* 11.3: and he feels it: the whole picture goes red for a moment, from the edges in, more for a rocket than for a bullet. 0 to 255 */
+int ag_hurt(const ar_game *g, uint32_t ms) {
+    const uint32_t h = ms - g->hurt_at, len = g->down ? 1100 : AG_HURT_MS;
+    if (!g->hurt_at || h >= len) return 0;
+    const float left = 1 - (float)h / (float)len, hard = fminf(1, .55f + (float)g->hurt * .015f);
+    return (int)(255 * hard * left * left * fminf(1, .5f + (float)h / 50));   /* up within two pictures, then it drains away */
 }
 /* 10.9: nothing lies over the picture any more. The bar says it: the health lights up red when he is hit, and what he has picked up lights up gold. 0 to 4 */
 int ag_lit(const ar_game *g, uint32_t ms, bool health) {
@@ -826,12 +835,6 @@ static ad_box melee(ar_game *g, uint32_t ms, const ad_plane *whole) {   /* 10.9:
 static ad_box shout(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used) {
     if (g->ram_at && SPLIT.at && ms - SPLIT.at < AG_RAM_MS && g->nbox < AG_BOXES - 30) used = ad_join(used, melee(g, ms, p));
     return used;
-}
-static ad_box say_melee(const ad_plane *p, const ad_spot *at, uint32_t ms) {   /* right on him, where he is looked at anyway */
-    if (ms % 420 >= 300) return (ad_box){0, 0, 0, 0};
-    const char *w = "MELEE";
-    const int k = at->size > 200 ? 3 : 2, x = (int)((at->fx + at->hx) * .5f) - text_w(w, k) / 2, y = (int)fmaxf((float)p->clip.y0 + 44, fminf((float)p->clip.y1 - 130, at->hy + .34f * (at->fy - at->hy)));
-    return text(p, w, x, y, k, ms / 140 & 1 ? 0xffffd43au : 0xfffff6b0u);
 }
 static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, float dist, uint32_t ms);
 static void side_of(const ar_game *g, const ag_monster *m, float out[3]) {   /* straight out from the wall */
@@ -1603,9 +1606,6 @@ static void bolt_step(ar_game *g, uint32_t ms) {
             }
             harm(g, i, ms, big ? 800 : 5*(1+(int)(dice(g)%8)), off, big ? b->b : NULL, big ? 20 : 3, b->w);
         }
-        if (big)
-            for (int q = 0; q < AG_BALLS; q++)
-                if (g->ball[q].on && !g->ball[q].burst_at) g->ball[q].burst_at = ms ? ms : 1;
     }
 }
 /* one of the pictures that fly, any size, its middle at x, y */
@@ -1699,12 +1699,6 @@ static void rocket_step(ar_game *g, uint32_t ms) {
         }
     }
     fire(g, ms, g->rocket.b, near);
-    for (int i = 0; i < AG_BALLS; i++)
-        if (g->ball[i].on && !g->ball[i].burst_at) {
-            float d = 0;
-            for (int q = 0; q < 3; q++) d += (g->ball[i].p[q] - g->rocket.b[q]) * (g->ball[i].p[q] - g->rocket.b[q]);
-            if (d < AG_BLAST_M * AG_BLAST_M * g->unit * g->unit) g->ball[i].burst_at = ms ? ms : 1, g->score += 25;
-        }
 }
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall) {
     static uint32_t rbox[64 * 32];
@@ -1751,6 +1745,7 @@ static ad_box gun_last(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used, 
     else if (!busy) g->lift -= (float)dt / LOWER_MS;
     g->lift = g->lift < 0 ? 0 : g->lift > 1 ? 1 : g->lift;
     if (g->lift > 0) g->gun_box = draw_gun(g, ms, p), used = ad_join(used, g->gun_box);
+    draw_words(g, ms, p, &used);   /* in front of the gun: they are down there with it now */
     if (g->cowl && 2 * used.y1 > g->cowl_y)   /* the bar is in front of all that, the gun too, as in Doom: what is picked can always be seen */
         for (int y = (g->cowl_y + 1) / 2 > p->clip.y0 ? (g->cowl_y + 1) / 2 : p->clip.y0; y < p->clip.y1 && 2 * y - g->cowl_y < g->cowl_h; y++)
             for (int k = 0; k < 2; k++) {
@@ -1996,7 +1991,6 @@ static ad_box dm_draw(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const 
     }
     if (m->vis >= 1) b = draw_hits(p, m, at, fl, NULL, NULL, ms, b);
     if (m->actor == A_VILE && m->wind_at && m->alive) b = ad_join(b, fd_sprite(p, FD_FIREA0 + (int)(ms / 65) % 4, (p->clip.x0 + p->clip.x1) / 2, p->clip.y0 + 60, 40, 40));
-    if (m->alive && m->stag_at && m->vis >= 1 && ms - m->stag_at > 150) b = ad_join(b, say_melee(p, at, ms));
     if (b.x1 > b.x0 && b.y1 > b.y0) remember(g, b);
     return b;
 }
@@ -2080,7 +2074,6 @@ static ad_box draw_one(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const
         }
         b = ad_join(b, ad_draw_solid(p, &body, &so, light));
         if (f.here >= 1) b = draw_hits(p, m, at, fl, &body, &so, ms, b);
-        if (m->alive && m->stag_at && f.here >= 1 && ms - m->stag_at > 150) b = ad_join(b, say_melee(p, at, ms));
         if (!g->sky.on && m->alive && boss(m) && f.here >= 1 && f.in >= 1 && at->size > 60) {   /* what it has left before it staggers, over its head */
             const int w = 90, x = (int)((at->fx + at->hx) * .5f) - w / 2, y = (int)fmaxf(at->hy - 4, 8), left = m->stag_at ? 0 : (m->hp * 100 - brink(m)) * (w - 4) / (full_hp(m) * 100 - brink(m));
             block(p, x, y, w, 7, 0xff101010u), block(p, x + 1, y + 1, w - 2, 5, 0xff4a1210u);
@@ -2309,20 +2302,6 @@ static ad_box draw_balls(ar_game *g, uint32_t ms, const ar_se3 *pose, const ad_p
     }
     return used;
 }
-/* shot down: a pellet or bullet near enough to it on the screen */
-static bool pop_ball(ar_game *g, uint32_t ms, const ar_se3 *pose, float x, float y, float wide) {
-    for (int b = 0; b < AG_BALLS; b++) {
-        ag_ball *q = &g->ball[b];
-        float u, v;
-        if (!q->on || (q->shot && !q->damage) || q->burst_at || q->missed || !ar_project(&g->lens, pose, q->p, &u, &v)) continue;
-        const ad_spot a = ad_place(&g->lens, g->ox, g->oy, pose, q->p, g->up, BALL_M * g->unit);
-        if (!a.ok || hypotf(u + g->ox - x, v + g->oy - y) > a.size * .5f + wide) continue;
-        q->burst_at = ms ? ms : 1, say(g, AGE_BOOM);
-        g->score += 25;
-        return true;
-    }
-    return false;
-}
 void ag_hide(ar_game *g) {
     g->nbox=g->shown=g->nev=g->ncard=0;
     g->gun_box=(ad_box){0};
@@ -2482,7 +2461,7 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         g->on_him = false;
         if (fire && rl) launch(g, ms, NULL, ax, ay, NULL, 0, NULL, NULL);
         if ((fire && arm == AG_PLASMA) || loose) bolt(g, ms, loose ? AG_BFG : arm, NULL);
-        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used);
+        if (g->gun) used = draw_shots(g, ms, NULL, ax, ay, p, used), draw_tick(g, ms, ax, ay, p, &used);
         return gun_last(g, ms, p, used, false);
     }
     /* walls: everything about them was worked out beforehand; in the air it is one look at the nearest look-out point */
@@ -2570,15 +2549,13 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         }
     }
     if (g->sky.on && g->gun) stores_draw(g,ms,pose,p,&used);
-    if (g->sky.on && g->sky.phase == SKY_BOSS && g->wall == g->m[g->sky.roof].wall &&
-        (loose || (fire && arm != AG_BFG)) && pop_ball(g,ms,pose,ax,ay,20)) {
-        /* A hit on a projectile consumes the shot regardless of gun type. */
-    } else if (loose || (fire && arm == AG_PLASMA)) {
+    /* 11.3: what they throw can't be shot down, as in Doom: bullets, rockets and blasts go through it. Get out of its way */
+    if (loose || (fire && arm == AG_PLASMA)) {
         float end[3];
         aim(g, ms, pose, ax, ay, ord, n, at, fl, end);
         bolt(g, ms, loose ? AG_BFG : arm, end);
     } else if (fire && rl) launch(g, ms, pose, ax, ay, ord, n, at, fl);
-    else if (fire && arm != AG_BFG && !pop_ball(g, ms, pose, ax, ay, gat ? 11 : arm == AG_SUPER ? 30 : 20)) {
+    else if (fire && arm != AG_BFG) {
         for (int k = n - 1; k >= 0; k--) {   /* nearest first */
             ag_monster *m = &g->m[ord[k]];
             const ad_sprite *art = &KIND[m->kind].art[picture(m, ms)];
@@ -2628,6 +2605,6 @@ ad_box ag_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trigger, float
         float u, v;
         g->on_him = is_card(m) && m->alive && m->beam >= 1 && !(m->stag_at && sky_boss(g, m)) && dm_hit(m, &fl[ord[k]], ax, ay, ms, 2, &u, &v);
     }
-    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_words(g, ms, p, &used), draw_tick(g, ms, ax, ay, p, &used);
+    if (g->gun) used = draw_drops(g, ms, pose, g->wall, p, used), used = draw_balls(g, ms, pose, p, used), used = draw_bits(g, ms, pose, p, used), used = draw_shots(g, ms, pose, ax, ay, p, used), draw_tick(g, ms, ax, ay, p, &used);
     return gun_last(g, ms, p, used, g->shown > 0);
 }

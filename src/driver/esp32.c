@@ -32,6 +32,44 @@ static uint8_t uart3_rptr, uart3_wptr;
 static pthread_t tid;
 static volatile int stopping = false;
 
+// fr0gOS 11.3. On 29 Dec the sticks stopped 6 minutes into 5-1's last flights and never came back: no trigger, no weapons, and nothing in here looked after that. Now it does. If they were coming
+// and have stopped, with the video on, the backpack chip is started afresh: after 4 s, then less and less often (the radio may simply be off). Never while it is being set up or updated
+#include "../core/app_state.h"
+#include <time.h>
+extern uint32_t fr0g_rs_age(void), fr0g_rs_stamp(void);
+extern void fr0g_note(const char *path, const char *fmt, ...);
+static volatile uint32_t leave_until;   // s
+static uint32_t secs(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)t.tv_sec;
+}
+void esp32_leave_alone(void) { leave_until = secs() + 900; }
+static void look_after(int got) {
+    static uint32_t bytes, wait = 4000, tries, at, second;
+    bytes += got > 0 ? (uint32_t)got : 0;
+    const uint32_t s = secs();
+    if (s == at)
+        return;
+    at = s, second = bytes, bytes = 0;
+    const uint32_t age = fr0g_rs_stamp() ? fr0g_rs_age() : 0;
+    if (age < 1500) {
+        if (tries && age)
+            fr0g_note("/mnt/extsd/AR/link.txt", "%u s: the sticks are back after %u restarts\n", s, tries), tries = 0;
+        wait = 4000;
+        return;
+    }
+    if (age < wait || g_app_state != APP_STATE_VIDEO || s < leave_until)
+        return;
+    tries++;
+    fr0g_note("/mnt/extsd/AR/link.txt", "%u s: no sticks for %u ms, %u bytes from the backpack in the last second: restarting it (%u)\n", s, age, second, tries);
+    wait = age + (tries < 3 ? 6000 : tries < 6 ? 20000 : 60000);
+    gpio_set(GPIO_ESP32_BOOT0, 1);
+    gpio_set(GPIO_ESP32_EN, 0);
+    usleep(50000);
+    gpio_set(GPIO_ESP32_EN, 1);
+}
+
 static void *pthread_recv_esp32(void *arg) {
     int i, len = 0;
     uint8_t buffer[128];
@@ -56,16 +94,19 @@ static void *pthread_recv_esp32(void *arg) {
         const int got = select(fd_esp32 + 1, &rd, NULL, NULL, &tv);
         if (got < 0 && errno == EINTR)
             continue;
-        if (got < 0) {
+        if (got < 0) {   // 11.3: up to now that was the end of the sticks until the goggles were turned off and on
             LOGE("UART3:select error!");
-            return NULL;
+            usleep(100000);
+            continue;
         }
         if (FD_ISSET(fd_esp32, &rd)) {
             len = uart_read(fd_esp32, buffer, 128);
             if (len < 0) {
-                LOGE("UART3:read error, exiting thread.");
-                return NULL;
+                LOGE("UART3:read error");
+                usleep(10000);
+                len = 0;
             }
+            look_after(len);
             for (i = 0; i < len; i++) {
                 uart3_buffer[uart3_wptr] = buffer[i];
                 uart3_wptr++;
@@ -75,8 +116,10 @@ static void *pthread_recv_esp32(void *arg) {
             }
             if (len)
                 esp32_rx();
-        } else
+        } else {
+            look_after(0);
             esp32_handler_timeout();
+        }
     }
     return NULL;
 }

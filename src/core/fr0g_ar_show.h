@@ -17,6 +17,7 @@ fr0g_mood_t fr0g_ar_mood(void);
 void fr0g_ar_takeoff(void);              // armed
 bool fr0g_ar_landed(uint32_t secs);      // disarmed after so long. True: Doom's level-complete screen comes up, so leave the flight report out
 bool fr0g_ar_tally(void);                // and it is up: nothing else belongs in the middle of the picture
+bool fr0g_ar_aiming(void);     // a monster is up or the gun is: the crosshair goes where the shots go
 bool fr0g_ar_off(void);        // Doom is switched off in the start menu
 bool fr0g_ar_fighting(void);   // the gun is up, or was a moment ago: the HUD hides what he isn't looking at
 // the HUD's flush calls these: lock, one call per finished row, unlock. A row that comes back true is already on the screen

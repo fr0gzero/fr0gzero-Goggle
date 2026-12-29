@@ -2,6 +2,27 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 11.3 (test build)
+
+- **The trigger comes back by itself.** The sticks could stop reaching the goggles in the middle of a session, and then the trigger and the weapon wheel were dead until everything was turned off and on. The goggles now notice, restart their backpack chip and write down in `link.txt` what they saw. A damaged message that asks for more room than there is can no longer block or overwrite anything
+- **No more bar.** Health, weapon and ammo have a small window each in the bottom corners, and the rest of the picture is free
+- Every word of the game is along the bottom now
+- **The crosshair sits dead in the middle**, with the game off too. It goes to where the shots go only while a monster or the gun is up, and that place is a tenth of the picture higher than before
+- **Monsters stay put when you yaw.** Where they will be by the time you see them was worked out with numbers from an older tracker, and hung back in every turn
+- The whole picture goes red round what you look at when you are hit
+- As in Doom: bullets and rockets go past fireballs, they no longer knock them out of the air
+- MELEE no longer hangs over monsters, they only flash
+- Before take-off it reminds you to put the wheel all the way left for the chainsaw
+- The picture is ready before its moment comes, and laying it under the HUD takes far less memory traffic
+
+## 11.2 (test build)
+
+- The game has a layer of the display chip to itself
+
+## 11.1 (test build)
+
+- Subtle hit markers, the boss stands on the floor, and the wall sheets are learned while you fly
+
 ## 11.0 (test build)
 
 - **The goggles get half their processor back.** With the ELRS backpack on, the thread that listens to it never really waited: it asked again and again, as fast as it could, and took one of the two cores the whole time. That was so in the official firmware too, 9.6.0-rc1 included. Everything else had to share the other core: tracker, game, HUD, recording

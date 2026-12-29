@@ -10,6 +10,7 @@ extern "C" {
 void esp32_init();
 void enable_esp32();
 void disable_esp32();
+void esp32_leave_alone(void);   // fr0gOS: it is being bound or updated: no restarts for a quarter of an hour
 void esp32_tx(uint8_t *cmd, uint8_t cmd_len);
 void esp32_rx();
 

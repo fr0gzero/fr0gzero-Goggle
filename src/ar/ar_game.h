@@ -170,6 +170,7 @@ typedef struct {
     int ball_wall;
     int hp;                                  /* yours, 0..100 */
     uint32_t hurt_at;
+    int hurt;                                /* and how much it was, of 100 */
     bool down;                               /* killed: over_at says when */
     uint32_t ram_at, rams;                   /* the last one you were at with the saw, and how many in a row */
     float ram_xy[2];                         /* where on the screen */
@@ -243,6 +244,7 @@ int ag_boss_in(const ar_game *g);   /* seconds until the boss is back, once he h
 void ag_options(ar_game *g, const ag_options_t *o);   /* from the start menu. Before the first arming a change starts the run again */
 void ag_select(ar_game *g, int weapon);
 bool ag_can(const ar_game *g, ag_weapon w);   /* enough left for one shot */
+int ag_hurt(const ar_game *g, uint32_t ms);   /* how red the whole picture is, 0 to 255 */
 int ag_lit(const ar_game *g, uint32_t ms, bool health);   /* how the ammo or the health on the bar is lit: gold 1 to 4, red -1 to -4 */
 int ag_light(const ar_game *g, uint32_t ms);   /* the muzzle flash: 0 = dark, 1 to 3 = how bright */
 const uint32_t *ag_icon(ag_pool w, int *wide, int *tall);   /* the picture of what it is loaded with; NULL without art.bin */

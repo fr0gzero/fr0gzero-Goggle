@@ -29,6 +29,7 @@
 #include "driver/dm5680.h"
 #include "driver/hardware.h"
 #include "driver/rtc.h"
+#include "driver/esp32.h"
 #include "driver/uart.h"
 #include "ui/page_common.h"
 #include "core/fr0g_hud_int.h"
@@ -300,7 +301,10 @@ bool esp32_handler_process_byte(uint8_t c) {
             packet.flags = header->flags;
             // reset the offset iterator for re-use in payload below
             offset = 0;
-            if (packet.payload_size == 0)
+            // fr0gOS 11.3: there is room for 64. A damaged header can ask for up to 65535: the bytes after it were written over whatever lies behind, and nothing was heard until they had all come in
+            if (packet.payload_size > sizeof packet.payload)
+                input_state = MSP_IDLE;
+            else if (packet.payload_size == 0)
                 input_state = MSP_CHECKSUM_V2_NATIVE;
             else
                 input_state = MSP_PAYLOAD_V2_NATIVE;
@@ -537,6 +541,8 @@ void msp_cancel_await() {
 }
 
 void msp_send_packet(uint16_t function, mspPacketType_e type, uint16_t payload_size, uint8_t *payload) {
+    if (function == MSP_SET_MODE)
+        esp32_leave_alone();
     uint8_t buffer[16] = {'$', 'X', type, 0x00, function & 0xFF, function >> 8, payload_size & 0xFF, payload_size >> 8};
     if (payload_size > sizeof buffer - 9 || (payload_size && !payload)) return;
     if (payload_size) memcpy(buffer + 8, payload, payload_size);

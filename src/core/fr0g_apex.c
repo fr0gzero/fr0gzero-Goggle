@@ -1162,7 +1162,7 @@ static void slick_make(ax_t *u, uint8_t fhd, lv_obj_t *R, const lv_font_t *lb, c
             u->brk[i][k] = mkrect(R, 0, 0, k ? u->brk_th : u->brk_len, k ? u->brk_len : u->brk_th, AX_YEL, 0);
 
     // 6.8: the centre reticle - its own module, drawn with true alpha (fr0g_reticle.c)
-    u->xhair = ret_create(R, u->SW / 2, AR_AIM_Y(u->SH), u->s)   /* 8.9: lower, and the shots go there */;
+    u->xhair = ret_create(R, u->SW / 2, u->SH / 2, u->s);   // 11.3: dead in the middle; where the shots go only while there is something to shoot
     lv_obj_add_flag(u->xhair, LV_OBJ_FLAG_HIDDEN);
     // ---- session report: a glass panel, the graph from 4.9 inside it
     u->rp_x = rx - S(24), u->rp_y = S(66), u->rp_w = S(FG_W) + S(48);
@@ -3398,11 +3398,19 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // 6.9l: the centre dot - Orbit (fr0g_reticle.c). Raw per-cell volts (the module qualifies them itself),
             // age from the last FC battery value. No verified pack capacity or sag model yet, so both are -1 (unknown):
             // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
-            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && !fr0g_ar_off() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
+            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
                                              .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
                                     .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms(),
                                     .thr = armed ? (int)lrintf(clampf(thr_in / 100.0f) * 100) : -1};
             ret_tick_power(u->xhair, ms, &rp);
+            static float down;   // 0 the middle of the picture, 1 where the shots go: there in a tenth of a second or two
+            static uint32_t was;
+            const float to = fr0g_ar_aiming() ? 1 : 0, step = (float)(ms - was < 100 ? ms - was : 100) / 140;
+            was = ms;
+            down = to > down ? fminf(to, down + step) : fmaxf(to, down - step);
+            const lv_coord_t y = (lv_coord_t)(u->SH / 2 + (AR_AIM_Y(u->SH) - u->SH / 2) * down) - lv_obj_get_height(u->xhair) / 2;
+            if (y != lv_obj_get_y(u->xhair))
+                lv_obj_set_y(u->xhair, y);
         }
         {   // 6.7: the pilot
             const pilot_in_t pi = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .g10 = D.g10, .armed = armed, .crash = crash,
