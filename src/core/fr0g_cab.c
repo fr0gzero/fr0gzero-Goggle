@@ -812,8 +812,8 @@ static void render(cab_t *u, int id) {
         break;
     case I_LNK:   // 7.0: the radio link, small
         for (int i = 0; i < 3; i++) {
-            text(s, &FUI, in->lnk[i][0], it->x0 + S(6), it->y0 + S(2 + i * 18), FK(u, 2), i ? C_M : C_W, 0);
-            text(s, &FUI, in->lnk[i][1], it->x1 - S(6), it->y0 + S(2 + i * 18), FK(u, 2), i ? C_M : C_W, 2);
+            text(s, &FUI, in->lnk[i][0], it->x0 + S(6), it->y0 + S(2 + i * 18), FK(u, 2), i == 2 && in->old ? C_R : i ? C_M : C_W, 0);
+            text(s, &FUI, in->lnk[i][1], it->x1 - S(6), it->y0 + S(2 + i * 18), FK(u, 2), i == 2 && in->old ? C_R : i ? C_M : C_W, 2);
         }
         break;
     case I_MODE: {

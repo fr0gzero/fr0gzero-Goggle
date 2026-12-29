@@ -3439,6 +3439,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                     snprintf(ci.lnk[2][0], sizeof(ci.lnk[2][0]), "TLM %d%%", FL.dn_lq);
                 if (lf && FL.dn_rssi)
                     snprintf(ci.lnk[2][1], sizeof(ci.lnk[2][1]), "%dDBM", FL.dn_rssi);
+                ci.old = fr0g_quad_age() >= 3000;
+                if (ci.old)
+                    snprintf(ci.lnk[2][0], sizeof(ci.lnk[2][0]), "%s", "QUAD DATA"), snprintf(ci.lnk[2][1], sizeof(ci.lnk[2][1]), "%dS OLD", fr0g_quad_age() > 99000 ? 99 : fr0g_quad_age() / 1000);
                 if (!an && FG.vtx_temp > 0)
                     snprintf(ci.vtx, sizeof(ci.vtx), "%.4s VTX %d~C", FG.ch, FG.vtx_temp);
                 else

@@ -23,6 +23,7 @@ typedef struct cab_in_s {
     // 7.0
     const char *name;         // "6-1"
     char lnk[3][2][16];       // the radio link: rate | ratio, power | DYN, telemetry LQ | dBm
+    bool old;                 // the quad's own numbers are seconds old: the last line of the link says so, in red
     char vtx[16];             // "R8 VTX 52~C"
 } cab_in_t;
 void cab_create(int f, lv_obj_t *root);
