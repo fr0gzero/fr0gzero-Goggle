@@ -20,6 +20,8 @@
 #include "vi2venc_live.h"
 #include "../ar/ar_share.h"
 #include "fr0g_ar_tap.h"
+void fr0g_half_start(int dev);
+void fr0g_half_stop(void);
 #include "fr0g_ar_rec.h"
 
 void show_version(int argc, char *argv[]) {
@@ -273,6 +275,7 @@ void record_stop(RecordContext_t *recCtx) {
         ai2aenc_stop(recCtx->aa, !aoplay);
     }
 
+    fr0g_half_stop();
     ar_tap_stop();
     vi2venc_stop(recCtx->vv, !record_isGoing(recCtx->vvLive));
 
@@ -477,6 +480,7 @@ int record_start(RecordContext_t *recCtx) {
     }
 
     ar_tap_start(recCtx->vv->viDev, recCtx->vv->viChn);   // fr0gOS live AR (only with /mnt/extsd/AR on the card)
+    fr0g_half_start(recCtx->vv->viDev);   // a test, only when asked for
     if (recCtx->arStream >= 0)
         ar_rec_start(recCtx, ar_clock, ar_sound);
     return SUCCESS;
