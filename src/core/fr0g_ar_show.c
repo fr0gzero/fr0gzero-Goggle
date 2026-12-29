@@ -4,8 +4,8 @@
  * The tracker (in the recorder process, src/record/fr0g_ar_tap.c) leaves the camera's newest position and speed in
  * shared memory. This thread works out where the camera will be when the picture is shown and draws the monsters.
  *
- * A layer of its own in the display chip is no use for this: that channel ignores see-through, so everything around the monsters came out
- * black, the live picture included (flown on 23 Dec 2026). The game is mixed into the HUD's picture instead.
+ * It goes to the screen on a layer of the display chip of its own (driver/glass.h). The one tried on 23 Dec 2026 was a video channel: that ignores see-through, and everything
+ * around the monsters came out black. Where there is no such layer, the game is mixed into the HUD's picture, as it was up to 11.1.
  * The guns, the words and what flies about are drawn at half size, 640 x 360, and doubled here. The monsters are never drawn anywhere: ar_card.c knows where each of
  * their pixels goes, and every row of the screen is put together once, in a line small enough for the processor's own fast memory, and written once, with its final
  * colours. Only the stretches with something in them now, or with something in them a moment ago. The HUD calls in here for each row it draws, so that the game goes
@@ -33,6 +33,7 @@
 #include <log/log.h>
 
 #include "driver/fbtools.h"
+#include "driver/glass.h"
 
 #include "ar/ar_fx.h"
 #include "ar/ar_game.h"
@@ -449,6 +450,96 @@ static uint32_t put_rows(int *from, int *to) {
     }
     return px;
 }
+// The same on a layer of its own. Each of its three pictures knows what was drawn in it the last time round; only that and what is there now is touched. Where the HUD has writing
+// the glass stays clear: the HUD goes over the game, and it is on the layer below
+static bool glass_on;
+static uint64_t glass_at;   // when it was last drawn
+static uint32_t put_glass(const uint32_t *code) {
+    static uint32_t line[W];
+    static span_t been[3][H];
+    static int been_y[3][2] = {{H, 0}, {H, 0}, {H, 0}};
+    glass_at = ar_now_us();
+    const int k = glass_back();
+    int y0 = been_y[k][0], y1 = been_y[k][1], from = -1, to = -1, n0 = H, n1 = 0, shift = 0;
+    uint32_t px = 0;
+    const bool there = fr0g_hud_in_view();
+    const int bar = cowl_on ? COWL_Y0 + cowl_drop : H;
+    if (there) {
+        for (int i = 0; i < n_now; i++)
+            y0 = 2 * now_b[i].y0 < y0 ? 2 * now_b[i].y0 : y0, y1 = 2 * now_b[i].y1 > y1 ? 2 * now_b[i].y1 : y1;
+        for (int i = 0; i < game.ncard; i++)
+            y0 = game.card[i].y0 < y0 ? game.card[i].y0 : y0, y1 = game.card[i].y1 > y1 ? game.card[i].y1 : y1;
+        if (bar < H)
+            y0 = bar < y0 ? bar : y0, y1 = H;
+    }
+    y0 = y0 < 0 ? 0 : y0, y1 = y1 > H ? H : y1;
+    int same = -1, sa = 0, sb = 0;
+    for (int Y = y0; Y < y1; Y++) {
+        span_t now = {0};
+        bool big = Y < bar;
+        for (int i = 0; i < n_now && there; i++)
+            if (Y / 2 >= now_b[i].y0 && Y / 2 < now_b[i].y1)
+                span_add(&now, 2 * now_b[i].x0, 2 * now_b[i].x1);
+        for (int i = 0, a, b; i < game.ncard && there; i++) {
+            const cd_card *c = &game.card[i];
+            if (cd_span(c, Y, &a, &b))
+                span_add(&now, a & ~1, (b + 1) & ~1);
+            if (Y + 1 >= c->y0 && Y < c->y1)
+                big &= c->pairs && Y >= c->y0 && Y + 1 < c->y1;
+        }
+        if (Y >= bar && there && Y - bar < COWL_H)
+            for (int side = 0; side < 2; side++) {
+                const int a = cowl_x[Y - bar][side][0], b = cowl_x[Y - bar][side][1];
+                if (b > a)
+                    span_add(&now, a & ~1, (b + 1) & ~1);
+            }
+        for (int i = 0; i < now.n; i++) {   // nothing of ours is ever beside the picture
+            now.s[i][0] = now.s[i][0] < PX ? PX : now.s[i][0], now.s[i][1] = now.s[i][1] > PX + PW ? PX + PW : now.s[i][1];
+            if (now.s[i][1] <= now.s[i][0])
+                now.s[i][0] = now.s[i][1] = PX;
+        }
+        span_t all = now;
+        for (int i = 0; i < been[k][Y].n; i++)
+            span_add(&all, been[k][Y].s[i][0], been[k][Y].s[i][1]);
+        been[k][Y] = now;
+        if (now.n)
+            n0 = Y < n0 ? Y : n0, n1 = Y + 1;
+        if (!all.n)
+            continue;
+        uint32_t *out = glass_row(Y) - PX;
+        const int a = all.s[0][0] & ~1, b = (all.s[all.n - 1][1] + 1) & ~1;
+        from = from < 0 ? Y : from, to = Y;
+        if (!now.n) {
+            memset(out + a, 0, (size_t)(b - a) * 4);
+            continue;
+        }
+        if (!(Y & 1 && same == Y - 1 && a >= sa && b <= sb))
+            game_row(line, Y, a, b), sa = a, sb = b;
+        same = big ? Y : -1;
+        for (int i = 0; i < all.n; i++)
+            for (int x = all.s[i][0]; x < all.s[i][1]; x++)
+                out[x] = line[x] == KEY ? 0 : line[x] | 0xff000000u;
+        const int t0 = text_x[Y][0] > a ? text_x[Y][0] : a, t1 = text_x[Y][1] < b ? text_x[Y][1] : b;
+        const uint32_t *restrict u = under + Y * W;
+        for (int x = t0; x < t1; x++)
+            out[x] = EMPTY(u[x]) ? out[x] : 0;
+        for (int i = 0; i < all.n; i++)
+            px += (uint32_t)(all.s[i][1] - all.s[i][0]);
+    }
+    been_y[k][0] = n0, been_y[k][1] = n1;
+    if (n1 <= n0 && !code) {   // nothing to show: the layer goes, and with it the work of laying it over
+        if (to >= from && from >= 0)
+            glass_show(from, to + 1, 0, 0, 0, NULL);
+        glass_hide();
+        return px;
+    }
+    if (fb_row[H / 2])
+        shift = (int)((fb_row[H / 2] - (uint32_t *)fbdev.fb_mem) % W);   // the HUD's picture is moved about a little against burning in, and the game with it
+    shift = shift > W / 2 ? shift - W : shift;
+    if (!glass_show(from < 0 ? 0 : from, to + 1, shift, AR_CODE_X, AR_CODE_Y, code))
+        glass_on = false, glass_hide(), fr0g_note(AR_DIR "/show.txt", "the display layer was refused: back to the HUD's picture\n");
+    return px;
+}
 static uint32_t put_cowl(cowl_box r) {   // a piece of the screen again, whole: HUD, game, panels, video
     static uint32_t row[W];
     uint32_t px = 0;
@@ -515,6 +606,8 @@ bool fr0g_ar_row(int y, const uint32_t *hud, uint32_t *fb, int width, int x0, in
     const int u0 = p0 > t[0] ? p0 : t[0], u1 = p1 < t[1] ? p1 : t[1];
     if (u1 > u0)
         memcpy(under + y * W + u0, hud + u0, (size_t)(u1 - u0) * 4);
+    if (glass_on)
+        return false;
     bool ours = false;
     for (int i = 0; i < was[y].n; i++)
         ours |= was[y].s[i][0] < p1 && was[y].s[i][1] > p0;
@@ -574,9 +667,13 @@ static void tally_frame(uint32_t ms, bool pull) {   // instead of the game. It h
     if (at_step(ms, pull, plane + TY * GW + TX, GW, &s) && video) {
         now_b[0] = all, n_now = at_up(), game.ncard = 0;
         int from, to;
-        put_rows(&from, &to);
-        if (from >= 0)
-            sync_rows(from, to + 1);
+        if (glass_on)
+            put_glass(NULL);
+        else {
+            put_rows(&from, &to);
+            if (from >= 0)
+                sync_rows(from, to + 1);
+        }
     }
     n_old = 0;
     pthread_mutex_unlock(&mx);
@@ -735,6 +832,8 @@ static void *show_proc(void *arg) {
     float score[2] = {0};   // 0 = not tried
     uint32_t sum_d = 0;
     uint64_t t_prof = 0;
+    glass_on = room.glass && glass_open();
+    fr0g_note(AR_DIR "/show.txt", "the game is on %s\n", glass_on ? "a display layer of its own" : "the HUD's picture");
     float delay = 2.4f;   // pictures from the camera to the screen and back, as measured
     int steady_wall = -1, pull_from = 0;
     uint32_t live_n = sh->frames;
@@ -747,6 +846,8 @@ static void *show_proc(void *arg) {
         who_flies(sh, false);
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
+        if (glass_shown() && now > glass_at + 150000)   // the menu, another source, or he has switched the game off
+            glass_hide();
         // One drawing for every picture of the camera, and it goes to the screen the same time after that picture, to a fraction of a millisecond. The
         // screen's refresh runs by a clock of its own: a copy that comes now early, now late falls now before it and now behind, and then the monster
         // stands still for a picture and jumps (one picture in ten, hdz_0342 and 0343). So: start just early enough to be done in time, with the
@@ -1031,7 +1132,19 @@ static void *show_proc(void *arg) {
         }
         if (active && (!room.sky || game.gun) && !no_game && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
-        {
+        if (glass_on) {
+            static uint32_t sq[AR_CODE_N][8 * AR_CODE_N];
+            const bool number = video && game.gun && clock;
+            if (number) {
+                serial = (serial + 1) & 15, tick_of[serial] = tick;
+                const uint32_t bits = serial | (~serial & 15) << 4;
+                for (int y = 0; y < AR_CODE_N; y++)
+                    for (int x = 0; x < 8 * AR_CODE_N; x++)
+                        sq[y][x] = bits >> x / AR_CODE_N & 1 ? 0xff404040u : 0xff000000u;
+            }
+            if (video)
+                part_px += put_glass(number ? sq[0] : NULL), c2 = c3 = ar_now_us();
+        } else {
             if (video) {
                 int from, to;   // one hand-over from the first changed row to the last: it takes the goggles 2 ms whatever the size, so never do it in pieces
                 for (int i = 0; i < ncb; i++)

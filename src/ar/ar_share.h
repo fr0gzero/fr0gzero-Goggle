@@ -88,6 +88,7 @@ typedef struct {
     float mon_fit[AR_MONS][3];               /* "fit": how tall, where its feet are against the middle of its sheets, how far to the right; metres. 0 = the usual size */
     ar_quad quad[AR_QUADS];                  /* "for <name>" lines. The first one has no name: any other quad */
     int nquad;
+    bool glass;                /* the game on a layer of the display chip of its own (driver/glass.h). 0 = into the HUD's picture, as up to 11.1 */
     int panels;                /* Doom's bar as two round panels over the prop guards: 1 = while there is a fight, 2 = always, 0 = the two small ones */
     int osd_trigger;           /* shoot by the switches' numbers in the OSD, for stock ELRS: 0 = no, 1 = when the radio itself isn't heard, 2 = only so (to try it) */
     bool gun, flat;

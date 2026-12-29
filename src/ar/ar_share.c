@@ -42,7 +42,7 @@ bool ar_room_load(ar_room *r, const char *path) {
     char l[512];
     memset(r, 0, sizeof *r);
     r->nquad = 1;
-    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->weapon_ch = 10, r->panels = 1, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
+    r->up[1] = -1, r->unit = 1, r->lead_us = 45000, r->trigger_ch = 9, r->weapon_ch = 10, r->panels = 1, r->glass = true, r->green = true, r->wait_us = 13500, r->start_guns = 2, r->boss_kills = 10, r->dvr_sound = 100, r->music = 100, r->dvr_music = true, r->tally = 2;
     for (int i = 0; i < AR_MONS; i++) r->mon_scale[i] = 1;
     FILE *f = fopen(path, "r");
     if (!f)
@@ -86,6 +86,8 @@ bool ar_room_load(ar_room *r, const char *path) {
             r->tally = id < 0 ? 0 : id;
         else if (sscanf(l, "flat %d", &id) == 1)
             r->flat = id != 0;
+        else if (sscanf(l, "glass %d", &id) == 1)
+            r->glass = id != 0;
         else if (sscanf(l, "panels %d", &id) == 1)
             r->panels = id < 0 || id > 2 ? 1 : id;
         else if (sscanf(l, "weapon_cycle %d", &id) == 1)

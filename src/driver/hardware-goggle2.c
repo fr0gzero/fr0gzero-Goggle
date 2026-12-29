@@ -1,3 +1,4 @@
+#include "glass.h"
 #include "hardware.h"
 
 #if HDZGOGGLE2
@@ -547,6 +548,11 @@ void hw_screen_on(int bON) {
 
 // fr0gOS 10.8: every "dispw -s" switches the processor's video output off and on again, 1.1 s without a picture (measured), even into the mode it is
 // already in. So ask the display driver first. HDZero at 60 and NTSC are the same mode, and at power-on rc.sh has set the menu's already
+static void dispw(const char *how) {   // fr0gOS 11.2: the game's own layer is taken away first and only comes back when the output runs again
+    glass_hold(true);
+    system_exec(how);
+    glass_hold(false);
+}
 static int vdpo_mode_now(void) {
     int mode = -1;
     FILE *fp = fopen("/sys/class/disp/disp/attr/sys", "r");
@@ -563,12 +569,12 @@ static int vdpo_mode_now(void) {
 }
 static void vdpo_720p60(void) {
     if (vdpo_mode_now() != 5)
-        system_exec("dispw -s vdpo 720p60");
+        dispw("dispw -s vdpo 720p60");
     g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
 }
 void vdpo_1080p50(void) {   // also self_test.c
     if (vdpo_mode_now() != 9)
-        system_exec("dispw -s vdpo 1080p50");
+        dispw("dispw -s vdpo 1080p50");
     g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
 }
 void Display_UI_init() {
@@ -632,7 +638,7 @@ void Display_720P90_t(int mode) {
     screen.display(0);
     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
 
-    system_exec("dispw -s vdpo 720p90");
+    dispw("dispw -s vdpo 720p90");
     g_hw_stat.vdpo_tmg = VDPO_TMG_720P90;
     vclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P90, 0);
     pclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P90);
@@ -655,7 +661,7 @@ void Display_1080P30_t(int mode) {
     screen.display(0);
     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
 
-    system_exec("dispw -s vdpo 1080p60");
+    dispw("dispw -s vdpo 1080p60");
     g_hw_stat.vdpo_tmg = VDPO_TMG_1080P60;
     vclk_phase_set(VIDEO_SOURCE_HDZERO_IN_1080P30, 0);
     pclk_phase_set(VIDEO_SOURCE_HDZERO_IN_1080P30);
@@ -679,7 +685,7 @@ void Display_1080P24_t(int mode) {
     screen.display(0);
     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
 
-    system_exec("dispw -s vdpo 1080p60");
+    dispw("dispw -s vdpo 1080p60");
     g_hw_stat.vdpo_tmg = VDPO_TMG_1080P60;
     vclk_phase_set(VIDEO_SOURCE_HDZERO_IN_1080P30, 0);
     pclk_phase_set(VIDEO_SOURCE_HDZERO_IN_1080P30);
@@ -818,7 +824,7 @@ int HDZERO_detect() // return = 1: vtmg to V536 changed
 
 void AV_Mode_Switch_fpga(int is_pal) {
     if (is_pal) {
-        system_exec("dispw -s vdpo 720p50");
+        dispw("dispw -s vdpo 720p50");
         g_hw_stat.vdpo_tmg = VDPO_TMG_720P50;
         I2C_Write(ADDR_FPGA, 0x80, 0x10);
     } else {
@@ -1037,7 +1043,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_1080P60:
-                        system_exec("dispw -s vdpo 1080p60");
+                        dispw("dispw -s vdpo 1080p60");
                         dvr_update_vi_conf(VR_1080P60);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_1080P60;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_1080P60, (freq_ref < 63));
@@ -1053,7 +1059,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_1080P50:
-                        system_exec("dispw -s vdpo 1080p50");
+                        dispw("dispw -s vdpo 1080p50");
                         dvr_update_vi_conf(VR_1080P50);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_1080P50, (freq_ref < 63));
@@ -1070,7 +1076,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_1080Pother:
-                        system_exec("dispw -s vdpo 1080p60");
+                        dispw("dispw -s vdpo 1080p60");
                         dvr_update_vi_conf(VR_1080P60);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_1080P60;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_1080P60, (freq_ref < 63));
@@ -1087,7 +1093,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_720P50:
-                        system_exec("dispw -s vdpo 720p50");
+                        dispw("dispw -s vdpo 720p50");
                         dvr_update_vi_conf(VR_720P50);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_720P50;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_720P50, (freq_ref < 63));
@@ -1104,7 +1110,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_720P60:
-                        system_exec("dispw -s vdpo 720p60");
+                        dispw("dispw -s vdpo 720p60");
                         dvr_update_vi_conf(VR_720P60);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_720P60, (freq_ref < 63));
@@ -1120,7 +1126,7 @@ int HDMI_in_detect() {
                         break;
 
                     case HDMIIN_VTMG_720P100:
-                        system_exec("dispw -s vdpo 720p30"); // 100fps actually
+                        dispw("dispw -s vdpo 720p30"); // 100fps actually
                         dvr_update_vi_conf(VR_540P90);
                         g_hw_stat.vdpo_tmg = VDPO_TMG_720P100;
                         vclk_phase_set(VIDEO_SOURCE_HDMI_IN_720P100, (freq_ref < 63));
