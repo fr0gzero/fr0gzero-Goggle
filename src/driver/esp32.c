@@ -36,8 +36,6 @@ static void *pthread_recv_esp32(void *arg) {
     int i, len = 0;
     uint8_t buffer[128];
     fd_set rd;
-    struct timeval tv = {0, 100000};
-
     // Init UART buffers
     uart3_rptr = 0;
     uart3_wptr = 0;
@@ -52,7 +50,13 @@ static void *pthread_recv_esp32(void *arg) {
             LOGI("UART3:stopping, exiting thread.");
             return NULL;
         }
-        if (select(fd_esp32 + 1, &rd, NULL, NULL, &tv) < 0) {
+        // fr0gOS 11.0: a new time limit for every wait. Linux counts it down in place, so with the one from before the loop the waiting was over for good after the first tenth of a
+        // second, and this thread asked again and again, as fast as it could: one of the two processor cores, all the time the backpack was on (measured: 104 % of a core, 29 Dec 2026)
+        struct timeval tv = {0, 100000};
+        const int got = select(fd_esp32 + 1, &rd, NULL, NULL, &tv);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got < 0) {
             LOGE("UART3:select error!");
             return NULL;
         }

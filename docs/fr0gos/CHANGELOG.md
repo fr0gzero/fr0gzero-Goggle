@@ -2,6 +2,11 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 11.0 (test build)
+
+- **The goggles get half their processor back.** With the ELRS backpack on, the thread that listens to it never really waited: it asked again and again, as fast as it could, and took one of the two cores the whole time. That was so in the official firmware too, 9.6.0-rc1 included. Everything else had to share the other core: tracker, game, HUD, recording
+- `show.txt` says how busy the processor is, every ten seconds
+
 ## 10.9 (test build)
 
 - **Nothing hangs on at the side of the picture.** Once a sheet has gone out at the side, what belongs to it goes too. It used to be guessed at for up to a second and a half. With some lenses it even came to a stop just past the edge

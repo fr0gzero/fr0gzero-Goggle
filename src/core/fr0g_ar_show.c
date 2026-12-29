@@ -700,6 +700,24 @@ static void who_flies(ar_share *sh, bool first) {
     __sync_synchronize();
     sh->quad_seq++;
 }
+// How busy both cores are, all programs together, and which of our own threads take the most: that is how 11.0 found one that did nothing at all, on a whole core
+static void fr0g_busy(void) {
+    static unsigned long long was[8];
+    unsigned long long now[8] = {0}, all = 0;
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f)
+        return;
+    const int n = fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", now, now + 1, now + 2, now + 3, now + 4, now + 5, now + 6, now + 7);
+    fclose(f);
+    if (n < 7)
+        return;
+    for (int i = 0; i < 8; i++)
+        all += now[i] - was[i];
+    if (was[0] && all)
+        fr0g_note(AR_DIR "/show.txt", "processor: programs %d%%, system %d%%, idle %d%% of both cores\n", (int)((now[0] - was[0] + now[1] - was[1]) * 100 / all),
+                  (int)((now[2] - was[2] + now[5] - was[5] + now[6] - was[6]) * 100 / all), (int)((now[3] - was[3] + now[4] - was[4]) * 100 / all));
+    memcpy(was, now, sizeof was);
+}
 static void *show_proc(void *arg) {
     (void)arg;
     ar_share *sh = ar_share_open();
@@ -1068,6 +1086,7 @@ static void *show_proc(void *arg) {
         if (now - t_log > 10000000u) {
             fr0g_note(AR_DIR "/show.txt", "drawn %.1f times/s, %u us each (worst %u), over 8 ms %u | position valid %u of %u, monsters per picture %.1f, tracker %u us, waited %u us, frame period %u us | score %u | draw %u, copy %u, hand over %u, waited for the HUD %u us, screen reads at %u MB/s | %s, %u px a picture, real work %u us, cubes %u, ahead of the tracker %u, on time %u, seen after %.2f pictures, %u of %u missed, copied at %d us, moved %u\n", (double)n * 1e6 / (double)(now - t_log),
                       n ? (uint32_t)(wsum / n) : 0, wmax, late, shown_n, n, n ? (double)box_n / n : 0.0, sh->track_us, sh->wait_us, sh->period_us, game.score, n ? (uint32_t)(part[0] / n) : 0, n ? (uint32_t)(part[1] / n) : 0, n ? (uint32_t)(part[2] / n) : 0, n ? (uint32_t)(part[3] / n) : 0, fb_read_speed(), "sprites", n ? part_px / n : 0, n ? (uint32_t)((cpu_us() - cpu0) / n) : 0, game.cubes, behind, on_time, (double)delay, all_held, all_codes, wait_us, moved);
+            fr0g_busy();
             if(room.sky && room.wheel) {
                 if(wheel_min<=wheel_max)
                     fr0g_note(AR_DIR "/show.txt","wheel CH%d %s %.3f..%.3f moves %u unlocked %d selected %s\n",
