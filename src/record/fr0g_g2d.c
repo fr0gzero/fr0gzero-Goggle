@@ -52,18 +52,20 @@ bool g2d_open(g2d_buf *b, int count, int bytes) {
     if (!ok) g2d_close(b, count);
     return ok;
 }
-static g2d_image_enh image(uint32_t at, int w, int h, int x, int y, int cw, int ch) {
+// 30 Dec 2026, on his goggles: as a source, a plane of one byte a pixel (Y8) makes the engine hang for 100 ms and give up. The same picture as what it is, with its colours, works: only what
+// it is written to may be Y8
+static g2d_image_enh image(uint32_t at, int w, int h, int x, int y, int cw, int ch, int from_nv) {
     g2d_image_enh i;
     memset(&i, 0, sizeof i);
-    i.format = G2D_FORMAT_Y8, i.width = (u32)w, i.height = (u32)h;
+    i.format = from_nv ? G2D_FORMAT_YUV420UVC_V1U1V0U0 : G2D_FORMAT_Y8, i.width = (u32)w, i.height = (u32)h;
     i.clip_rect.x = x, i.clip_rect.y = y, i.clip_rect.w = (u32)cw, i.clip_rect.h = (u32)ch;
-    i.gamut = G2D_BT601, i.alpha = 255, i.mode = G2D_PIXEL_ALPHA, i.fd = -1, i.use_phy_addr = 1, i.laddr[0] = at;
+    i.gamut = G2D_BT601, i.alpha = 255, i.mode = G2D_PIXEL_ALPHA, i.fd = -1, i.use_phy_addr = 1, i.laddr[0] = at, i.laddr[1] = at + (u32)(w * h);
     return i;
 }
 bool g2d_cut(uint32_t from, int w, int h, int x, int y, const g2d_buf *to, int cw, int ch) {
     g2d_blt_h b;
     memset(&b, 0, sizeof b);
-    b.flag_h = G2D_BLT_NONE_H, b.src_image_h = image(from, w, h, x, y, cw, ch), b.dst_image_h = image(to->p, cw, ch, 0, 0, cw, ch);
+    b.flag_h = G2D_BLT_NONE_H, b.src_image_h = image(from, w, h, x, y, cw, ch, 1), b.dst_image_h = image(to->p, cw, ch, 0, 0, cw, ch, 0);
     struct range r = {(long)to->v, (long)to->v + cw * ch};
     if (!from || ioctl(ion, 5, &r)) return false;   // now and then a picture is copied by hand: nothing of that may land on top of this one later
     if (ioctl(eng, G2D_CMD_BITBLT_H, &b) < 0) return false;

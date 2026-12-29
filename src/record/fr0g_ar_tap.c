@@ -44,6 +44,7 @@ typedef struct {
     uint8_t *buf[3];
     g2d_buf fast[3];               // the same three, where the 2D engine can write them
     bool engine;                   // it does
+    uint32_t engine_us;            // the slowest one
     int proved, n_engine;          // pictures compared with the slow way
     bool race;                     // the spare sheets instead of the room's
     int fresh, busy, nap;          // buffer index: newest picture, the one being tracked (-1 none)
@@ -99,6 +100,16 @@ static bool been_here(const uint8_t *y, int off) {
     const bool same = T.was[k].at == y && T.was[k].sum == sum;
     T.was[k].at = y, T.was[k].sum = sum;
     return same;
+}
+// one failure or one slow picture is enough: from then on by hand, as before
+static bool engine_cut(uint32_t from, int w, int h, int slot) {
+    const uint64_t a = ar_now_us();
+    const bool ok = g2d_cut(from, w, h, PX, 0, &T.fast[slot], PW, PH);
+    const uint32_t us = (uint32_t)(ar_now_us() - a);
+    T.engine_us = us > T.engine_us ? us : T.engine_us;
+    if (!ok || us > 30000)
+        T.engine = false, T.proved = -2;
+    return ok;
 }
 static void *grab_proc(void *arg) {
     (void)arg;
@@ -163,7 +174,7 @@ static void *grab_proc(void *arg) {
                 if (c && a >= 0 && b >= 0 && b + PW <= hz)
                     memcpy(row, c + b, PW), ar_green(to, to + PW, row, PW, vu);
             }
-        } else if (good && !c && T.engine && w == 1280 && h == 720 && g2d_cut(fr.VFrame.mPhyAddr[0], w, h, PX, 0, &T.fast[slot], PW, PH)) {
+        } else if (good && !c && T.engine && w == 1280 && h == 720 && engine_cut(fr.VFrame.mPhyAddr[0], w, h, slot)) {
             T.n_engine++;
             if (T.proved < 8) {   // not on trust: at the start a few rows are compared with what the camera really has there
                 bool same = true;
@@ -369,7 +380,7 @@ static void report(void) {
     spread(f, "waiting for a frame", T.wait, T.ng);
     spread(f, "copy the picture and give the frame back", T.copy, T.ng);
     spread(f, "marker reader + tracker", T.work, T.nw);
-    fprintf(f, "2D engine: %s, %d of %u pictures\n", T.proved < 0 ? "WRONG PIXELS, not used" : T.engine ? "on" : "not there", T.n_engine, T.n_got);
+    fprintf(f, "2D engine: %s, %d of %u pictures, slowest %u us\n", T.proved == -2 ? "FAILED, not used" : T.proved < 0 ? "WRONG PIXELS, not used" : T.engine ? "on" : "not there", T.n_engine, T.n_got, T.engine_us);
     fprintf(f, "room file %s: %d markers | quick marker reads %d of %d, full searches %d, put right by several markers %d times, half sheets %d, other wall taken %d, tilts put right %d\n", T.room.ok ? "loaded" : "missing", T.room.ntag, T.live->guided, T.live->tried, T.live->searches, T.live->jumps, T.live->halves, T.live->swaps, T.live->tilts);
     for (int g = 0; g < AR_WALL; g++) {   // where the sheets of a wall turned out to hang
         const ar_wall *w = &T.live->wall[g];
