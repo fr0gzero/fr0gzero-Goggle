@@ -6,6 +6,8 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 - **Away from the sheets the goggles stop looking so hard.** After a minute without one it looks about five times a second, before it was more than half of all pictures: the HUD gets that time. It carries on as before once it sees one
 - A full 3S goggle pack no longer shows as an empty 4S one in red
+- **Air mode and angle / acro show the moment you flip the switch**, on every quad. The goggles know the switches now and don't have to learn them. If the quad doesn't agree within 15 seconds they go back to what it says
+- **Old numbers say so**: when an analog quad's own data is more than three seconds old, the telemetry line turns red with its age
 - Parts list: 4-1 and 6-1 show the video power they are set to
 
 ## 10.5 (test build)

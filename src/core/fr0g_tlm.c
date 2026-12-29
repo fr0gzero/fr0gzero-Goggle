@@ -15,6 +15,11 @@
 #include "fr0g_hud_int.h"
 #include "ui/page_common.h"
 
+static uint32_t wall_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint32_t)(tv.tv_sec * 1000u + tv.tv_usec / 1000u);
+}
 // ELRS telemetry is slow (a fr0g frame can be seconds apart at low telemetry ratios), so the flight clock
 // runs locally between frames instead of jumping 0:00 -> 0:06 -> 0:12
 static int rx_tenths;
@@ -35,6 +40,10 @@ static uint32_t be(const uint8_t *p, int n) {
     return v;
 }
 
+// how old the quad's own numbers are, ms (analog quads: they come over the radio link). -1: none yet
+static uint32_t fast_ms;
+int fr0g_quad_age(void) { return D.analog && D.has_fr0g && fast_ms ? (int)(wall_ms() - fast_ms) : -1; }
+
 int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type = -1;
 
 // ---- fr0gOS 4.2: the radio's own stick positions. The fr0g ELRS TX build sends the handset's channels to its
@@ -46,11 +55,6 @@ static float rs_raw[4];          // channels 1..4, -1..1
 static void modes_from_radio(const float *aux, int n);
 static volatile uint32_t rs_ms;  // when the last frame arrived
 static int rs_taer;              // 0 AETR, 1 TAER
-static uint32_t wall_ms(void) {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (uint32_t)(tv.tv_sec * 1000u + tv.tv_usec / 1000u);
-}
 volatile float fr0g_radio_ch[16];   // every channel of the radio, -1..1 (live AR reads its trigger here)
 static void radio_sticks(const uint8_t *p, int pl) {
     if (pl < 22)
@@ -111,13 +115,22 @@ static int8_t zone(float v) { return v < -0.33f ? 0 : v > 0.33f ? 2 : 1; }
 // 6.6g: no SD card access on the telemetry path (that stalled the link: flips seemed ignored, telemetry froze).
 // The telemetry side only notes what to load or save; fr0g_modes_io() does the file work from the UI, disarmed.
 static volatile bool mm_need_load, mm_dirty;
+// 10.6: his quads all have the same switches (28 Dec): left trim, channel 12 = air mode, SB, channel 6, in the middle = angle.
+// Nothing to learn there. On 6-1 there was never a chance to: its reports came up to 16 s late and air mode looked dead
+static bool mm_fixed;
 static void modes_load(void) {
     if (!strcmp(mm_quad, D.name))
         return;
     snprintf(mm_quad, sizeof(mm_quad), "%s", D.name);
     for (int b = 0; b < NMB; b++)
         mm_ch[b] = -1, mm_n[b] = 0, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1;
-    hold_mask = 0, mm_need_load = mm_quad[0] != 0;
+    hold_mask = 0;
+    mm_fixed = strstr(mm_quad, "4-1") || strstr(mm_quad, "4-2") || strstr(mm_quad, "5-1") || strstr(mm_quad, "6-1");
+    if (mm_fixed) {
+        mm_ch[0] = 7, mm_n[0] = 9, mm_st[0][0] = 0, mm_st[0][1] = mm_st[0][2] = 1;
+        mm_ch[1] = 1, mm_n[1] = 9, mm_st[1][1] = 1, mm_st[1][0] = mm_st[1][2] = 0;
+    }
+    mm_need_load = mm_quad[0] != 0 && !mm_fixed;
 }
 static void modes_save(void) {
     if (mm_quad[0])
@@ -214,7 +227,7 @@ static void modes_from_radio(const float *aux, int n) {
         for (int b = 0; b < NMB; b++)   // a learned switch moved: show its new state now, until the quad catches up
             if (mm_ch[b] == c && mm_n[b] >= 2 && mm_st[b][z] >= 0) {
                 const int want = mm_st[b][z] ? MB[b] : 0;
-                const uint32_t hold = lat_ms * 3 / 2 + 1500;
+                const uint32_t hold = mm_fixed ? 15000 : lat_ms * 3 / 2 + 1500;
                 hold_mask |= MB[b], hold_val = (hold_val & ~MB[b]) | want, hold_until = now + (hold < 15000 ? hold : 15000);
                 D.flags = (D.flags & ~MB[b]) | want;
             }
@@ -225,7 +238,7 @@ static int modes_from_quad(int fl) {
     const uint32_t now = wall_ms();
     modes_load();
     const int bits = fl & (8 | 16 | 32);
-    if (fc_bits >= 0)
+    if (fc_bits >= 0 && !mm_fixed)
         for (int b = 0; b < NMB; b++) {
             if (!((bits ^ fc_bits) & MB[b]))
                 continue;
@@ -277,7 +290,7 @@ static int modes_from_quad(int fl) {
         if ((bits & hold_mask) == (hold_val & hold_mask))
             hold_mask = 0;   // the quad agrees: its report rules again
         else if (now > hold_until) {   // it never agreed: that switch was wrong (arming can just be refused)
-            for (int b = 0; b < NMB; b++)
+            for (int b = 0; b < NMB && !mm_fixed; b++)   // fixed: only show what the quad says again
                 if (MB[b] != 1 && hold_mask & MB[b] && ((bits ^ hold_val) & MB[b]))
                     mm_ch[b] = -1, mm_n[b] = 0, mm_st[b][0] = mm_st[b][1] = mm_st[b][2] = -1, modes_save();
             hold_mask = 0;
@@ -492,7 +505,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.att_ok = true;
             D.g10 = q[10];
             rx_tenths = (int)be(q + 11, 2);
-            rx_tick = tick_ms;
+            rx_tick = tick_ms, fast_ms = wall_ms();
             if (rx_tenths < D.tenths - 20 || rx_tenths > D.tenths || !(D.flags & 1))
                 D.tenths = rx_tenths;
             D.cv = (int)be(q + 13, 2);
@@ -523,7 +536,7 @@ void fr0g_tlm_crsf(const uint8_t *f, int len) {
             D.disarm_reason = v[1] & 0xFF;
             D.g10 = (v[2] >> 16) & 0xFF;
             rx_tenths = (int)(v[2] & 0xFFFF);
-            rx_tick = tick_ms;
+            rx_tick = tick_ms, fast_ms = wall_ms();
             if (rx_tenths < D.tenths - 20 || rx_tenths > D.tenths || !(D.flags & 1))
                 D.tenths = rx_tenths;   // never step the clock backwards while it's running
             char nm[7];

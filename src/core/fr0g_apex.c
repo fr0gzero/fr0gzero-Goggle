@@ -3089,7 +3089,11 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                 snprintf(t1, sizeof(t1), "TLM %d%%", FL.dn_lq);
             else
                 snprintf(t1, sizeof(t1), "TLM --");
-            snprintf(t2, sizeof(t2), "%s", rf ? (FL.dyn ? "DYN" : "FIXED") : "");
+            const int old = fr0g_quad_age();   // 10.6: 6-1's battery stood still for up to 16 s and looked as live as ever
+            if (old >= 3000)
+                snprintf(t1, sizeof(t1), "QUAD DATA %d s OLD", old / 1000 > 99 ? 99 : old / 1000);
+            set_tc(u->lnk_l[1], old >= 3000 ? AX_RED : AX_DIM);
+            snprintf(t2, sizeof(t2), "%s", old >= 3000 ? "" : rf ? (FL.dyn ? "DYN" : "FIXED") : "");
             set_txt(u->lnk_l[0], l1), set_txt(u->lnk_v[0], l2);
             set_txt(u->lnk_l[1], t1), set_txt(u->lnk_v[1], t2);
             (void)l3;

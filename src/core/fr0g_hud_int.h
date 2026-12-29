@@ -91,6 +91,7 @@ void aa_glow(f3cv_t *c, float x, float y, float r, lv_color_t col, float a);
 void aa_line(f3cv_t *c, float x0, float y0, float x1, float y1, float w, lv_color_t col, float a);
 void aa_poly(f3cv_t *c, const float *xs, const float *ys, int n, float w, lv_color_t col, float a);
 void fr0g_tlm_tick(uint32_t ms);
+int fr0g_quad_age(void);                         // ms since the quad's own numbers last came (analog), -1 none
 void fr0g_tlm_crsf(const uint8_t *f, int len);
 void fr0g_modes_io(uint32_t ms, bool armed);   // 6.6g: the learned mode switches, read/written off the link
 extern int fr0g_radio_model;          // 6.6: receiver number of the model picked on the radio, -1 unknown
