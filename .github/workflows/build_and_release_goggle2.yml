@@ -30,6 +30,7 @@ jobs:
             mkdir -p $d/AR
             cp build_$t/HDZGOGGLE $d/HDZGOGGLE
             cp build_$t/record $d/AR/record
+            [ $t = goggle2 ] && for x in HDZGOGGLE record; do toolchain/bin/arm-linux-nm -n build_$t/$x | grep -i ' t ' | gzip -9 > pub/SYMBOLS_$x.gz; done
             toolchain/bin/arm-linux-strip $d/HDZGOGGLE $d/AR/record
             cp misc/fr0g/ar/{art.bin,sounds.bin,faces.bin,libawmd.so,swap.sh,room.txt} $d/AR/
           done
