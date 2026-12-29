@@ -133,6 +133,57 @@ static void tally_count(bool fresh) {   // the game's own counters start again w
     }
     score = game.score, shots = game.shots, landed = game.landed, dropped = game.dropped, taken = game.collected;
 }
+/* The last few minutes of flight, a line for every reading of the tracker: how the camera moved, and where the sticks were. The picture in front of his eyes is two or three
+ * pictures old, so the monsters have to be drawn where the camera is going to be; the sticks say that before the camera does. This is to find out how much sooner, and how well.
+ * Kept in memory, and written to the card when he disarms: AR/motion.txt, the newest flight only */
+#define TRACE_N 18000   /* five minutes */
+typedef struct { uint32_t t, now, heard; int8_t wall, tags; int16_t ch[4], R[9]; float X[3]; } trace_t;
+static trace_t *trace;
+static uint32_t trace_n;
+static volatile bool trace_out;
+static void trace_put(const ar_motion *m, uint32_t now, int wall, int tags, uint32_t heard) {
+    if (trace_out || (!trace && !(trace = calloc(TRACE_N, sizeof *trace))))
+        return;
+    trace_t *r = &trace[trace_n++ % TRACE_N];
+    r->t = (uint32_t)m->t, r->now = now, r->heard = heard, r->wall = (int8_t)wall, r->tags = (int8_t)tags;
+    for (int k = 0; k < 4; k++)
+        r->ch[k] = (int16_t)(fr0g_radio_ch[k] * 1000);
+    for (int k = 0; k < 9; k++)
+        r->R[k] = (int16_t)(m->p.R[k] * 32000);
+    memcpy(r->X, m->p.t, sizeof r->X);
+}
+static void *trace_write(void *arg) {
+    (void)arg;
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+    FILE *f = fopen(AR_DIR "/motion.new", "w");
+    if (f) {
+        const uint32_t n = trace_n < TRACE_N ? trace_n : TRACE_N;
+        fprintf(f, "MOTION %u quad %.7s | t now heard wall tags ch1-4 R*32000 t(mm)\n", n, D.name);
+        for (uint32_t i = 0; i < n; i++) {
+            const trace_t *r = &trace[(trace_n - n + i) % TRACE_N];
+            fprintf(f, "%u %u %u %d %d %d %d %d %d", r->t, r->now - r->t, r->heard, r->wall, r->tags, r->ch[0], r->ch[1], r->ch[2], r->ch[3]);
+            for (int k = 0; k < 9; k++)
+                fprintf(f, " %d", r->R[k]);
+            fprintf(f, " %d %d %d\n", (int)(r->X[0] * 1000), (int)(r->X[1] * 1000), (int)(r->X[2] * 1000));
+        }
+        fprintf(f, "MOTION END\n");
+        if (!fclose(f))
+            rename(AR_DIR "/motion.new", AR_DIR "/motion.txt");
+    }
+    trace_n = 0;
+    trace_out = false;
+    return NULL;
+}
+static void trace_save(void) {
+    pthread_t t;
+    if (!trace || trace_n < 600 || trace_out)
+        return;
+    trace_out = true;
+    if (pthread_create(&t, NULL, trace_write, NULL))
+        trace_out = false;
+    else
+        pthread_detach(t);
+}
 static void flight_step(uint32_t ms) {
     static uint32_t id;
     static int song = -2;
@@ -145,6 +196,7 @@ static void flight_step(uint32_t ms) {
              tally_count(true), at_leave(ms, true), tally_up = false;
             want_song = level, bench = false;
         } else {
+            trace_save();
             st.secs = fl_secs, next_level = other_level(ms / 7);
             want_song = AM_TALLY, tally_up = fl_show;
             if (fl_show) {
@@ -878,6 +930,8 @@ static void *show_proc(void *arg) {
         if (news && detected)
             read_wall = wall, read_at = now, new_read = true;
         new_side |= news && wall2 >= 0;
+        if (news && v)
+            trace_put(&m, (uint32_t)now, wall, (int)sh->tags, fr0g_rs_age());
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
         const bool fresh=v && now-m.t<90000 && !no_game;
