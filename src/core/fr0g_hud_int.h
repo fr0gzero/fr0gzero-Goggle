@@ -189,7 +189,7 @@ typedef struct {
 // ---- fr0gOS 7.1 theme menu (fr0g_menu.c)
 #include "fr0g_menu.h"
 typedef struct {
-    lv_obj_t *p, *line[MN_ROWS], *name[MN_ROWS], *val[MN_ROWS], *what, *bar, *hint, *fill;
+    lv_obj_t *p, *head, *line[MENU_LINES], *name[MENU_LINES], *val[MENU_LINES], *what, *bar, *hint, *fill, *time;
     int bw, hw, shown;
 } menu_ui_t;
 void menu_make(menu_ui_t *u, lv_obj_t *parent, uint8_t fhd, int sw, int sh);

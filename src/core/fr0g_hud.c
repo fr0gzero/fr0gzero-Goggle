@@ -655,8 +655,9 @@ void fr0g_batt_update(uint32_t ms) {
     // 3 cV hysteresis so the colour doesn't chatter on a threshold
     static const int TH[3] = {370, 350, 330};
     int lv = 0;
+    const int sooner = 10 * fr0g_menu_v(MN_LOWV);   // 11.4: the menu can have the last two come earlier, never later
     for (int i = 0; i < 3; i++)
-        if (batt_cv < TH[i] - (batt_lvl > i ? -3 : 0))
+        if (batt_cv < TH[i] + (i ? sooner : 0) - (batt_lvl > i ? -3 : 0))
             lv = i + 1;
     batt_lvl = lv;
 }

@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "fr0g_hud_int.h"
+#include "fr0g_race_ui.h"
 #include "../ar/ar_share.h"   // AR_AIM_Y
 #include "fr0g_reticle.h"   // 6.8: the centre reticle
 
@@ -170,7 +171,7 @@ typedef struct {
     int bw_pw, bw_ph, bw_sl, bw_y, bw_uy;
     otxt_t isl_ot, isl_ov, bc_ot, bc_ov, rp_oh, rp_oq, rp_otl, rp_oal, rp_ocl, rp_osl[5];
     uint32_t isl_seen, bc_seen, rp_seen;
-    lv_obj_t *xhair;   // 5.4: a tiny dot at the centre of the picture
+    lv_obj_t *race, *xhair;   // 5.4: a tiny dot at the centre of the picture
 } ax_t;
 static ax_t A[2];
 static bool a_made[2];
@@ -2267,6 +2268,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     cab_create(fhd, R), cab_show(fhd, false);   // 7.0
     slick_make(u, fhd, R, lb, t11, t12, t13, i20, i20, F(fr0g_tbi_34, fr0g_tbi_51), F(fr0g_tbi_39, fr0g_tbi_51), F(fr0g_tbi_46, fr0g_tbi_69), rx);
     dos_make(&u->dos, R, fhd, u->SW, u->SH);
+    u->race = race_create(R, u->SW, u->SH, u->s);   // 11.4
     menu_make(&u->menu, R, fhd, u->SW, u->SH);
     ot_mode(&u->pop, OT_DECODE, AX_RED), ot_mode(&u->pop_s, OT_DECODE, AX_CYA);
     ot_mode(&u->al.big, OT_DECODE, AX_YEL), ot_mode(&u->al.sub, OT_TYPE, AX_RED);
@@ -2824,7 +2826,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     char pop[40];
     snprintf(pop, sizeof(pop), "%s%s%s", F3.pop1, F3.pop2[0] ? " " : "", F3.pop2);
     const lv_color_t pc = F3.pop_kind == F3_POP_PB ? AX_PUR : F3.pop_kind == F3_POP_ON ? AX_GRN : F3.pop_kind == F3_POP_OFF ? AX_INK : AX_RED;
-    const bool rc = F3.recap, quiet = rc || fr0g_ar_tally();   // quiet: something else has the middle of the picture, the report or Doom's own
+    const bool rc = F3.recap, quiet = rc || fr0g_ar_tally() || fr0g_race_board();   // quiet: something else has the middle of the picture, the report or Doom's own
     pops_off = quiet;
     char rct[32];
     snprintf(rct, sizeof(rct), "%s", F3.rc_n > 0 ? F3.rc_v[0] : "--");
@@ -2845,6 +2847,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             menu_boot = BOOT.ms0;
         u->dos.theme = arc_on ? "RETRO" : "APEX";
         const bool bt_on = dos_tick(&u->dos, ms, BOOT.show && menu_boot != BOOT.ms0, BOOT.ms0, core_c) && !quiet;
+        race_draw(u->race, ms, armed, bt_on);
         menu_draw(&u->menu, ms);
         set_txt(u->name, nm);
         set_txt(u->model, fr0g_model(cn, an));
@@ -3398,7 +3401,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             // 6.9l: the centre dot - Orbit (fr0g_reticle.c). Raw per-cell volts (the module qualifies them itself),
             // age from the last FC battery value. No verified pack capacity or sag model yet, so both are -1 (unknown):
             // the dot drains in voltage quarters. Never the only battery warning - LAND NOW and the alarms stay as they are.
-            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
+            const ret_power_t rp = {.base = {.show = !fr0g_ar_tally() && !fr0g_race_board() && (fr0g_menu_v(MN_CROSS) || fr0g_ar_aiming()) && (armed || fr0g_tlm_frames > 0 || D.name[0]), .armed = armed,
                                              .cell = D.cv >= 250 ? D.cv / 100.0f : 0},
                                     .remaining_pct = -1, .sag_mv = -1, .age_ms = fr0g_batt_age_ms(),
                                     .thr = armed ? (int)lrintf(clampf(thr_in / 100.0f) * 100) : -1};

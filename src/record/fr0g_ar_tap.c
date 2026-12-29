@@ -41,6 +41,7 @@ typedef struct {
     pthread_mutex_t mx;
     pthread_cond_t cv;
     uint8_t *buf[3];
+    bool race;                     // the spare sheets instead of the room's
     int fresh, busy, nap;          // buffer index: newest picture, the one being tracked (-1 none)
     uint64_t t_fresh, pts_fresh;
     uint32_t n_got, n_fail, n_rel_fail, n_skip, n_track, n_lost_cnt, n_nap;
@@ -195,7 +196,30 @@ static void *grab_proc(void *arg) {
     }
     return NULL;
 }
+// Race mode: every sheet that is not part of the room is a gate by itself, wherever it hangs. The room holds 64 of them
+static void live_race(void) {
+    static int id[AR_WALL], wall[AR_WALL];
+    static float X[AR_WALL][4][3];
+    int n = 0;
+    const float h = .095f * T.room.unit;
+    for (int i = 0; i < 100 && n < AR_WALL; i++) {
+        bool used = false;
+        for (int k = 0; k < T.room.ntag; k++)
+            used |= T.room.tag_id[k] == i;
+        if (used)
+            continue;
+        for (int a = 0; a < 4; a++)
+            X[n][a][0] = a == 0 || a == 3 ? -h : h, X[n][a][1] = a < 2 ? h : -h, X[n][a][2] = 0;
+        id[n] = i, wall[n] = n, n++;
+    }
+    ar_live_init(T.live, &T.room.lens, n, id, (const float(*)[4][3])X);
+    ar_live_walls(T.live, wall);
+}
 static void live_make(void) {   // the tracker as it starts: for this lens, with nothing seen yet
+    if (T.race) {
+        live_race();
+        return;
+    }
     ar_live_init(T.live, &T.room.lens, T.room.ntag, T.room.tag_id, (const float(*)[4][3])T.room.tag);
     if (T.room.walls)
         ar_live_walls(T.live, T.room.tag_wall), ar_live_hung(T.live, AR_DIR "/hung.txt", false), ar_live_near(T.live, AR_DIR "/around.txt", false);
@@ -220,7 +244,11 @@ static void quad_step(void) {   // another quad: its own lens. Between two pictu
     T.grey = T.sh->analog != 0;
     const ar_lens was = T.room.lens;
     ar_room_quad(&T.room, name);
-    if (memcmp(&was, &T.room.lens, sizeof was))
+    const bool race = T.sh->race != 0, turned = race != T.race;
+    if (turned && race && T.room.walls)   // what it has learned about the room is kept for later
+        ar_live_hung(T.live, AR_DIR "/hung.txt", true), ar_live_near(T.live, AR_DIR "/around.txt", true);
+    T.race = race;
+    if (turned || memcmp(&was, &T.room.lens, sizeof was))
         live_make();
 }
 static void *track_proc(void *arg) {
@@ -264,17 +292,18 @@ static void *track_proc(void *arg) {
             __sync_synchronize();
             if (v)
                 T.sh->motion = m;
-            T.sh->wall = T.room.walls ? T.live->at : -1;
+            T.sh->wall = T.room.walls || T.race ? T.live->at : -1;
+            T.sh->rid = T.race && T.live->at >= 0 ? T.live->id[T.live->at] : -1;
             int sw = -1;
             ar_motion two;
             T.sh->sok = ar_live_side(T.live, &two, &sw);
             if (T.sh->sok)
-                T.sh->side = two, T.sh->swall = sw;
+                T.sh->side = two, T.sh->swall = sw, T.sh->rsid = T.race && sw >= 0 ? T.live->id[sw] : -1;
             T.sh->valid = v, T.sh->pic = (uint32_t)t, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
             __sync_synchronize();
             T.sh->seq++;
         }
-        if (T.sh && T.room.walls && T.n_track % 30 == 0) {   // twice a second: have the sheets turned out to hang somewhere else?
+        if (T.sh && T.room.walls && !T.race && T.n_track % 30 == 0) {   // twice a second: have the sheets turned out to hang somewhere else?
             bool moved = false;
             for (int i = 0; i < T.live->n && i < 64; i++) {
                 const ar_wall *w = &T.live->wall[T.live->group[i]];
@@ -309,7 +338,8 @@ static void *track_proc(void *arg) {
     return NULL;
 }
 static void report(void) {
-    ar_live_hung(T.live, AR_DIR "/hung.txt", true), ar_live_near(T.live, AR_DIR "/around.txt", true);
+    if (!T.race)
+        ar_live_hung(T.live, AR_DIR "/hung.txt", true), ar_live_near(T.live, AR_DIR "/around.txt", true);
     FILE *f = fopen(AR_DIR "/tap.txt", "a");
     if (!f)
         return;

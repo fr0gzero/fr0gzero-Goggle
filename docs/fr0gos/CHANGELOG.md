@@ -4,6 +4,11 @@ Every fr0gOS change on top of upstream HDZero, newest first. Generated from the 
 
 ## 11.4 (test build)
 
+- **The menu asks what you want to do: just fly, Doom, or race.** Just fly is the default
+- **The menu has pages**: Doom, race, flight, HUD, screen, recording, goggles, and a status page with card space, volts, heat and the radio. It closes 2.5 seconds after you let go of the stick, half of what it was
+- New in there: a flight timer that beeps, an earlier low battery call, crosshair on or off, screen and picture brightness, contrast, colour, fan, recording quality and sound, the goggles' own battery warning
+- **Race mode.** Hang up marker sheets that aren't part of your Doom room, up to twelve and a start. The first one you fly past starts the clock, the rest become your course in the order you fly them, and passing the start again ends the lap. Every checkpoint shows your time and how far you are ahead or behind, purple is a new best. The five best laps are kept on the card
+- The race display is drawn in plain C, straight into the picture, and only where something changed
 - **Drawn in step with the screen.** The goggles read which row the display is sending out, start each drawing just early enough, and hand it over right before the next picture begins. `beam 0` in the room file goes back to the camera's beat
 - **The tracker takes about half the time**, measured on a model of the processor: whole-number corner work, and the full search in slices
 - **Solid monsters in doorways, gaps and under the box**: the voxel models of Cheello's Voxel Doom, when the file for them is on the card. The file isn't part of any download

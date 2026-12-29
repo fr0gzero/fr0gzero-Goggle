@@ -1,0 +1,16 @@
+#pragma once
+// fr0gOS race mode (11.4): the clock (ar/ar_race.c) between the marker tracker and the screen, and everything you see of it
+#include <stdbool.h>
+#include <stdint.h>
+#include "lvgl/lvgl.h"
+// ---- from the game's thread, for every reading of the tracker and at least 50 times a second
+bool fr0g_racing(void);                                   // picked in the menu
+void fr0g_race_look(int id, const float c[3], uint64_t t_us);   // the camera, metres from the middle of that sheet
+void fr0g_race_step(uint64_t now_us, bool armed, const char *quad);
+int fr0g_race_covers(int16_t box[2][4]);                  // where it has drawn, 1280 x 720: not to be followed as scenery
+// ---- from the HUD
+lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s);
+void race_draw(lv_obj_t *o, uint32_t ms, bool armed, bool hide);
+bool fr0g_race_board(void);                               // the times are up after a flight: nothing else belongs there
+bool fr0g_race_flown(void);                               // at least one lap this flight
+bool fr0g_race_line(int i, char *t, int n);               // for the menu: 0..4 the best laps, 5 how many checkpoints, 6 the best parts together

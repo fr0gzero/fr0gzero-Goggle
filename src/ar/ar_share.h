@@ -32,9 +32,11 @@ typedef struct {
     char quad[8];              /* which quad is flying, by the name it gives itself: it may have a lens of its own in the room file */
     uint32_t analog;           /* analog video: its colours are too coarse to help */
     uint32_t off;              /* no game wanted: don't look for sheets at all */
+    uint32_t race;             /* race mode (11.4): look for the spare sheets, the ones that are not part of the room */
     volatile uint32_t code;    /* the drawing that was on that newest picture, by the code in its corner: 0..15, or more if there was none */
     /* tracker -> goggles: the camera input has lost its place, for this many pictures running (ar_slide.h). Only starting the recording again cures it */
     volatile uint32_t slid;
+    int32_t rid, rsid;         /* race: the numbers printed on the sheet the position is by, and on the second one */
 } ar_share;
 ar_share *ar_share_open(void);
 /* The camera's picture as the recorder gets it has our drawing on it. So every drawing carries a number, eight tiny squares in the left bar, dark or

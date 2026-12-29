@@ -18,6 +18,7 @@
 #include "ar/ar_cast.h"
 #include "fr0g_ar_cowl.h"
 #include "fr0g_hud_int.h"
+#include "fr0g_race_ui.h"
 
 #ifdef __ARM_NEON
 #include <arm_neon.h>
@@ -983,20 +984,21 @@ static void menu_choices(void) {
     const uint32_t n = fr0g_menu_get(v);
     if (n == seen || fl_state == FL_UP)
         return;
-    seen = n, doom_off = !v[MN_DOOM];
+    seen = n, doom_off = v[MN_MODE] != MODE_DOOM;
     const ag_options_t o = {.god = v[MN_GOD], .guns = v[MN_GUNS], .ammo = v[MN_AMMO], .trigger = v[MN_AUTO], .need = v[MN_BOSS] == BOSS_10 ? room.boss_kills : KILLS[v[MN_BOSS] & 3], .skill = v[MN_SKILL]};
     if (room.sky)
         ag_options(&game, &o);
     fr0g_ar_snd_volume(v[MN_MUSIC] && !doom_off ? room.music : 0);
-    fr0g_note(AR_DIR "/show.txt", "menu: Doom %s, skill %d, boss after %d kills%s%s%s%s, music %s\n", doom_off ? "off" : "on", o.skill, o.need, o.god ? ", IDDQD" : "", o.guns ? ", IDKFA" : "", o.ammo ? ", endless ammo" : "", o.trigger ? ", auto shoot" : "", v[MN_MUSIC] ? "on" : "off");
+    fr0g_note(AR_DIR "/show.txt", "menu: mode %d, Doom %s, skill %d, boss after %d kills%s%s%s%s, music %s\n", v[MN_MODE], doom_off ? "off" : "on", o.skill, o.need, o.god ? ", IDDQD" : "", o.guns ? ", IDKFA" : "", o.ammo ? ", endless ammo" : "", o.trigger ? ", auto shoot" : "", v[MN_MUSIC] ? "on" : "off");
 }
 static void props_make(void);
 // Every quad has a lens and prop guards of its own. The goggles know who is flying by the name that comes with the telemetry; the recorder, which reads the sheets, does not: tell it
 static void who_flies(ar_share *sh, bool first) {
-    static uint32_t analog, off;
-    if (!first && quad && !strncmp(sh->quad, D.name, sizeof sh->quad - 1) && analog == D.analog && off == no_game)
+    static uint32_t analog, off, race;
+    const uint32_t racing = fr0g_racing(), idle = no_game && !racing;
+    if (!first && quad && !strncmp(sh->quad, D.name, sizeof sh->quad - 1) && analog == D.analog && off == idle && race == racing)
         return;
-    analog = D.analog, off = no_game;
+    analog = D.analog, off = idle, race = racing;
     if (first || !quad || strncmp(sh->quad, D.name, sizeof sh->quad - 1)) {
         snprintf(sh->quad, sizeof sh->quad, "%s", D.name);
         quad = ar_room_quad(&room, sh->quad);
@@ -1005,7 +1007,7 @@ static void who_flies(ar_share *sh, bool first) {
         game.prop = quad->nfront ? (const int16_t(*)[AG_PROPS])props : NULL;
         fr0g_note(AR_DIR "/show.txt", "quad %s: %s lens, %d prop guards\n", sh->quad[0] ? sh->quad : "?", quad->name[0] && quad->has_lens ? "its own" : "the usual", quad->nfront);
     }
-    sh->analog = analog, sh->off = off;
+    sh->analog = analog, sh->off = off, sh->race = race;
     __sync_synchronize();
     sh->quad_seq++;
 }
@@ -1120,6 +1122,20 @@ static void *show_proc(void *arg) {
             continue;
         const bool news = q != seen;
         seen = q;
+        if (fr0g_racing()) {   // 11.4: the clock. Only from pictures the sheets were really read in
+            const float per = room.unit > 0 ? 1 / room.unit : 1;
+            const ar_motion *g[2] = {&m, &m2};
+            const int id[2] = {v && detected ? (int)sh->rid : -1, wall2 >= 0 ? (int)sh->rsid : -1};
+            for (int i = 0; i < 2 && news; i++) {
+                const ar_se3 *e = &g[i]->p;
+                float c[3];
+                for (int k = 0; k < 3; k++)
+                    c[k] = -(e->R[k] * e->t[0] + e->R[3 + k] * e->t[1] + e->R[6 + k] * e->t[2]) * per;
+                if (id[i] >= 0)
+                    fr0g_race_look(id[i], c, g[i]->t);
+            }
+            fr0g_race_step(now, D.flags & 1, D.name);
+        }
         static uint64_t read_at;   // when a sheet of this wall was last really read, and not only guessed at
         static int read_wall = -1;
         static bool new_read, new_side;
@@ -1467,6 +1483,11 @@ static void *show_proc(void *arg) {
             const ad_box b = now - at[k] < 250000 ? last[k] : (ad_box){0, 0, 0, 0};
             int16_t *e = (int16_t *)sh->box[k + 1];
             e[0] = (int16_t)(2 * b.x0), e[1] = (int16_t)(2 * b.y0), e[2] = (int16_t)(2 * b.x1), e[3] = (int16_t)(2 * b.y1);
+        }
+        if (fr0g_racing()) {   // the race's own plates don't move about either
+            int16_t c[2][4];
+            fr0g_race_covers(c);
+            memcpy((void *)sh->box[1], c[0], sizeof c[0]), memcpy((void *)sh->box[2], c[1], sizeof c[1]);
         }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;
