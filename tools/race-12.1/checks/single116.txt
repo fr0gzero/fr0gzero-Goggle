@@ -1,0 +1,7 @@
+through        start=400/400 undo=0 early_on_true_pass=0
+lost_0.70m     start=181/400 undo=0 early_on_true_pass=0
+lost_0.46m     start=360/400 undo=0 early_on_true_pass=0
+lost_0.26m     start=400/400 undo=0 early_on_true_pass=0
+brake          start=  0/400 undo=0 early_on_true_pass=0
+reverse        start=  0/400 undo=0 early_on_true_pass=0
+hover          start=  0/400 undo=0 early_on_true_pass=0

@@ -1,0 +1,4 @@
+flat 1319101 854880 35.19 % fewer slots
+marker 1407679 939617 33.25 % fewer slots
+edge noise 1411075 942169 33.23 % fewer slots
+gradient 1319101 854880 35.19 % fewer slots

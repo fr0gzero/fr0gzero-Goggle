@@ -1,0 +1,4 @@
+d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d  /out/HDZGOGGLE.new
+c64a260ae1bf960c94cf092dd398c53bcf285d81c0fd8eaf47e49bcb62167ea9  /out/record.new
+HDZGOGGLE byte-identical
+record byte-identical

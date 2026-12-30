@@ -1,0 +1,276 @@
+PASS 1280 opt1 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1280 opt1 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt1 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1280 opt1 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1280 opt1 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1280 opt1 5_expiry ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt1 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt1 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1280 opt1 7_passed ink=1026 y=691..705 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt1 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt1 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1280 opt1 8_record ink=1209 y=691..705 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1280 opt1 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1280 opt1 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1280 opt1 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 7656 of 921600
+PASS 1280 opt0 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1280 opt0 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt0 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1280 opt0 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1280 opt0 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1280 opt0 5_expiry ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt0 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt0 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1280 opt0 7_passed ink=1026 y=691..705 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt0 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt0 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1280 opt0 8_record ink=1209 y=691..705 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1280 opt0 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1280 opt0 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1280 opt0 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 7656 of 921600
+PASS 1280 opt2 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1280 opt2 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt2 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1280 opt2 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1280 opt2 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1280 opt2 5_expiry ink=1194 y=691..705 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt2 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1280 opt2 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1280 opt2 7_passed ink=1026 y=691..705 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt2 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1280 opt2 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1280 opt2 8_record ink=1209 y=691..705 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1280 opt2 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1280 opt2 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1280 opt2 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 7656 of 921600
+PASS 1920 opt1 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1920 opt1 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt1 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1920 opt1 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1920 opt1 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1920 opt1 5_expiry ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt1 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt1 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1920 opt1 7_passed ink=2117 y=1036..1058 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt1 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt1 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1920 opt1 8_record ink=2481 y=1036..1058 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1920 opt1 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1920 opt1 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1920 opt1 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 15616 of 2073600
+PASS 1920 opt0 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1920 opt0 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt0 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1920 opt0 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1920 opt0 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1920 opt0 5_expiry ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt0 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt0 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1920 opt0 7_passed ink=2117 y=1036..1058 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt0 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt0 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1920 opt0 8_record ink=2481 y=1036..1058 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1920 opt0 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1920 opt0 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1920 opt0 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 15616 of 2073600
+PASS 1920 opt2 0_nothing ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=-
+PASS 1920 opt2 1_ready ink=0 y=0..0 READY | NEXT=START SPLIT=- LAST=- BEST=-
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt2 2_running ink=0 y=0..0 RACING | NEXT=ANY GATE SPLIT=- LAST=- BEST=-
+PASS 1920 opt2 3_approach ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=- BEST=-
+  note: checkpoint 1 (sheet 83): 6.000 s, this part 6.000
+  log: JEDDA 0:06.00
+  note: checkpoint 2 (sheet 85): 9.000 s, this part 3.000
+  log: SWAMP GATE 0:09.00
+PASS 1920 opt2 4_finish_near ink=0 y=0..0 RACING | NEXT=FINISH SPLIT=0:09.00 LAST=- BEST=-
+  note: finish, run 1 (sheet 81): 12.000 s, this part 3.000, new track, best
+  log: FINISH 0:12.000
+PASS 1920 opt2 5_expiry ink=2449 y=1036..1058 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt2 6_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+PASS 1920 opt2 a ink=0 y=0..0 RACING | NEXT=JEDDA SPLIT=- LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 1 (sheet 83): 4.542 s, this part 4.542
+  log: JEDDA -1.45
+PASS 1920 opt2 7_passed ink=2117 y=1036..1058 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt2 menu ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+PASS 1920 opt2 hidden ink=0 y=0..0 RACING | NEXT=SWAMP GATE SPLIT=-1.45 LAST=0:12.00 BEST=0:12.00
+  note: checkpoint 2 (sheet 85): 6.762 s, this part 2.220
+  log: SWAMP GATE -2.23
+  note: finish, run 2 (sheet 81): 8.762 s, this part 2.000, best
+  log: FINISH 0:08.762
+PASS 1920 opt2 8_record ink=2481 y=1036..1058 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+PASS 1920 opt2 8_after ink=0 y=0..0 FINISHED | NEXT=START SPLIT=-3.23 LAST=0:08.76 BEST=0:08.76
+  note: start 0 (sheet 80): 0.000 s, this part 0.000
+  log: START 
+  note: checkpoint 1 (sheet 84): 4.500 s, this part 4.500
+  log: WIDOWMAKER 0:04.50
+  note: cancelled 0 (sheet 0): 0.000 s, this part 0.000
+  log: RACE CANCELLED
+PASS 1920 opt2 9_cancel ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+PASS 1920 opt2 b_again ink=0 y=0..0 RACE EST | NEXT=START SPLIT=- LAST=- BEST=0:08.76
+menu 0: 5-1  0:08.762 1
+menu 1: 5-1  0:12.000 1
+menu 2: - 0
+menu 3: - 0
+menu 4: - 0
+menu 5: JEDDA > SWAMP GATE 1
+menu 6: 0:08.762 1
+menu 7: 1 1
+most pixels in a picture 15616 of 2073600

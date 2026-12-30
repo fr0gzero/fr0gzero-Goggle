@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fr0gOS 12.1 · Apex race display</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090b0e;color:#eeeef3;font:16px/1.5 "Segoe UI",sans-serif}
+main{width:min(1280px,94vw);margin:0 auto;padding:28px 0}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.small,a{color:#abb6c5;font:600 12px/1.5 Consolas,monospace;letter-spacing:.1em;text-transform:uppercase}
+b,a:hover,.num{color:#46e6aa}h1{font-size:clamp(20px,3.4vw,36px);letter-spacing:-.04em;margin:2px 0 18px;line-height:1.25}
+figure{margin:0}img{width:100%;display:block;height:auto;aspect-ratio:16/9;background:#7f7f7f}
+nav{justify-content:start;gap:6px;margin-top:12px}button{flex:1 1 120px;color:#ced4df;border:1px solid #34373e;border-radius:5px;background:#13151b;padding:10px;cursor:pointer;font:600 15px "Segoe UI",sans-serif}
+button:hover{border-color:#9aa6ba}button:focus-visible{outline:2px solid white}button[aria-pressed=true]{color:#05261b;background:#68e6b0;border-color:#68e6b0}
+button[aria-pressed=true] span{color:#20553c}button span{margin-right:.7em;font:12px monospace;color:#9fa8b5}
+figcaption{min-height:48px;margin:16px 0 8px;font-weight:500;max-width:92ch}footer{border-top:1px solid #303642;margin-top:18px;padding-top:14px;font-size:14px;color:#a1a8b4}
+@media(max-width:650px){nav{gap:4px}button{flex-basis:30%;font-size:12px;padding:9px 0}button span{display:none}main{padding-top:15px}figcaption{font-size:14px}}
+</style></head>
+<body><main>
+<header><div class="small"><b>fr0gOS</b> &nbsp; / &nbsp; 12.1 &nbsp; / &nbsp; 4-1</div><div class="small">Goggle 2 &nbsp; · &nbsp; ARM bench</div></header>
+<h1>Apex race display</h1>
+<figure>
+<img id="frame" width="1280" height="720" alt="Apex with finish time in small white digits at the bottom" src="hud4.png">
+<nav aria-label="Select race moment" id="steps"></nav>
+<figcaption id="caption" aria-live="polite">The finish time appears at bottom centre. LAST and BEST stay on the right.</figcaption>
+</figure>
+<footer><span>Actual application output with simulated inputs. Grey marks the camera area. Use the arrow keys to step.</span>
+<a href="../Start-confirmation-88-A4.pdf">Print sheet 88 ↗</a></footer>
+<script>
+const stages=[
+ ["No 88","Sheet 80 went out of view without a second reading across the line. The clock stayed at zero."],
+ ["Approach","READY 88 means both sheets have been seen. The clock is still at zero."],
+ ["Running","The depth at 88 crossed the configured distance. The clock started at the measured crossing. The camera view stays clear."],
+ ["JEDDA","The elapsed split appears at the bottom. The log and SPLIT row stay inside the right sidebar."],
+ ["Finish","The finish time appears at bottom centre. LAST and BEST stay on the right."],
+ ["After","The digits have cleared. The result remains in Apex, and the full history is in RACE / BEST TIMES."]
+];
+const frame=document.getElementById('frame'),steps=document.getElementById('steps'),caption=document.getElementById('caption');
+let index=4;
+function show(i){index=(i+stages.length)%stages.length;frame.src='hud'+index+'.png';frame.alt=stages[index][1];caption.textContent=stages[index][1];Array.from(steps.children).forEach((b,n)=>b.setAttribute('aria-pressed',String(index===n)))}
+stages.forEach(([title],n)=>{const button=document.createElement('button'),num=document.createElement('span');num.textContent='0'+(n+1);button.append(num,title);button.onclick=()=>show(n);steps.append(button)});
+window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1));steps.children[index].focus()}});show(index)
+</script></main></body></html>

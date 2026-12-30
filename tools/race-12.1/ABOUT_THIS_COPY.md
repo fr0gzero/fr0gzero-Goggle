@@ -1,0 +1,1 @@
+ChatGPT's 12.1 package, as fr0g received it on 30 December 2026. Left out here: the two compiled programs, their symbols and the compile log, so `SHA256SUMS.txt` and `verify_release.py` only pass on the full zip on his PC (`fr0gOS-12.1-race.zip`). The source patch is already applied in this branch.

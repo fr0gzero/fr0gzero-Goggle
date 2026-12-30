@@ -1,0 +1,12 @@
+PASS pass v=0.6 lateral=-0.28 reads=102/176 last80=0.140 starts=1 error_ms=-1.69
+PASS pass v=0.6 lateral=+0.28 reads=102/176 last80=0.140 starts=1 error_ms=-4.18
+PASS pass v=1.2 lateral=-0.28 reads=113/161 last80=0.140 starts=1 error_ms=-0.82
+PASS pass v=1.2 lateral=+0.28 reads=113/145 last80=0.140 starts=1 error_ms=-2.62
+PASS pass v=2.5 lateral=-0.28 reads=114/137 last80=0.166 starts=1 error_ms=-0.45
+PASS pass v=2.5 lateral=+0.28 reads=114/137 last80=0.166 starts=1 error_ms=-1.07
+PASS pass v=4.0 lateral=-0.28 reads=99/96 last80=0.199 starts=1 error_ms=-0.33
+PASS pass v=4.0 lateral=+0.28 reads=102/84 last80=0.200 starts=1 error_ms=-0.89
+PASS stop v=1.2 lateral=+0.28 reads=178/160 last80=0.180 starts=0 error_ms=0.00
+PASS 80 only v=1.2 lateral=+0.28 reads=114/0 last80=0.140 starts=0 error_ms=0.00
+PASS 88 only v=1.2 lateral=+0.28 reads=0/160 last80=99.000 starts=0 error_ms=0.00
+0/11 cases outside criteria

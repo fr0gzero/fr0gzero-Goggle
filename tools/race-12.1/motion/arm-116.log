@@ -1,0 +1,4 @@
+360 differential searches passed, 120 exact tag matches
+linear 0.0 px/frame yaw 0.0 deg/s errors:  h=1 +0.000 px h=2 +0.000 px h=3 +0.000 px h=4 +0.000 px
+linear 10.0 px/frame yaw 0.0 deg/s errors:  h=1 -0.000 px h=2 +0.004 px h=3 +0.001 px h=4 -0.001 px
+linear 0.0 px/frame yaw 180.0 deg/s errors:  h=1 +0.478 px h=2 -0.079 px h=3 -0.238 px h=4 -0.602 px

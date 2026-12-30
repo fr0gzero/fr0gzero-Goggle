@@ -1,0 +1,19 @@
+ok  straight through, 1 m/s                      START80 
+ok  5 m/s, half a metre beside it                START80 
+ok  slow, crooked                                START80 
+ok  hover, then through                          START80 
+ok  past it, a metre in front                    
+ok  along the wall, close                        
+ok  up to it and hover                           
+ok  up to 0.4 m and back                         
+ok  turn away at 1.5 m                           
+ok  a checkpoint before the start                
+ok  track A: 83 85                               START80 CP83 CP85 LAP81 
+ok  track B: 85 83                               START80 CP85 CP83 LAP81 
+ok  track A again, faster                        START80 CP83 CP85 LAP81 
+ok  put down half way, up again                  START80 CP83 CANCEL0 
+ok  start again in the middle, straight home     START80 CP83 START80 LAP81 
+ok  twice the same; and there and back           START80 CP83 CP85 CP83 LAP81 
+tracks 4
+after 20 more: 16
+all good, 0 bad

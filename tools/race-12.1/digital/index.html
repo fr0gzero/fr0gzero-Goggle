@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>fr0gOS • Flight lab</title>
+<style>
+:root{color-scheme:dark;--ink:#edf4ed;--dim:#a3b3b7;--line:#2c3b40;--green:#bef87d;--gold:#ffd089;--aqua:#70dcd1}
+*{box-sizing:border-box}body{margin:0;background:#0c1316;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1140px;margin:auto;padding:24px clamp(14px,4vw,56px) 70px}header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding:0 0 18px;font:bold 13px ui-monospace,monospace;letter-spacing:1.5px;color:var(--green)}header span{color:var(--dim);font-weight:400}
+h1{letter-spacing:-.055em;font-size:clamp(35px,5vw,54px);line-height:1.06;margin:32px 0 12px}
+h2{font-size:21px;letter-spacing:-.02em;margin:0 0 12px}p{color:var(--dim);margin:5px 0 16px;max-width:800px}small{display:block;font-size:13px;color:var(--dim)}
+section{margin:24px 0;padding:24px;border:1px solid var(--line);border-radius:14px;background:#111c20}
+section section{margin:0;background:#0e171b}strong,output{font-variant-numeric:tabular-nums}
+nav{justify-content:start;gap:8px;margin:22px 0 14px}button,select,input[type=number],input::file-selector-button{font:inherit;color:inherit;border:1px solid #425358;border-radius:8px;background:#162328;padding:9px 17px}
+button,select,input,label{cursor:pointer}button[aria-pressed=true]{color:#151f13;border-color:var(--green);background:var(--green);font-weight:700}
+input{accent-color:var(--green);max-width:100%}input[type=range]{width:100%;margin:9px 0 18px}input[type=number]{max-width:120px}
+button:hover{border-color:var(--green)}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px 18px;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stats strong{display:block;font-size:clamp(18px,2.3vw,26px);letter-spacing:-.02em}.stats small{font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1.65fr;gap:28px}label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}output{color:var(--green)}
+.graph{background:#0a1215;border-radius:10px;padding:16px;min-width:0}svg{width:100%;display:block;min-height:115px}pre{font:14px/1.7 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:#0a1215;border-radius:9px;color:var(--aqua);max-height:350px;overflow:auto}
+b{color:var(--green)}.warn{color:var(--gold)}a{color:var(--aqua)}.note{font-size:13px;margin:15px 0 0}details{margin-top:18px}summary{cursor:pointer}footer{font-size:13px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}section{padding:17px}.graph{padding:10px}button{padding:8px 12px}}
+</style>
+<main><header>fr0gOS &nbsp; / &nbsp; 12.1 <span>PRIVATE BENCH &nbsp; · &nbsp; OFFLINE</span></header>
+<h1>Flight lab</h1>
+<p>Follow a camera frame through the tracker and the goggle display. Load a flight report to check receiver health and stale stick data. All calculations stay on this computer.</p>
+<nav aria-label="Airframe"><button data-q="4-1">4-1 &nbsp; Analog</button><button data-q="5-1" aria-pressed="true">5-1 &nbsp; HDZero</button><button data-q="6-1">6-1 &nbsp; Analog</button></nav>
+<div class="stats" id="hardware"></div>
+<p class="note" id="route"></p>
+<section><div class="row"><h2>Overlay timing</h2><small class="warn">MODEL &nbsp; / &nbsp; 600 INPUT FRAMES</small></div>
+<p>Try a heavy tracker load or move the row toward the bottom. The live FPV path goes through the FPGA separately.</p>
+<div class="grid"><div>
+<label>Camera cadence<select id="input"><option>50</option><option selected>60</option><option>90</option></select></label>
+<label style="margin:10px 0 18px">Output refresh<select id="refresh"><option>50</option><option selected>60</option><option>90</option></select></label>
+<label for="work">Tracking cost <output id="workV"></output></label><input id="work" type="range" min="1" max="42" step=".1" value="14.7">
+<label for="draw">Drawing cost <output id="drawV"></output></label><input id="draw" type="range" min=".2" max="24" step=".1" value="2">
+<label for="phase">Draw phase <output id="phaseV"></output></label><input id="phase" type="range" min="0" max="99" value="0">
+<label for="row">Scan position <output id="rowV"></output></label><input id="row" type="range" min="0" max="100" value="50">
+<label for="response">Measured OLED transition, ms<input id="response" type="number" step=".01" min="0" max="100" placeholder="Unknown"></label>
+</div><div class="graph">
+<small>EXAMPLE SCHEDULE &nbsp; / &nbsp; EACH LINE IS ONE OVERLAY UPDATE</small>
+<svg id="chart" viewBox="0 0 560 232" role="img" aria-label="Input to draw, draw to latch, and latch to row intervals"></svg>
+<small><b>■</b> Input to draw &nbsp; <span style="color:var(--aqua)">■</span> Draw to latch &nbsp; <span class="warn">■</span> Scan to row</small>
+<div class="stats" id="results" style="margin-top:18px"></div><p class="note" id="optical"></p>
+</div></div>
+<details><summary>Assumptions and limits</summary><p class="note">Two separate clocks and one replaceable pending tracker frame. Each output opportunity snapshots the newest completed pose, then latches at the first edge at or after draw completion. The model uses 16,669 µs per 60 Hz output from the local beam test. Other cadences are scenarios. Scan position assumes uniform top-to-bottom scanning. The measured scan counter is upstream of the OLEDs. The 14.7 ms initial setting comes from an older 5-1 tracker trace. The 2 ms draw value is illustrative. Neither setting predicts hardware performance. Starting phase, camera exposure, RF delay, FPGA buffering and optical transitions need independent measurements. A replaced frame affects the AR observation only. Radio reply intervals are potential telemetry slots. The Pocket profiles may have changed since the hardware audit.</p></details></section>
+<section><h2>Flight evidence</h2>
+<p>Choose the PC tool’s <b>logs.txt</b>, or select radio.txt, noise.txt and motion.txt together. The report matches only earlier digital readings from the same boot with overlapping times.</p>
+<div class="row"><input id="reports" type="file" multiple accept=".txt,.log"><button id="example">Load test data</button></div>
+<pre id="result" aria-live="polite">Waiting for a report. No goggles connection is needed.</pre>
+<small>Four values are raw digital receiver bytes. The report excludes analog readings. A reading near a flash cannot identify the source of interference. Each file can describe a different capture.</small>
+</section>
+<footer><a href="../HARDWARE.md">Hardware and calibration</a><a href="../START_HERE.md">Build and bench guide</a><span>RadioMaster Pocket &nbsp; / &nbsp; HDZero Goggle 2</span></footer>
+</main>
+<script>
+'use strict';
+// fr0gOS 12. All time in the scheduler is in microseconds. No device access.
+const Lab = (() => {
+ const profiles={
+  '4-1':{board:'BETAFPVG473_V2',soc:'STM32G474',gyro:'BMI270',rate:3172,load:33,source:'Analog',model:41,hz:500,ratio:16},
+  '5-1':{board:'CRAZYBEE473',soc:'STM32G474',gyro:'ICM42688P',rate:7987,load:33,source:'HDZero',model:51,hz:null,ratio:null},
+  '6-1':{board:'TBS_LUCID_FC',soc:'AT32F435M',gyro:'ICM42688P',rate:8052,load:35,source:'Analog',model:61,hz:250,ratio:64}
+ };
+ const pct=(a,p)=>a.length?[...a].sort((x,y)=>x-y)[Math.floor((a.length-1)*p)]:null;
+ const bound=(v,l,h)=>{if(!Number.isFinite(v)||v<l||v>h)throw Error('Input outside model range');return v;};
+ function simulate(quad,options={}){
+   const board=profiles[quad]; if(!board) throw Error('Unrecognised quad');
+   const o=Object.assign({refresh:60,input:60,work:14.7,draw:2,row:50,phase:0,response:null,skip:0},options);
+   const fp=1e6/bound(o.input,20,120), period=o.refresh===60?16669:1e6/bound(o.refresh,20,120);
+   const work=1000*bound(o.work,0.01,250), draw=1000*bound(o.draw,0,100);
+   const phase=period*bound(o.phase,0,100)/100, scan=period*bound(o.row,0,100)/100;
+   const optical=o.response===null?null:1000*bound(o.response,0,100);
+   const skip=bound(o.skip,0,10000);
+   const gps=1e6/board.rate, tx=board.hz?1e6/board.hz:null, replies=tx&&tx*board.ratio;
+   // One consumer and one replaceable pending frame in the tap. Display
+   // snapshots the newest completed observation when its draw begins.
+   const events=[],add=(t,kind,id=0)=>events.push({t,kind,id});
+   const n=600, end=n*fp;
+   for(let i=0;i<n;i++)add(i*fp,'camera',i+1);
+   for(let i=0;i*period+phase<end;i++)add(i*period+phase,'begin');
+   const rank={complete:0,camera:1,begin:2};
+   events.sort((a,b)=>a.t-b.t||rank[a.kind]-rank[b.kind]);
+   let busy=null,next=null,complete=null,prev=0,slot=0,miss=0,drop=0,ignored=0,repeated=0,empty=0,drawEnd=0;
+   const age=[],lines=[];
+   function start(ev,t){
+     busy=ev;
+     const due=t+work;
+     if(due>=end)return;
+     let j=slot;
+     while(j<events.length && events[j].t<due)j++;
+     events.splice(j,0,{t:due,kind:'complete',id:ev.id});
+   }
+   while(slot<events.length){
+     const e=events[slot++],t=e.t;
+     if(e.kind==='camera'){
+        if(skip&&e.id%skip===0){ignored++;continue;}
+        if(!busy)start(e,t);else{if(next)drop++;next=e;}
+     }else if(e.kind==='complete'){
+        complete=busy;busy=null;
+        if(next){start(next,t);next=null;}
+     }else{
+        if(t<drawEnd){miss++;continue;}
+        if(!complete){empty++;continue;}
+        const ready=t+draw,target=phase+Math.ceil((ready-phase)/period-1e-9)*period;
+        const at=target+scan,delta=at-complete.t;
+        drawEnd=ready;
+        if(complete.id===prev)repeated++;
+        prev=complete.id;
+        // Report only after warm-up. No simulated wait is added to the live path.
+        if(t>fp*10){
+           age.push(delta/1000);
+           if(lines.length<36)lines.push({input:complete.t,draw:t,edge:target,row:at,id:prev});
+        }
+     }
+   }
+   return {n,drop,ignored,miss,empty,repeated,median:pct(age,.5),p95:pct(age,.95),
+     optical95:optical===null||!age.length?null:pct(age,.95)+optical/1000,
+     gyroUs:gps,txUs:tx,replyMs:replies&&replies/1000,period,lines};
+ }
+ function numberRows(t,header,end,cols,cap){
+    const lines=t.replace(/\r/g,'').split('\n');
+    let ix=lines.findLastIndex(x=>x.startsWith(header+' ')&&x.trim()!==end);
+    if(ix<0)return null;
+    const s=lines[ix],rows=[];
+    for(let j=ix+1;j<lines.length;j++){
+      let line=lines[j].trim();
+      if(line===end)return {s,rows};
+      if(!line)continue;
+      const fields=line.split(/\s+/);
+      if(fields.length!==cols||rows.length>=cap||!fields.every(x=>/^-?\d+$/.test(x)&&Number.isSafeInteger(+x)))throw Error('Invalid '+header+' row');
+      rows.push(fields.map(Number));
+    }
+    throw Error('Truncated '+header+' report');
+ }
+ function inspect(text){
+   if(text.length>16000000)throw Error('Choose smaller reports');
+   const rf=numberRows(text,'RF12','RF END',17,7200),noise=numberRows(text,'NOISE12','NOISE END',4,1024),
+     motion=numberRows(text,'MOTION','MOTION END',21,30000);
+   if(!rf&&!noise&&!motion)throw Error('No complete RF12, NOISE12 or MOTION sections found');
+   const result={};
+   if(motion){
+     const r=motion.rows;
+     if(+motion.s.split(' ')[1]!==r.length)throw Error('Motion count mismatch');
+     result.motion={quad:motion.s.split(' ')[3],count:r.length,
+        distinct:new Set(r.map(row=>row.slice(5,9).join(' '))).size,
+        fresh100:r.filter(p=>p[2]>=0&&p[2]<=100).length,ageMin:pct(r.map(p=>p[2]),0),ageMax:pct(r.map(p=>p[2]),1)};
+   }
+   let boot,rfRows;
+   if(rf){
+     const m=/^RF12 (\S+) (\d+)(?: boot (\S+))? \|/.exec(rf.s);
+     if(!m||+m[2]!==rf.rows.length)throw Error('Radio count mismatch');
+     boot=m[3];rfRows=rf.rows;
+     const r=rfRows;
+     if(r.some((p,i)=>p[0]<0||(i&&p[0]<=r[i-1][0])||![0,1].includes(p[1])))throw Error('Invalid radio time or input');
+     const fresh=(p,k)=>p[1]===0&&p[k+4]>=0&&p[k+4]<=1000&&p.slice(k,k+4).every(v=>v>=0&&v<=255);
+     const sides=[5,11].map(k=>{
+       const good=r.filter(p=>fresh(p,k));
+       return {count:good.length,raw:[0,1].map(x=>pct(good.map(p=>p[k+x]),.5)),dlq10:pct(good.map(p=>p[k+2]),.1),
+          crcChange:r.length?(r.at(-1)[k+5]-r[0][k+5])>>>0:0};
+     });
+     result.radio={quad:m[1],count:r.length,analog:r.filter(p=>p[1]===1).length,sides,
+        trackerMedianUs:pct(r.filter(p=>p[3]>0).map(p=>p[3]),.5),sticksOver100:r.filter(p=>p[2]>100||p[2]<0).length};
+   }
+   if(noise){
+     const m=/^NOISE12 checked (\d+) events (\d+)(?: boot (\S+) from (\d+) to (\d+))? \|/.exec(noise.s);
+     if(!m||+m[2]>+m[1]||Math.min(1024,+m[2])!==noise.rows.length)throw Error('Noise count mismatch');
+     const r=noise.rows;
+     if(r.some((p,i)=>(i&&p[0]<=r[i-1][0])||p[3]<=8640||p[3]>43200||(m[4]&&(p[0]<+m[4]||p[0]>+m[5]))))throw Error('Invalid noise event');
+     const paired=!!(rfRows?.length&&/^[a-f0-9]{8}$/.test(boot)&&boot===m[3]&&+m[1]>0&&+m[4]<=rfRows.at(-1)[0]&&+m[5]>=rfRows[0][0]);
+     const matched=[];
+     if(paired){
+       let ix=0;
+       for(const p of r){
+         if(p[0]<rfRows[0][0]||p[0]>rfRows.at(-1)[0])continue;
+         while(ix+1<rfRows.length&&rfRows[ix+1][0]<=p[0])ix++;
+         let row=rfRows[ix],lag=(p[0]-row[0])/1000;
+         if(lag>120||row[1]!==0)continue;
+         // Only pre-event observations, both paths sampled within 200 ms.
+         if([9,15].some(k=>row[k]<0||row[k]+lag>200))continue;
+         if([5,6,7,8,11,12,13,14].some(k=>row[k]<0||row[k]>255))continue;
+         matched.push({t:p[0],frame:p[2],jumps:p[3],lagMs:lag,raw:[row[5],row[6],row[11],row[12]],dlq:[row[7],row[13]]});
+       }
+     }
+     result.noise={checked:+m[1],events:+m[2],retained:r.length,paired,matched};
+   }
+   return result;
+ }
+ return {profiles,simulate,inspect};
+})();
+if(typeof module!=='undefined')module.exports=Lab;
+
+</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),quadButtons=[...document.querySelectorAll('button[data-q]')];
+let quad='5-1';
+const stat=(target,items)=>{const t=el(target);t.replaceChildren();for(const [k,v] of items){const d=document.createElement('div'),s=document.createElement('small'),b=document.createElement('strong');s.textContent=k;b.textContent=v;d.append(s,b);t.append(d)}};
+function update(){
+ const p=Lab.profiles[quad],o={};
+ for(const k of ['input','refresh','work','draw','phase','row']){o[k]=+el(k).value;if(el(k+'V'))el(k+'V').textContent=o[k]+(['work','draw'].includes(k)?' ms':'%')}
+ const t=el('response');o.response=t.value!==''&&t.checkValidity()?+t.value:null;
+ const r=Lab.simulate(quad,o);
+ stat('hardware',[['Pocket model',p.model],['FC',p.soc],['Gyro',p.gyro],['Audited rate',p.rate+' Hz'],['Reply slot',r.replyMs?r.replyMs+' ms':'Unverified']]);
+ el('route').textContent=p.board+'   /   '+(quad==='5-1'?'Four digital readings → paired DM6302 and DM5680T → FPGA':'One built-in analog signal → RTC6715 → TP2825 → FPGA')+' → dual OLED';
+ stat('results',[['Median overlay age',r.median.toFixed(1)+' ms'],['95th percentile',r.p95.toFixed(1)+' ms'],['Replaced inputs',r.drop+' / '+r.n],['Missed draw slots',r.miss]]);
+ el('optical').textContent=r.optical95===null?'OLED response is unmeasured. The estimate stops at the selected scan position.':'95th percentile with the entered transition added is '+r.optical95.toFixed(2)+' ms. Camera and radio transport are outside this interval.';
+ const data=r.lines.slice(0,9),left=data[0].input,span=data.at(-1).row-left;
+ const x=t=>54+490*(t-left)/span;
+ let svg='';
+ for(let i=0;i<=4;i++){const u=i*122.5+54;svg+='<path stroke="#26363b" d="M'+u+' 8 V205"/><text fill="#a3b3b7" font-size="13" x="'+u+'" y="225" text-anchor="middle">'+Math.round(span*i/4000)+'</text>'}
+ svg+='<text fill="#a3b3b7" font-size="12" y="225" x="3">ms</text>';
+ data.forEach((d,i)=>{const y=15+i*22;svg+='<text fill="#a3b3b7" font-size="13" y="'+(y+5)+'" x="2">#'+d.id+'</text>';for(let [a,b,c] of [['input','draw','#bef87d'],['draw','edge','#70dcd1'],['edge','row','#ffd089']])svg+='<path stroke-width="7" stroke="'+c+'" d="M'+x(d[a])+' '+y+' H'+x(d[b])+'"/>'});
+ el('chart').innerHTML=svg;
+}
+quadButtons.forEach(b=>b.onclick=()=>{quad=b.dataset.q;quadButtons.forEach(t=>t.setAttribute('aria-pressed',String(t===b)));update()});
+document.querySelectorAll('input:not([type=file]),select').forEach(t=>t.oninput=update);
+function report(t,demo=false){
+ try{
+   const {motion:m,radio:r,noise:n}=Lab.inspect(t),out=demo?['SYNTHETIC TEST DATA','']:[];
+   if(m){out.push(m.quad+'   MOTION   '+m.count+' rows',m.fresh100+' stick samples within 100 ms   /   '+m.distinct+' distinct channel sets');if(m.count&&!m.fresh100)out.push('Sticks stale throughout. Exclude from prediction.');out.push('')}
+   if(r){out.push(r.quad+'   RADIO   '+r.count+' rows   /   '+r.analog+' analog',r.sticksOver100+' stick readings older than 100 ms');r.sides.forEach((s,i)=>out.push(['A','B'][i]+'   '+(s.count?s.count+' samples   /   raw medians '+s.raw.join(' · ')+'   /   DLQ p10 '+s.dlq10+'   /   checksum errors +'+s.crcChange:'No usable digital readings')));out.push('')}
+   if(n){out.push('IMAGE   '+n.checked+' checked   /   '+n.events+' flagged');if(n.checked===0)out.push('No eligible tracker copies to evaluate.');else if(!n.paired)out.push('No matching boot and capture window. No correlation attempted.');else{out.push(n.matched.length+' of '+n.retained+' retained events have fresh preceding RF data');for(const p of n.matched.slice(0,60))out.push('Frame '+p.frame+'   '+p.raw.join('  ')+'   DLQ '+p.dlq.join(' / ')+'   '+p.lagMs.toFixed(1)+' ms earlier')}}
+   el('result').textContent=out.join('\n');
+ }catch(e){el('result').textContent=e.message}
+}
+el('reports').onchange=async function(){try{const files=[...this.files];if(files.reduce((n,f)=>n+f.size,0)>16000000)throw Error('Choose less than 16 MB');report((await Promise.all(files.map(f=>f.text()))).join('\n'))}catch(e){el('result').textContent=e.message}};
+el('example').onclick=()=>report('RF12 MK5-1 2 boot 1234abcd | test\n1000000 0 24 16030 140 85 80 94 0 23 0 90 74 98 0 10 0\n1110000 0 155 19500 115 78 69 92 0 19 1 94 95 87 0 21 0\nRF END\nNOISE12 checked 60 events 1 boot 1234abcd from 980000 to 1390000 | test\n1050000 9900 3 9920\nNOISE END\n',true);
+update();
+</script></html>

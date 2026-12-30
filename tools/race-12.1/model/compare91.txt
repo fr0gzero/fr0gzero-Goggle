@@ -1,0 +1,9 @@
+menu91base 3b8fca2a4e82b68c56af6aaff6f9f363960dabe9219e1d16e1f8200db184e74f
+  ---- fr0gOS 11.6 started
+  simulated NACKs: {'i2c1 4c': 104, 'i2c2 65': 4}
+  layer changes (ms,enabled): [(7170, 1), (7197, 0), (8317, 1), (8809, 0), (8874, 1), (41461, 0), (41482, 1), (41482, 0), (41502, 1), (41502, 0)]
+  layer submissions: 2012 buffers: {1: 671, 2: 671, 3: 670}
+  simulated close wait: 370 ms
+  motion rows: 1208
+  submissions during confirmed menu interval: 268
+  FAIL: layer still active during settings panel

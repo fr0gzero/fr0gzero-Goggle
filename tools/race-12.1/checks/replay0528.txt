@@ -1,0 +1,4 @@
+START 80 34.681 s, elapsed 0.000 s, notified 34.800 s
+SPLIT 83 60.327 s, elapsed 25.646 s, notified 60.483 s
+FINISH 81 100.250 s, elapsed 65.569 s, notified 100.367 s
+Observations 581. 80=287 81=57 83=237

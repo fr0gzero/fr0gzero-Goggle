@@ -1,0 +1,7 @@
+frame 0, analog edge 7200, reticle 144, time 0, other 0
+frame 1, analog edge 7200, reticle 144, time 0, other 0
+frame 2, analog edge 7200, reticle 144, time 0, other 0
+frame 3, analog edge 7200, reticle 144, time 1062, other 0
+frame 4, analog edge 7200, reticle 144, time 1248, other 0
+frame 5, analog edge 7200, reticle 144, time 0, other 0
+PASS camera region. Time pixels only on split and finish. Existing reticle and analog edge counted separately.

@@ -1,0 +1,28 @@
+PASS single close pass
+PASS parked in front of 80
+PASS brake short of the line
+PASS back out of the gate
+PASS loss of 80 at 58 cm
+PASS camera stalled
+PASS worker stalled
+PASS gate outside the lane
+PASS nonfinite and duplicate reads ignored
+PASS 88 confirms the crossing
+PASS 88 absent, never predict
+PASS 80 absent, never start
+PASS 88 in wrong plane
+PASS crossing not observed across video gap
+PASS 88 too far to the side
+PASS only one frame on far side
+PASS strict passing across the line with jitter-free subframe offset
+PASS strict brake
+PASS strict back away
+PASS malformed configuration
+PASS strict 80 > 83 > 81, no phantom split from 88
+PASS arm reset clears race and retains configuration and history
+PASS 88 still a checkpoint on legacy courses
+PASS cloned and out-of-order pictures
+PASS absent opt-in remains single sheet
+Synthetic paired starts 210/210, largest timing error 18.871 ms, early 0, false starts 0/1470
+PASS paired sweep, 30/60/90 Hz and 0.4 to 5 m/s
+Failures 0

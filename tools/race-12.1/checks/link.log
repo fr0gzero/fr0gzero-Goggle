@@ -1,0 +1,2 @@
+PASS noise, full timing codes, invalid windows, receiver validity, age and wrap, CRC, torn updates, sample cap and landing flush
+PASS actual transfer shell, 12 cases including a mid-copy pause, odd final block and exact resume

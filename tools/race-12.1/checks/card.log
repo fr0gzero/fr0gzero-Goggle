@@ -1,0 +1,15 @@
+RUN 12
+RESULT: BAD wrong model
+RUN 12
+RESULT: OK idle
+RUN 12
+RESULT: BAD damaged upload
+RUN 12
+RESULT: BAD recording or unknown
+RUN 12
+RESULT: BAD another updater is active
+RUN 12
+RESULT: BAD write failed, restored yes. Check AR/before-lab-12
+RUN 12
+RESULT: OK 12.1. Backup in AR/before-lab-12
+PASS isolated SD update, preflight, wrong model, recording, lock, bad digest, injected partial write, restore, pair and calibration verification

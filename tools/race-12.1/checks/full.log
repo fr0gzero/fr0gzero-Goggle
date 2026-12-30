@@ -1,0 +1,17 @@
+d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d  release/HDZGOGGLE.new
+t=12.11 race=1
+t=14.56 race=1
+t=16.01 race=1
+t=18.66 race=1
+t=21.66 race=1
+t=23.01 race=1
+start 0 (sheet 80): 0.000 s, this part 0.000
+checkpoint 1 (sheet 83): 3.000 s, this part 3.000
+finish, run 1 (sheet 81): 6.000 s, this part 3.000, new track, best
+# every order of checkpoints is a track of its own. track: the one flown last has the highest number. sheet: place (0 = the start), its number, the best run up to the next one, the fastest anybody did that part. thousandths of a second
+track 1
+sheet 0 80 3000 3000
+sheet 1 83 6000 3000
+finish 81
+time 1 6000 4-1
+PASS release binary, armed 4-1, 80 without confirmation ignored, paired start > 83 > 81 and saved course

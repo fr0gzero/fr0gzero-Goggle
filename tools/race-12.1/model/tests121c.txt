@@ -1,0 +1,29 @@
+dvr121c d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d
+  ---- fr0gOS 12.1 started
+  simulated NACKs: {'i2c2 65': 4}
+  layer changes (ms,enabled): [(7934, 1), (29659, 0), (29679, 1), (29679, 0), (29700, 1), (29700, 0)]
+  layer submissions: 1317 buffers: {1: 439, 2: 439, 3: 439}
+  simulated close wait: 1270 ms
+  PASS
+menu121c d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d
+  ---- fr0gOS 12.1 started
+  simulated NACKs: {'i2c2 65': 4}
+  layer changes (ms,enabled): [(9968, 1), (14127, 0), (19236, 1), (19236, 0), (19252, 1), (41399, 0), (41419, 1), (41419, 0), (41439, 1), (41439, 0)]
+  layer submissions: 1598 buffers: {1: 533, 2: 533, 3: 532}
+  simulated close wait: 350 ms
+  motion rows: 255
+  submissions during confirmed menu interval: 0
+  PASS
+noion121c d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d
+  ---- fr0gOS 12.1 started
+  simulated NACKs: {'i2c2 65': 3}
+  layer changes (ms,enabled): []
+  motion rows: 257
+  PASS
+reject121c d6ffaa402795abc7a696aaaf4eedcb3181d48deb94f5247d60eab8b62b4bb30d
+  ---- fr0gOS 12.1 started
+  simulated NACKs: {'i2c2 65': 3}
+  layer changes (ms,enabled): [(8854, 1), (10804, 0)]
+  layer submissions: 119 buffers: {1: 40, 2: 40, 3: 39}
+  motion rows: 258
+  PASS
