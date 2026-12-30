@@ -2,6 +2,14 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 11.6 (test build)
+
+- **Race mode: any order of gates is a track of its own**, with its own best times. 16 are kept
+- **A gate counts when you fly through the plane its sheet hangs in**, not when you are nearest to it
+- At the bottom, only while there is a race: ready, a running clock, the gate coming up and the one you passed, then a flag with your time and the top five
+- Gates have names. Disarming cancels the race
+- Two doorway sheets hung the wrong way round are noticed and put right
+
 ## 11.5 (test build)
 
 - **Analog no longer eats the processor.** HDZero's code started a shell and a program for every reading of the signal strength, eight times a second. Now it is read straight from the chip

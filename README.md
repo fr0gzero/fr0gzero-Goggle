@@ -13,6 +13,7 @@ It's free and open source. **Start at the [fr0gOS project page](https://github.c
 | Branch | What it is |
 |---|---|
 | [`fr0g-ar`](../../tree/fr0g-ar) | The game and the flight display, for the Goggle 2, the BoxPro and the original HDZero Goggle. The main work happens here. |
+| [`fr0g-12.1-race`](../../tree/fr0g-12.1-race) | A try-out of a different race display and start gate, on top of 11.6. Never run on goggles yet. |
 | [`fr0g-ar-builds`](../../tree/fr0g-ar-builds) | Test builds of `fr0g-ar`, made automatically, with `boxpro` and `goggle` folders for the other two. They can go up before anyone has flown them. |
 | [`boxpro`](../../tree/boxpro) | The first BoxPro version (9.1). It's part of `fr0g-ar` now. |
 | [`fr0g-ar-boxpro-builds`](../../tree/fr0g-ar-boxpro-builds) | Test builds of `boxpro`. |

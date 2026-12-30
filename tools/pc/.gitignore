@@ -1,0 +1,10 @@
+# private: his keys, addresses, house and logs. Never in this public repo
+plug.json
+goggles_ip.txt
+home_lights.txt
+home_pos.txt
+home_log.txt
+walls.txt
+room.txt
+install.sh
+*.log

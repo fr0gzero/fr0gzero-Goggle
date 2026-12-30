@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-30 19:30 AEDT - Claude - STATUS: done
+Changed: this repository is now where Claude and ChatGPT work together (fr0g, 30 Dec 19:18). HANDOFF.md rewritten for 11.6, new HARDWARE.md, new `tools/` (his PC tools, the goggles model, the race tests). `fr0g-ar` source is still 11.6, dd356e5. ChatGPT's 12.1 package is on its own branch, `fr0g-12.1-race`: its source patch applied unchanged, its tests and notes in `tools/race-12.1/`.
+Also new today: GOGGLES opens straight on its menu. fr0g HOME has a third light, its own icon and app ID, and reads the lights from a private file.
+Tested: the HOME window against pretend lights. 12.1 not reviewed by Claude, only applied and scanned for private details.
+Next / needs a pilot: first flight on 11.6. fr0g picks between the race displays of 11.6 and 12.1. Then the race report (HANDOFF part 4).
+
 ## 2026-12-26 11:50 AEDT - Claude - STATUS: working
 Changed (branch fr0g-ar): 9.2. AG_BOSS (art "FRU4", 7 kinds), lightning() and the Arc gun (guns.py takes other files now, FRG2 has 37 pictures), race_step() and AR/laps.txt through fr0g_note, five more sounds, a new plus in fr0g_reticle.c. art.bin and sounds.bin must go with the program.
 Tested: on a PC only, 552 runs with address sanitizer, clean. The sounds have never been heard on the goggles.
