@@ -192,7 +192,7 @@ void rc_step(rc_race *r, uint64_t now) {
         if (k->due && k->away) {
             const bool watched = z->t > k->due + 60000;                           /* seen going away: along a wall it is past; straight back it was never reached */
             const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
-            if (watched ? k->side > .7f : gone && k->left < .85f) { if (!first || k->due < first->due) first = k, seen = watched; }
+            if (watched ? k->side > .7f : gone && (k->left < .85f || (k->left < 1.4f && k->due < z->t + 300000))) { if (!first || k->due < first->due) first = k, seen = watched; }
             else if (gone) k->due = 0;                                            /* lost from too far off to know */
         }
         if (now - z->t > 1500000 && !k->due) k->n = 0;
