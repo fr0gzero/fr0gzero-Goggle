@@ -1,7 +1,8 @@
 /* fr0gOS race mode. Sheet 80 is the start and sheet 81 the finish, each beside something you fly through, facing you like a road sign. On the first lap every other spare sheet you pass
  * becomes the next checkpoint, so the course is whatever you flew. No setting up. Without a finish, passing the start again ends the lap.
  * The moment you pass one is not when it is last seen: a sheet leaves the picture before you are there. It is the moment you are nearest to it, worked out from how you came flying in, between
- * two pictures of the camera */
+ * two pictures of the camera. And it only counts once he is past: he was moving, it went out of sight close by, and it stays out of sight. Hovering in front of it, or turning
+ * away, is nothing. The time is still the moment itself, not the moment it was made sure of */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -10,7 +11,7 @@
 #define RC_FINISH 81
 #define RC_TOP 5
 #define RC_LOOKS 32        /* half a second of them */
-#define RC_NEAR 1.7f       /* metres: passing it further off than this doesn't count */
+#define RC_NEAR 1.4f       /* metres: passing it further off than this doesn't count */
 typedef struct { uint32_t ms; char quad[8]; } rc_time;
 typedef struct {           /* kept on the card */
     int n, id[RC_CPS + 1];           /* id[0]: the start; n: checkpoints after it */
@@ -20,7 +21,7 @@ typedef struct {           /* kept on the card */
     rc_time top[RC_TOP];
 } rc_course;
 typedef enum { RC_IDLE, RC_RUN, RC_WAIT, RC_END } rc_state;   /* wait: over the finish, on the way back to the start. end: that was the last lap */
-typedef enum { RE_NONE, RE_START, RE_SPLIT, RE_LAP, RE_MISSED, RE_COURSE, RE_END } rc_what;
+typedef enum { RE_NONE, RE_START, RE_SPLIT, RE_LAP, RE_MISSED, RE_COURSE, RE_END, RE_UNDO } rc_what;
 typedef struct {           /* the newest thing that happened. seq goes up */
     uint32_t seq, at;      /* at: ms, the picture's own clock */
     rc_what what;
@@ -35,6 +36,7 @@ typedef struct {
     int id, n, odd;        /* a sheet in view, or that was a moment ago */
     rc_look l[RC_LOOKS];
     uint64_t due;          /* when you pass it, as it looks; 0 = you don't */
+    float left, side;      /* how far that still was at the last look, metres; and how much of the way goes along the sheet and not at it, 0 to 1 */
     float miss;
     uint64_t at;           /* last seen */
     bool away;             /* it has been far off, or out of sight, since it last counted */
@@ -53,6 +55,7 @@ typedef struct {
     int last_id;           /* passed last, and when */
     uint64_t last_t;
     rc_event ev;
+    struct { rc_state state; rc_course c; bool learning, fair, dirty; int next, lap; uint64_t lap_at, part_at, idle_at; uint32_t split[RC_CPS + 1], last_lap; int id, again; uint64_t t; } was;   /* before the last one counted: if that sheet is still in front of him, it didn't */
     char quad[8];
     bool dirty;            /* there is something to save */
 } rc_race;

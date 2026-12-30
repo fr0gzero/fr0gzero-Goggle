@@ -88,10 +88,10 @@ void fr0g_race_step(uint64_t now, bool armed, const char *quad) {
         saving = false;
     if (e.seq != told) {
         told = e.seq;
-        static const char *const W[] = {"-", "start", "checkpoint", "lap", "missed checkpoint", "new checkpoint", "end"};
+        static const char *const W[] = {"-", "start", "checkpoint", "lap", "missed checkpoint", "new checkpoint", "end", "taken back: he was still in front of it"};
         fr0g_note(AR_DIR "/race_log.txt", "%s %d: %u.%03u s, this part %u.%03u%s\n", W[e.what], e.k, (unsigned)(e.split / 1000), (unsigned)(e.split % 1000), (unsigned)(e.sector / 1000), (unsigned)(e.sector % 1000), e.best ? ", best lap" : "");
         if (fr0g_menu_v(MN_RSOUND))
-            beep_dur(e.what == RE_LAP ? e.best ? 350 : 180 : e.what == RE_START ? 180 : e.what == RE_MISSED ? 20 : 60);
+            beep_dur(e.what == RE_UNDO ? 20 : e.what == RE_LAP ? e.best ? 350 : 180 : e.what == RE_START ? 180 : e.what == RE_MISSED ? 20 : 60);
     }
 }
 static void time_text(char *t, size_t n, uint32_t ms, int digits) {
@@ -124,159 +124,135 @@ bool fr0g_race_line(int i, char *t, int n) {
 
 #include "fr0g_brush.inc"
 // ---------------------------------------------------------------- what there is to see
-typedef struct { bool on; int x, y, w, h, dx; uint32_t c, c2; char a[28], b[28], d[20]; } card;   // a plate: a small word, a big one, and a coloured tail
-enum { SEG_WAIT, SEG_NEXT, SEG_DONE, SEG_GOOD, SEG_BAD, SEG_BEST, SEG_MISS };
-typedef struct {
-    bool clock, board;
-    char t[16], lap[16], best[24];
-    uint32_t tc;
-    int nseg;
-    uint8_t seg[RC_CPS + 1];
-    card pop, say;
-    int fill;              // how near the start is, 0..100
-    int rows, mine;
-    char row[RC_TOP + 2][3][20];
-    uint32_t rowc[RC_TOP + 2];
-    char title[24], foot[48];
-} look;
+// 11.5: over the picture nothing but the time you just flew, for a moment, at the very bottom and with nothing behind it. All the rest is in the side bar (fr0g_race_bar) and in the log
+typedef struct { char a[24], d[16]; uint32_t c, c2; int dy; } look;
 typedef struct {
     lv_obj_t base;
     int W, H;
     float s;
     look now;
-    const lv_font_t *huge, *big, *mid, *small;
-    lv_area_t box[4];      // the clock, the pop-up, the message, the board
+    const lv_font_t *big;
+    lv_area_t box;
 } race_t;
 static const lv_obj_class_t race_class = {.base_class = &lv_obj_class, .instance_size = sizeof(race_t)};
 static int16_t covers[2][4];
 #define S(v) ((int)lrintf((v) * o->s))
-static uint32_t seg_ink(int k) {
-    static const uint32_t C[] = {0x343943, INK, 0x9AA2B0, C_GRN, C_YEL, C_PUR, C_RED};
-    return C[k];
-}
-static void draw_card(const race_t *o, const brush *b, const card *c) {
-    if (!c->on)
-        return;
-    const int x = c->x + c->dx, cy = c->y + c->h / 2, tail = c->d[0] ? long_(o->big, c->d) + S(34) : 0;
-    plate(b, x - S(3), c->y - S(3), c->w + S(6), c->h + S(6), 0x000000);
-    plate(b, x, c->y, c->w, c->h, PLATE);
-    plate(b, x, c->y, S(8), c->h, c->c);
-    if (tail) {
-        plate(b, x + c->w - tail, c->y, tail, c->h, c->c2);
-        letters(b, o->big, x + c->w - tail + S(17), cy + tall(o->big) / 2, c->d, DEEP, c->c2);
+static void free_letters(const race_t *o, const brush *b, int x, int y, const char *t, uint32_t c) {   // no plate: a thin black edge round every letter
+    const int e = S(2);
+    for (int k = 0; k < 8; k++) {
+        static const int8_t D[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+        letters(b, o->big, x + D[k][0] * e, y + D[k][1] * e, t, 0, 0);
     }
-    letters(b, o->mid, x + S(24), cy + tall(o->mid) / 2, c->a, c->c, PLATE);
-    if (c->b[0])
-        letters(b, o->big, x + S(40) + long_(o->mid, c->a), cy + tall(o->big) / 2, c->b, INK, PLATE);
+    letters(b, o->big, x, y, t, c, 0);
 }
 static void draw_cb(lv_event_t *e) {
     const race_t *o = (const race_t *)lv_event_get_target(e);
     lv_draw_ctx_t *dc = lv_event_get_draw_ctx(e);
-    if (!dc || !dc->buf || !dc->clip_area || !dc->buf_area)
+    if (!dc || !dc->buf || !dc->clip_area || !dc->buf_area || !o->now.a[0])
         return;
-    const lv_area_t *a = dc->buf_area, *c = dc->clip_area;
-    lv_area_t me;
-    lv_obj_get_coords(&o->base, &me);
-    brush b = {(lv_color_t *)dc->buf, LV_MAX(LV_MAX(a->x1, c->x1), me.x1), LV_MAX(LV_MAX(a->y1, c->y1), me.y1), LV_MIN(LV_MIN(a->x2, c->x2), me.x2), LV_MIN(LV_MIN(a->y2, c->y2), me.y2), a->x2 - a->x1 + 1};
+    const lv_area_t *a = dc->buf_area, *c = dc->clip_area, *m = &o->box;
+    brush b = {(lv_color_t *)dc->buf, LV_MAX(LV_MAX(a->x1, c->x1), m->x1), LV_MAX(LV_MAX(a->y1, c->y1), m->y1), LV_MIN(LV_MIN(a->x2, c->x2), m->x2), LV_MIN(LV_MIN(a->y2, c->y2), m->y2), a->x2 - a->x1 + 1};
     if (b.x0 > b.x1 || b.y0 > b.y1)
         return;
     b.p += (ptrdiff_t)(b.y0 - a->y1) * b.w + (b.x0 - a->x1);
     const look *k = &o->now;
-    const int cx = o->W / 2;
-    if (k->clock && b.y0 <= o->box[0].y2) {
-        const int w = S(264), h = S(60), y = S(12), x = cx - w / 2;
-        plate(&b, x - S(3) - S(16) / LEAN, y - S(3), w + S(6), h + S(38), 0x000000);
-        plate(&b, x, y, w, h, PLATE);
-        letters(&b, o->huge, cx - long_(o->huge, k->t) / 2, y + h / 2 + tall(o->huge) / 2, k->t, k->tc, PLATE);
-        const int by = y + h + S(3), n = k->nseg, gap = S(3);
-        if (n > 0) {
-            const int each = (w - gap * (n - 1)) / n;
-            for (int i = 0; i < n; i++)
-                plate(&b, x - S(6) + i * (each + gap), by, i == n - 1 ? w - (each + gap) * (n - 1) : each, S(8), seg_ink(k->seg[i]));
-        } else
-            plate(&b, x - S(6), by, w, S(8), seg_ink(SEG_WAIT));
-        plate(&b, x - S(10), by + S(11), w, S(20), DEEP);
-        letters(&b, o->small, x + S(2), by + S(21) + tall(o->small) / 2, k->lap, INK, DEEP);
-        letters(&b, o->small, x + w - S(20) - long_(o->small, k->best), by + S(21) + tall(o->small) / 2, k->best, FAINT, DEEP);
-    }
-    draw_card(o, &b, &k->pop);
-    draw_card(o, &b, &k->say);
-    if (k->say.on && k->fill > 0)
-        plate(&b, k->say.x + S(8) - S(6), k->say.y + k->say.h - S(6), (k->say.w - S(8)) * k->fill / 100, S(6), C_GRN);
-    if (k->board) {
-        const int w = S(560), rh = S(44), x = cx - w / 2, y = o->box[3].y1 + S(3);
-        const int h = S(70) + rh * k->rows + S(40);
-        plate(&b, x - S(3), y - S(3), w + S(6), h + S(6), 0x000000), plate(&b, x, y, w, h, PLATE);
-        const int off = (h / 2 - S(28)) / LEAN;
-        letters(&b, o->big, x + off + S(24), y + S(34) + tall(o->big) / 2, k->title, C_YEL, PLATE);
-        for (int i = 0; i < k->rows; i++) {
-            const int ry = y + S(66) + i * rh, rx = x + (h / 2 - (ry - y) - rh / 2) / LEAN, base = ry + rh / 2 + tall(o->mid) / 2;
-            const uint32_t bg = i == k->mine ? 0x2A2140 : i & 1 ? 0x1A1D23 : PLATE;
-            plate(&b, rx + S(14), ry + S(2), w - S(28), rh - S(4), bg);
-            letters(&b, o->mid, rx + S(32), base, k->row[i][0], k->rowc[i], bg);
-            letters(&b, o->mid, rx + S(110), base, k->row[i][1], INK, bg);
-            letters(&b, o->big, rx + w - S(40) - long_(o->big, k->row[i][2]), ry + rh / 2 + tall(o->big) / 2, k->row[i][2], INK, bg);
-        }
-        letters(&b, o->small, x - off + S(24) + S(4), y + h - S(18) + tall(o->small) / 2, k->foot, FAINT, PLATE);
-    }
+    const int gap = k->d[0] ? S(16) : 0, w = long_(o->big, k->a) + gap + long_(o->big, k->d), x = (o->W - w) / 2, y = S(698) + k->dy;
+    free_letters(o, &b, x, y, k->a, k->c);
+    if (k->d[0])
+        free_letters(o, &b, x + long_(o->big, k->a) + gap, y, k->d, k->c2);
 }
 lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s) {
-    LV_FONT_DECLARE(fr0g_tbi_46); LV_FONT_DECLARE(fr0g_tbi_69); LV_FONT_DECLARE(fr0g_tbi_30); LV_FONT_DECLARE(fr0g_tbi_20); LV_FONT_DECLARE(fr0g_tbi_16); LV_FONT_DECLARE(fr0g_tbi_24);
+    LV_FONT_DECLARE(fr0g_tbi_46); LV_FONT_DECLARE(fr0g_tbi_30);
     lv_obj_t *q = lv_obj_class_create_obj(&race_class, parent);
     if (!q)
         return NULL;
     lv_obj_class_init_obj(q);
     race_t *o = (race_t *)q;
-    const bool f = s >= 1.25f;
     o->W = w, o->H = h, o->s = s;
-    o->huge = f ? &fr0g_tbi_69 : &fr0g_tbi_46, o->big = f ? &fr0g_tbi_46 : &fr0g_tbi_30, o->mid = f ? &fr0g_tbi_30 : &fr0g_tbi_20, o->small = f ? &fr0g_tbi_24 : &fr0g_tbi_16;
+    o->big = s >= 1.25f ? &fr0g_tbi_46 : &fr0g_tbi_30;
     lv_obj_remove_style_all(q);
     lv_obj_clear_flag(q, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(q, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_size(q, w, h), lv_obj_set_pos(q, 0, 0);
-    o->box[0] = (lv_area_t){w / 2 - S(160), S(6), w / 2 + S(160), S(114)};
-    o->box[1] = (lv_area_t){w / 2 - S(330), S(122), w / 2 + S(330), S(196)};
-    o->box[2] = (lv_area_t){w / 2 - S(330), S(200), w / 2 + S(330), S(270)};
-    o->box[3] = (lv_area_t){w / 2 - S(330), S(130), w / 2 + S(330), S(560)};
+    o->box = (lv_area_t){w / 2 - S(200), S(662), w / 2 + S(200), S(712)};
     lv_obj_add_event_cb(q, draw_cb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(q, LV_OBJ_FLAG_HIDDEN);
     return q;
 }
-static void centred(const race_t *o, card *c, int y, int h) {
-    const int tail = c->d[0] ? long_(o->big, c->d) + S(34) : 0;
-    c->on = true, c->h = h, c->y = y;
-    c->w = S(24) + long_(o->mid, c->a) + (c->b[0] ? S(16) + long_(o->big, c->b) : 0) + S(24) + tail;
-    c->x = o->W / 2 - c->w / 2;
-}
-static void delta_text(char *t, size_t n, int32_t d, bool fine) {
+static void delta_text(char *t, size_t n, int32_t d) {
     const uint32_t a = (uint32_t)(d < 0 ? -d : d);
-    if (fine) {
-        snprintf(t, n, "%c%u.%03u", d < 0 ? '-' : '+', (unsigned)(a / 1000), (unsigned)(a % 1000));
-        return;
-    }
     snprintf(t, n, "%c%u.%02u", d < 0 ? '-' : '+', (unsigned)(a / 1000), (unsigned)(a % 1000 / 10));
 }
-static float ease(float x) { return x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) * (1 - x) * (1 - x); }
-static bool board_up;
-bool fr0g_race_board(void) { return board_up; }
+static uint32_t good_bad(const rc_event *e) { return e->purple || e->best ? C_PUR : e->known ? e->delta <= 0 ? C_GRN : C_RED : INK; }
+bool fr0g_race_board(void) { return false; }   // the best laps are in the menu, the last and the best one in the side bar
 int fr0g_race_covers(int16_t b[2][4]) {
     memcpy(b, covers, sizeof covers);
     return 2;
 }
-static uint8_t seg_was[RC_CPS + 1];
-static void events(const rc_race *r, const rc_event *e) {   // the row of parts under the clock
-    if (e->what == RE_START || e->what == RE_LAP)
-        memset(seg_was, 0, sizeof seg_was);
-    const int k = e->k - 1;
-    if (k < 0 || k > RC_CPS)
+static rc_race r;             // as it is now, for the HUD's thread
+static uint32_t ev_seq, ev_ms, ev_n;
+static void take(uint32_t ms) {   // what has happened since the last picture: into the log
+    pthread_mutex_lock(&mx);
+    r = R;
+    pthread_mutex_unlock(&mx);
+    const rc_event *e = &r.ev;
+    if (e->seq == ev_seq)
         return;
-    if (e->what == RE_COURSE)
-        seg_was[k] = SEG_DONE;
-    else if (e->what == RE_SPLIT)
-        seg_was[k] = e->purple ? SEG_BEST : !e->known ? SEG_DONE : e->delta <= 0 ? SEG_GOOD : SEG_BAD;
+    ev_seq = e->seq, ev_ms = ms, ev_n++;
+    char n[16], v[24], d[12];
+    time_text(v, sizeof v, e->split, e->what == RE_LAP ? 3 : 2);
+    if (e->what == RE_START)
+        fr0g_log_c(ms, "START", "", lv_color_hex(C_GRN));
+    else if (e->what == RE_UNDO)
+        fr0g_log_c(ms, "START", "TAKEN BACK", lv_color_hex(C_YEL));
     else if (e->what == RE_MISSED)
-        for (int i = k; i < r->next - 1 && i <= RC_CPS; i++)
-            seg_was[i] = i < r->next - 2 ? SEG_MISS : SEG_DONE;
+        snprintf(n, sizeof n, "CP %d", e->k), fr0g_log_c(ms, n, "MISSED", lv_color_hex(C_RED));
+    else if (e->what == RE_COURSE)
+        snprintf(n, sizeof n, "NEW CP %d", e->k), fr0g_log_c(ms, n, v, lv_color_hex(C_CYA));
+    else if (e->what == RE_LAP)
+        snprintf(n, sizeof n, "LAP %d", e->k), fr0g_log_c(ms, n, v, lv_color_hex(good_bad(e)));
+    else if (e->what == RE_SPLIT) {
+        if (e->known)
+            delta_text(d, sizeof d, e->delta), snprintf(v, sizeof v, "%s", d);
+        snprintf(n, sizeof n, "CP %d", e->k), fr0g_log_c(ms, n, v, lv_color_hex(good_bad(e)));
+    }
+}
+bool fr0g_race_bar(uint32_t ms, bool armed, fr0g_race_bar_t *b) {
+    memset(b, 0, sizeof *b);
+    if (!fr0g_racing() || !loaded)
+        return false;
+    take(ms);
+    const rc_event *e = &r.ev;
+    const bool lap_now = e->what == RE_LAP && ev_n && ms - ev_ms < 1500;   // the lap's own time stands still for a moment, then the next one is running
+    b->clock = lap_now ? e->split : r.state == RC_RUN && armed ? rc_lap_ms(&r, ar_now_us()) : r.last_lap;
+    b->ink = lap_now ? good_bad(e) : INK;
+    b->run = r.state == RC_RUN && armed;
+    if (r.state == RC_RUN)
+        r.learning ? snprintf(b->head, sizeof b->head, "NEW COURSE") : r.laps ? snprintf(b->head, sizeof b->head, "LAP %d/%d", r.lap + 1, r.laps) : snprintf(b->head, sizeof b->head, "LAP %d", r.lap + 1);
+    else
+        snprintf(b->head, sizeof b->head, r.state == RC_END ? "FINISHED" : "RACE");
+    static const char *const L[4] = {"NEXT", "SPLIT", "LAST", "BEST"};
+    for (int i = 0; i < 4; i++)
+        snprintf(b->l[i], sizeof b->l[i], "%s", L[i]), snprintf(b->v[i], sizeof b->v[i], "-"), b->c[i] = INK;
+    if (r.state != RC_RUN)
+        snprintf(b->v[0], sizeof b->v[0], "START %d", RC_START), b->c[0] = C_YEL;
+    else if (r.learning)
+        snprintf(b->v[0], sizeof b->v[0], "ANY / %d", RC_FINISH), b->c[0] = C_CYA;
+    else if (r.next > r.c.n)
+        snprintf(b->v[0], sizeof b->v[0], "FINISH %d", r.c.end);
+    else
+        snprintf(b->v[0], sizeof b->v[0], "CP %d OF %d", r.next, r.c.n);
+    static int32_t delta;
+    static uint32_t dc, of;
+    if (of != ev_seq && (e->what == RE_SPLIT || e->what == RE_LAP) && e->known)
+        delta = e->delta, dc = good_bad(e), of = ev_seq;
+    if (of)
+        delta_text(b->v[1], sizeof b->v[1], delta), b->c[1] = dc;
+    if (r.last_lap)
+        time_text(b->v[2], sizeof b->v[2], r.last_lap, 2);
+    if (r.c.top[0].ms)
+        time_text(b->v[3], sizeof b->v[3], r.c.top[0].ms, 2), b->c[3] = C_PUR;
+    return true;
 }
 void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
     race_t *o = (race_t *)q;
@@ -286,115 +262,35 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
     if (lv_obj_has_flag(q, LV_OBJ_FLAG_HIDDEN) == on)
         on ? lv_obj_clear_flag(q, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(q, LV_OBJ_FLAG_HIDDEN);
     if (!on) {
-        board_up = false, memset(covers, 0, sizeof covers);
+        memset(covers, 0, sizeof covers);
         return;
     }
-    static rc_race r;
-    static uint32_t seq, ev_ms, ev_n, down_ms, up_ms;
-    pthread_mutex_lock(&mx);
-    r = R;
-    pthread_mutex_unlock(&mx);
-    const uint64_t now = ar_now_us();
-    if (r.ev.seq != seq)
-        seq = r.ev.seq, ev_ms = ms, ev_n++, events(&r, &r.ev);
-    if (armed)
-        up_ms = up_ms ? up_ms : ms | 1, down_ms = 0;
-    else
-        down_ms = down_ms ? down_ms : ms | 1, up_ms = 0;
+    take(ms);
     look k;
     memset(&k, 0, sizeof k);
-    k.mine = -1;
     static const uint32_t STAY[3] = {1500, 2500, 4000};
     const rc_event *e = &r.ev;
-    const uint32_t age = ev_n ? ms - ev_ms : 1000000, stay = e->what == RE_LAP ? 4000 : e->what == RE_START ? 1100 : STAY[fr0g_menu_v(MN_POPUP) % 3];
-    // the clock
-    if (armed) {
-        k.clock = true;
-        const bool lap_now = e->what == RE_LAP && age < 1200;   // the lap's own time stands still for a moment, then the next one is running
-        const uint32_t t = lap_now ? e->split : r.state == RC_RUN ? rc_lap_ms(&r, now) : r.last_lap;
-        time_text(k.t, sizeof k.t, t, 2);
-        k.tc = lap_now ? e->best ? C_PUR : e->known && e->delta <= 0 ? C_GRN : C_YEL : r.state != RC_IDLE ? INK : FAINT;
-        if (r.state == RC_RUN)
-            r.learning ? snprintf(k.lap, sizeof k.lap, "NEW COURSE") : r.laps ? snprintf(k.lap, sizeof k.lap, "LAP %d/%d", r.lap + 1, r.laps) : snprintf(k.lap, sizeof k.lap, "LAP %d", r.lap + 1);
-        else
-            snprintf(k.lap, sizeof k.lap, r.state == RC_IDLE ? "READY" : "FINISH");
-        if (r.c.top[0].ms) {
-            char b[16];
-            time_text(b, sizeof b, r.c.top[0].ms, 2);
-            snprintf(k.best, sizeof k.best, "BEST %s", b);
-        }
-        k.nseg = r.learning ? r.c.n + 1 : r.c.n + 1;
-        for (int i = 0; i < k.nseg && i <= RC_CPS; i++)
-            k.seg[i] = seg_was[i] ? seg_was[i] : r.state == RC_RUN && i == r.next - 1 ? SEG_NEXT : SEG_WAIT;
-    }
-    // what just happened: in from the left in a tenth of a second and out to the right
-    if (armed && age < stay && e->what != RE_NONE) {
-        card *c = &k.pop;
+    const uint32_t age = ev_n ? ms - ev_ms : 1000000, stay = e->what == RE_LAP ? 4000 : e->what == RE_START ? 1000 : STAY[fr0g_menu_v(MN_POPUP) % 3];
+    if (age < stay && (armed || e->what == RE_LAP)) {
         if (e->what == RE_START)
-            snprintf(c->a, sizeof c->a, "GO"), c->c = C_GRN;
+            snprintf(k.a, sizeof k.a, "GO"), k.c = C_GRN;
         else if (e->what == RE_MISSED)
-            snprintf(c->a, sizeof c->a, "MISSED"), snprintf(c->b, sizeof c->b, "CP %d", e->k), c->c = C_RED;
-        else {
-            snprintf(c->a, sizeof c->a, e->what == RE_LAP ? "LAP %d" : "CP %d", e->k);
-            time_text(c->b, sizeof c->b, e->split, e->what == RE_LAP ? 3 : 2);
-            c->c = e->purple || e->best ? C_PUR : e->known ? e->delta <= 0 ? C_GRN : C_RED : INK, c->c2 = c->c;
+            snprintf(k.a, sizeof k.a, "MISSED %d", e->k), k.c = C_RED;
+        else if (e->what == RE_SPLIT || e->what == RE_COURSE || e->what == RE_LAP) {
+            time_text(k.a, sizeof k.a, e->split, e->what == RE_LAP ? 3 : 2), k.c = e->best ? C_PUR : INK;
             if (e->known)
-                delta_text(c->d, sizeof c->d, e->delta, e->what == RE_LAP), c->c2 = e->delta <= 0 ? e->best || e->purple ? C_PUR : C_GRN : C_RED;
-            else if (e->what == RE_LAP)
-                snprintf(c->d, sizeof c->d, e->place < 0 ? "NO TIME" : "BEST"), c->c2 = e->place < 0 ? C_RED : C_PUR;
-            else if (e->what == RE_COURSE)
-                snprintf(c->d, sizeof c->d, "NEW"), c->c2 = C_CYA, c->c = C_CYA;
+                delta_text(k.d, sizeof k.d, e->delta), k.c2 = good_bad(e);
         }
-        centred(o, c, S(130), S(54));
-        const float in = ease((float)age / 130), out = ease((float)(int32_t)(age - (stay - 130)) / 130);
-        c->dx = -(int)((1 - in) * S(120)) + (int)(out * S(120));
+        const float x = (float)age / 120;   // up from below in a tenth of a second
+        k.dy = x < 1 ? (int)((1 - x) * (1 - x) * S(14)) : 0;
     }
-    // and what to do next
-    if (armed && r.state != RC_RUN) {
-        card *c = &k.say;
-        if (r.near_at && now - r.near_at < 1500000)
-            snprintf(c->a, sizeof c->a, "START"), snprintf(c->b, sizeof c->b, "FLY PAST IT"), c->c = C_GRN, k.fill = (int)((4.5f - r.near_m) / 4.0f * 100);
-        else if ((r.state == RC_IDLE && ms - up_ms < 9000) || (r.state != RC_IDLE && age > stay && age < 9000))
-            snprintf(c->a, sizeof c->a, r.state == RC_IDLE ? "FLY TO THE START  (SHEET %d)" : "BACK TO THE START  (SHEET %d)", RC_START), c->c = C_YEL;
-        if (c->a[0])
-            centred(o, c, S(206), S(50)), k.fill = k.fill > 100 ? 100 : k.fill;
-        const int m = k.fill - k.fill % 4;
-        k.fill = c->a[0] ? m : 0;
+    if (memcmp(&k, &o->now, sizeof k)) {
+        o->now = k;
+        lv_obj_invalidate_area(q, &o->box);
     }
-    // back on the ground: the times
-    board_up = !armed && r.c.top[0].ms && down_ms && ms - down_ms > 700 && ms - down_ms < 45000 && ev_n && !fr0g_menu_open() && r.lap > 0;
-    if (board_up) {
-        k.board = true;
-        snprintf(k.title, sizeof k.title, "BEST LAPS");
-        for (int i = 0; i < RC_TOP && r.c.top[i].ms; i++, k.rows++) {
-            snprintf(k.row[i][0], 20, "%d", i + 1), snprintf(k.row[i][1], 20, "%s", r.c.top[i].quad), time_text(k.row[i][2], 20, r.c.top[i].ms, 3);
-            k.rowc[i] = i ? FAINT : C_PUR;
-            if (r.c.top[i].ms == r.last_lap && k.mine < 0)
-                k.mine = i;
-        }
-        char a[20], b[20] = "";
-        time_text(a, sizeof a, r.last_lap, 3);
-        fr0g_race_line(6, b, sizeof b);
-        snprintf(k.foot, sizeof k.foot, "LAST %s    BEST PARTS %s", a, b);
-    }
-    // only what is different is drawn again
-    const look *w = &o->now;
-    const bool d0 = k.clock != w->clock || strcmp(k.t, w->t) || strcmp(k.lap, w->lap) || strcmp(k.best, w->best) || k.tc != w->tc || k.nseg != w->nseg || memcmp(k.seg, w->seg, sizeof k.seg);
-    const bool rest = k.clock != w->clock || strcmp(k.lap, w->lap) || strcmp(k.best, w->best) || k.nseg != w->nseg || memcmp(k.seg, w->seg, sizeof k.seg);
-    const bool d1 = memcmp(&k.pop, &w->pop, sizeof k.pop) != 0, d2 = memcmp(&k.say, &w->say, sizeof k.say) != 0 || k.fill != w->fill;
-    const bool d3 = k.board != w->board || k.rows != w->rows || memcmp(k.row, w->row, sizeof k.row) || strcmp(k.foot, w->foot);
-    lv_area_t clk = o->box[0];
-    if (!rest)
-        clk.y2 = S(12) + S(60), clk.x1 = o->W / 2 - S(110), clk.x2 = o->W / 2 + S(110);
-    o->now = k;
-    if (d0) lv_obj_invalidate_area(q, &clk);
-    if (d1) lv_obj_invalidate_area(q, &o->box[1]);
-    if (d2) lv_obj_invalidate_area(q, &o->box[2]);
-    if (d3) lv_obj_invalidate_area(q, &o->box[3]);
-    const float z = 1280.0f / (float)o->W;
-    const lv_area_t *v[2] = {k.clock ? &o->box[0] : NULL, k.pop.on ? &o->box[1] : k.say.on ? &o->box[2] : NULL};
-    for (int i = 0; i < 2; i++) {
-        const int16_t c[4] = {v[i] ? (int16_t)((float)v[i]->x1 * z) : 0, v[i] ? (int16_t)((float)v[i]->y1 * z) : 0, v[i] ? (int16_t)((float)v[i]->x2 * z) : 0, v[i] ? (int16_t)((float)v[i]->y2 * z) : 0};
-        memcpy(covers[i], c, sizeof c);
+    memset(covers, 0, sizeof covers);
+    if (k.a[0]) {
+        const float z = 1280.0f / (float)o->W;
+        covers[0][0] = (int16_t)((float)o->box.x1 * z), covers[0][1] = (int16_t)((float)o->box.y1 * z), covers[0][2] = (int16_t)((float)o->box.x2 * z), covers[0][3] = (int16_t)((float)o->box.y2 * z);
     }
 }

@@ -142,7 +142,7 @@ void fr0g_events(uint32_t ms, bool armed) {
     }
     // ---- the recording: nothing is worse than flying the best line of the day without it
     if (armed && !rec_said && ms - arm_ms > 5000)
-        rec_said = true, FG.rec ? (void)0 : now_(ms, BAD, "RECORDER", "NOT ROLLING");
+        rec_said = true, FG.rec ? (void)0 : now_(ms, BAD, "NO RECORDING", "%s", "");
     if (FG.rec != rec) {
         rec = FG.rec;
         say(ms, rec ? GOOD : TECH, "RECORDER", rec ? "ROLLING" : "STOPPED");
@@ -156,11 +156,11 @@ void fr0g_events(uint32_t ms, bool armed) {
     const int age = fr0g_quad_age();
     if (armed && age > 1200) {
         if (!gap)
-            now_(ms, CARE, "TELEMETRY", "LOST"), gap_t = ms - (uint32_t)age;
+            now_(ms, CARE, "TLM", "LOST"), gap_t = ms - (uint32_t)age;
         gap = age;
     } else if (gap && age >= 0 && age < 400) {
         const int g = (int)((ms - gap_t) / 100);
-        now_(ms, GOOD, "TELEMETRY", "BACK %d.%dS", g / 10, g % 10);
+        now_(ms, GOOD, "TLM", "BACK %d.%dS", g / 10, g % 10);
         gap = 0;
     }
     was = armed;
@@ -209,7 +209,7 @@ void fr0g_events(uint32_t ms, bool armed) {
             w = bal[i] > bal[w] ? i : w;
         const float more = bal_n > 150 ? bal[w] / (float)bal_n * 400 - 100 : 0;   // per cent above the four's average
         if (more >= 8 && !heavy_known)
-            heavy_known = chat(ms, &t[T_BAL], 60000, more >= 15 ? CARE : TECH, "MOTOR LOAD", "M%d +%d%%", w + 1, (int)(more + .5f));
+            heavy_known = chat(ms, &t[T_BAL], 60000, more >= 15 ? CARE : TECH, "LOAD", "M%d +%d%%", w + 1, (int)(more + .5f));
         bal_n = 0, bal_t = ms, memset(bal, 0, sizeof(bal));
     }
     // ---- the pack: how far it drops when it is asked for a lot, and from that what is in its way inside

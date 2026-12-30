@@ -11,7 +11,7 @@ static void tell(rc_race *r, rc_what w, uint64_t t) {
     r->ev.seq = s, r->ev.what = w, r->ev.at = (uint32_t)(t / 1000);
 }
 void rc_reset(rc_race *r) {
-    r->state = RC_IDLE, r->next = r->lap = 0, r->last_id = -1, r->near_at = 0, r->last_t = 0, r->last_lap = 0;
+    r->state = RC_IDLE, r->next = r->lap = 0, r->last_id = -1, r->near_at = 0, r->last_t = 0, r->last_lap = 0, r->was.t = 0;
     memset(r->t, 0, sizeof r->t);
     for (int i = 0; i < 4; i++) r->t[i].id = -1;
     r->learning = !r->c.end;
@@ -132,6 +132,7 @@ static void line_through(rc_track *k, uint64_t back) {
     k->miss = len(p);
     if (k->miss > RC_NEAR || (dt > .1f && len(at) > 2.4f)) return;   /* too far off to know that you'll go on like that */
     k->due = z->t + (int64_t)(dt * US);
+    k->left = sqrtf(vv) * dt, k->side = sqrtf((v[0] * v[0] + v[1] * v[1]) / vv);
 }
 /* a long look back is steadier; in a tight turn only the last bit points the right way */
 static void work_out(rc_track *k) {
@@ -167,18 +168,43 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     work_out(k);
     if (id == RC_START && d < 4.5f) r->near_m = d, r->near_at = t;
 }
+#define RC_GONE 250000     /* out of sight for so long: he is past it */
+#define RC_BACK 1200000    /* and seen again within this: he wasn't */
+static void keep(rc_race *r) {
+    r->was.state = r->state, r->was.c = r->c, r->was.learning = r->learning, r->was.fair = r->fair, r->was.dirty = r->dirty, r->was.next = r->next, r->was.lap = r->lap;
+    r->was.lap_at = r->lap_at, r->was.part_at = r->part_at, r->was.idle_at = r->idle_at, memcpy(r->was.split, r->split, sizeof r->split), r->was.last_lap = r->last_lap;
+}
+static void undo(rc_race *r, uint64_t now) {
+    r->state = r->was.state, r->c = r->was.c, r->learning = r->was.learning, r->fair = r->was.fair, r->dirty = r->was.dirty || r->dirty, r->next = r->was.next, r->lap = r->was.lap;
+    r->lap_at = r->was.lap_at, r->part_at = r->was.part_at, r->idle_at = r->was.idle_at, memcpy(r->split, r->was.split, sizeof r->split), r->last_lap = r->was.last_lap;
+    r->last_id = -1, r->was.t = 0;
+    for (int i = 0; i < 4; i++) if (r->t[i].id == r->was.id) r->t[i].away = true;
+    tell(r, RE_UNDO, now);
+}
 void rc_step(rc_race *r, uint64_t now) {
     rc_track *first = NULL;
+    bool seen = false;
     for (int i = 0; i < 4; i++) {
         rc_track *k = &r->t[i];
         if (k->id < 0 || !k->n) continue;
-        if (k->due && k->away && now >= k->due && (!first || k->due < first->due)) first = k;
-        if (now - k->l[k->n - 1].t > 1500000 && !k->due) k->n = 0;
+        const rc_look *z = &k->l[k->n - 1];
+        if (r->was.t && k->id == r->was.id && k->n >= 5 && z->t > r->was.t + 100000 && z->t - r->was.t < RC_BACK && z->c[2] > .3f) { undo(r, now); return; }   /* still in front of him */
+        if (k->due && k->away) {
+            const bool watched = z->t > k->due + 60000;                           /* seen going away: along a wall it is past; straight back it was never reached */
+            const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
+            if (watched ? k->side > .7f : gone && k->left < .85f) { if (!first || k->due < first->due) first = k, seen = watched; }
+            else if (gone) k->due = 0;                                            /* lost from too far off to know */
+        }
+        if (now - z->t > 1500000 && !k->due) k->n = 0;
     }
     if (first) {
         const uint64_t t = first->due;
         first->due = 0, first->away = false, first->n = 0;
-        if (first->id != r->last_id || t > r->last_t + 1200000) passed(r, first->id, t);
+        if (first->id != r->last_id || t > r->last_t + 1200000) {
+            const uint32_t seq = r->ev.seq;
+            keep(r), passed(r, first->id, t);
+            r->was.id = first->id, r->was.t = r->ev.seq != seq && !seen ? t : 0;
+        }
     }
     if (r->state == RC_RUN && now - r->idle_at > 180000000u) rc_reset(r);   /* three minutes without a checkpoint: he has gone to do something else */
 }

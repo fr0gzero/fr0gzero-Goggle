@@ -96,7 +96,7 @@ typedef struct {
     lv_obj_t *root, *name, *model, *tally, *thr, *thr_p, *gbig, *gbig_u;
     lv_obj_t *gval, *gpk, *gch, *grec, *gdot, *gbat, *gclk;
     lv_obj_t *quad_l;   // 6.7: the power cluster's QUAD label - says LAND NOW when the pack is done
-    lv_obj_t *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
+    lv_obj_t *tim_l, *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
     lv_obj_t *logt[AX_LOG], *loge[AX_LOG], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
     lv_obj_t *lnk_l[3], *lnk_v[3];   // 6.9: live radio link, between the log and the specs
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
@@ -2008,7 +2008,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
     u->gclk = rlab(Lc, t11, AX_DIM, iw, S(694), S(50));
 
     // ---- right: systems. Rows share one rule: label left, value right on the same baseline, unit small
-    txt(Rc, lb, AX_DIM, 0, S(10), "FLIGHT");
+    u->tim_l = txt(Rc, lb, AX_DIM, 0, S(10), "FLIGHT");
     odo_make(&u->tim, Rc, i34, AX_DIM, 0, S(57), S(116), false, true);
     u->tim_t = txt(Rc, i20, AX_DIM, 0, by(i20, S(57)), "");
     chip_make(&u->chip[0], Rc, 0, S(64), S(52), S(16), t11);
@@ -2730,6 +2730,13 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
     snprintf(gpk, sizeof(gpk), "PK %d.%d", F3.peak_g10 / 10, F3.peak_g10 % 10);
     snprintf(tim, sizeof(tim), "%d:%02d", D.tenths / 600, (D.tenths / 10) % 60);
     snprintf(timt, sizeof(timt), ".%d", D.tenths % 10);
+    fr0g_race_bar_t race;   // racing: the lap instead of the flight, and the race where the parts are
+    const bool racing = fr0g_race_bar(ms, armed, &race);
+    const int tenths = racing ? (int)(race.clock / 100) : D.tenths;
+    if (racing) {
+        snprintf(tim, sizeof(tim), "%d:%02d", tenths / 600, (tenths / 10) % 60);
+        snprintf(timt, sizeof(timt), ".%02d", (int)(race.clock / 10 % 100));
+    }
     {   // cell: the smoothed value with a little hysteresis, so the last digit doesn't chatter
         static int cv_shown = -1;
         const float cvs = fr0g_batt_cv();
@@ -2906,7 +2913,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         set_txt(u->gclk, FG.clock);
 
         // flight time: dim while the clock is stopped, white while it runs
-        odo_col(&u->tim, armed ? AX_INK : AX_DIM);
+        set_txt(u->tim_l, racing ? race.head : "FLIGHT");
+        odo_col(&u->tim, racing ? lv_color_hex(race.ink) : armed ? AX_INK : AX_DIM);
         odo_set(&u->tim, tim, ms);
         set_tc(u->tim_t, armed ? AX_DIM : AX_LINE);
         set_txt(u->tim_t, timt);
@@ -3104,8 +3112,9 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             (void)l3;
         }
         for (int i = 0; i < 4; i++) {
-            set_txt(u->spec_l[i], i < sn ? sl[i] : "");
-            set_txt(u->spec_v[i], i < sn ? sv[i] : "");
+            set_txt(u->spec_l[i], racing ? race.l[i] : i < sn ? sl[i] : "");
+            set_txt(u->spec_v[i], racing ? race.v[i] : i < sn ? sv[i] : "");
+            set_tc(u->spec_v[i], racing ? lv_color_hex(race.c[i]) : AX_DIM);
         }
         if (!own_bars)
             gimbal_draw(&u->gm[0]), gimbal_draw(&u->gm[1]);
@@ -3380,7 +3389,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             }
             liv_in_t li = {.on = liv_on, .armed = armed, .crash = crash, .air = air, .bt_on = bt_on, .rc = rc,
                            .thr = thr_s, .g = g_s, .tim = tim, .cell = cell, .mode = mode, .lq = D.lq, .vlq = an ? -1 : FG.vlq,
-                           .temp = core_c, .beat = hb_a, .beat_k = hb_k, .hide_apex = own_bars, .tenths = D.tenths,
+                           .temp = core_c, .beat = hb_a, .beat_k = hb_k, .hide_apex = own_bars, .tenths = tenths,
                            .gpk10 = F3.peak_g10, .da10 = (int)lrintf(da_s), .mah = D.mah, .dbm = D.rssi_dbm, .vtx8 = an ? 0 : FG.vtx_temp,
                            .ch = FG.ch, .gbat = FG.gbat, .clock = FG.clock, .model = model, .spec1 = spec1,
                            .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}, .hg = h_g, .hc = h_cell};
@@ -3429,7 +3438,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             if (arc_on) {
                 cab_in_t ci = {.thr = (int)lrintf(clampf(thr_s / 100.0f) * 100), .thr_pk = (int)lrintf(spr_thr_pk * 100), .punch = thr_punch > 0.5f,
                                .g10 = D.g10, .gpk10 = F3.peak_g10, .cv = fr0g_batt_cv() > 0 ? fr0g_batt_cv() : D.cv / 100.0f, .mah = D.mah,
-                               .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = D.tenths,
+                               .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = tenths,
                                .rec = FG.rec, .armed = armed, .crash = crash, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .air = air,
                                .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C, .recovered = rec_ms,
                                .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f), .name = cn,
