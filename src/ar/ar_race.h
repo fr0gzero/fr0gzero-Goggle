@@ -36,6 +36,8 @@ typedef struct {
     int id, n, odd;        /* a sheet in view, or that was a moment ago */
     rc_look l[RC_LOOKS];
     uint64_t due;          /* when you pass it, as it looks; 0 = you don't */
+    uint64_t sure, sure_at;   /* the last good answer to that, and when: the very last looks, from the side and half out of the picture, are the worst */
+    bool still;
     float left, side;      /* how far that still was at the last look, metres; and how much of the way goes along the sheet and not at it, 0 to 1 */
     float miss;
     uint64_t at;           /* last seen */

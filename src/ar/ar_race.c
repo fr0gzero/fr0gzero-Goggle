@@ -101,7 +101,7 @@ static void passed(rc_race *r, int id, uint64_t t) {
 static float len(const float *a) { return sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
 /* a straight line through the last looks: how fast, and when it is nearest to 0 0 0 */
 static void line_through(rc_track *k, uint64_t back) {
-    k->due = 0;
+    k->due = 0, k->still = false;
     if (k->n < 4) return;
     const rc_look *z = &k->l[k->n - 1];
     int from = k->n - 1;
@@ -125,7 +125,7 @@ static void line_through(rc_track *k, uint64_t back) {
         }
     }
     const float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-    if (vv < .7f * .7f) return;                        /* hovering in front of it */
+    if (vv < .7f * .7f) { k->still = true; return; }                        /* hovering in front of it */
     const float dt = -(at[0] * v[0] + at[1] * v[1] + at[2] * v[2]) / vv;
     if (dt < -.25f || dt > .75f) return;
     const float p[3] = {at[0] + v[0] * dt, at[1] + v[1] * dt, at[2] + v[2] * dt};
@@ -137,7 +137,12 @@ static void line_through(rc_track *k, uint64_t back) {
 /* a long look back is steadier; in a tight turn only the last bit points the right way */
 static void work_out(rc_track *k) {
     line_through(k, 350000);
+    const bool still = k->still;
     if (!k->due) line_through(k, 180000);
+    const uint64_t now = k->l[k->n - 1].t;
+    if (k->due) k->sure = k->due, k->sure_at = now;
+    else if (k->sure && !still && !k->still && now < k->sure_at + 200000) k->due = k->sure;
+    else k->sure = 0;
 }
 void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     rc_track *k = NULL, *old = &r->t[0];
@@ -152,13 +157,13 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     if (k->n && t <= k->l[k->n - 1].t) return;
     if (t > k->at + 1000000) k->away = true;   /* out of the picture for a second, or far off: it can count again */
     k->at = t;
-    if (k->n && t - k->l[k->n - 1].t > 400000) k->n = 0, k->due = 0;
+    if (k->n && t - k->l[k->n - 1].t > 400000) k->n = 0, k->due = k->sure = 0;
     if (k->n) {   /* a sheet can be read as leaning the other way for a moment: then you seem to jump. That one doesn't count; if it goes on, it was the ones before that were wrong */
         const rc_look *z = &k->l[k->n - 1];
         const float j[3] = {c[0] - z->c[0], c[1] - z->c[1], c[2] - z->c[2]};
         if (len(j) > .16f + 14.f * (float)(t - z->t) / 1e6f) {
             if (++k->odd < 4) return;
-            k->n = 0, k->due = 0;
+            k->n = 0, k->due = k->sure = 0;
         }
         k->odd = 0;
     }
@@ -192,14 +197,14 @@ void rc_step(rc_race *r, uint64_t now) {
         if (k->due && k->away) {
             const bool watched = z->t > k->due + 60000;                           /* seen going away: along a wall it is past; straight back it was never reached */
             const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
-            if (watched ? k->side > .7f : gone && (k->left < .85f || (k->left < 1.4f && k->due < z->t + 300000))) { if (!first || k->due < first->due) first = k, seen = watched; }
-            else if (gone) k->due = 0;                                            /* lost from too far off to know */
+            if (watched ? k->side > .7f : gone && (k->left < 1.0f || (k->left < 1.4f && k->due < z->t + 400000))) { if (!first || k->due < first->due) first = k, seen = watched; }
+            else if (gone) k->due = k->sure = 0;                                            /* lost from too far off to know */
         }
         if (now - z->t > 1500000 && !k->due) k->n = 0;
     }
     if (first) {
         const uint64_t t = first->due;
-        first->due = 0, first->away = false, first->n = 0;
+        first->due = first->sure = 0, first->away = false, first->n = 0;
         if (first->id != r->last_id || t > r->last_t + 1200000) {
             const uint32_t seq = r->ev.seq;
             keep(r), passed(r, first->id, t);
