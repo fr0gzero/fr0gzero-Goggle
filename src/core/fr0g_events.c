@@ -47,7 +47,8 @@ static void now_(uint32_t ms, lv_color_t c, const char *e, const char *f, ...) {
 }
 // only interesting: when nothing else is waiting and its own pause is over. True: it was said
 static bool chat(uint32_t ms, uint32_t *at, uint32_t pause, lv_color_t c, const char *e, const char *f, ...) {
-    if (nq || (chatted && ms - chat_at < CHAT_MS) || (*at && ms - *at < pause))
+    const bool rare = pause <= 10000;   // it only happens if you make it happen: it doesn't wait for the rest
+    if (nq > (rare ? 2 : 0) || (!rare && chatted && ms - chat_at < CHAT_MS) || (*at && ms - *at < pause))
         return false;
     va_list a;
     va_start(a, f), put(ms, 3000, c, e, f, a), va_end(a);
@@ -98,7 +99,7 @@ void fr0g_events(uint32_t ms, bool armed) {
     if (cr != crash) {
         crash = cr;
         if (cr)
-            now_(ms, BAD, "CRASH MODE", "MOTORS OFF");
+            now_(ms, BAD, "CRASH MODE", "%s", "");
     }
     // ---- why it won't arm
     if (!armed && D.wtxt[0] && !tu && !wrn_ignored(D.wtxt) && core_temp(D.wtxt) < 0 && !strstr(D.wtxt, "BAT") && !strstr(D.wtxt, "LAND") && !strstr(D.wtxt, "GRACE") && !strstr(D.wtxt, "BEACON")) {
@@ -183,7 +184,7 @@ void fr0g_events(uint32_t ms, bool armed) {
     const int all = D.mot[0] + D.mot[1] + D.mot[2] + D.mot[3];
     if (peaked(&amps, ms, D.da, 80) && chat(ms, &t[T_AMP], 15000, TECH, "PEAK DRAW", "%d.%dA", amps.top / 10, amps.top % 10))
         amps.said = amps.top;
-    if (peaked(&rpm, ms, all / 4 < 90000 ? all / 4 : 0, 20000) && chat(ms, &t[T_RPM], 20000, TECH, "MOTOR PEAK", "%d.%dK RPM", rpm.top / 1000, rpm.top / 100 % 10))
+    if (peaked(&rpm, ms, all / 4 < 90000 ? all / 4 : 0, 20000) && chat(ms, &t[T_RPM], 20000, TECH, "MOTOR PEAK", "%d.%dK", rpm.top / 1000, rpm.top / 100 % 10))
         rpm.said = rpm.top;
     if (peaked(&load, ms, D.g10 < 60 ? D.g10 : 0, 30) && chat(ms, &t[T_G], 12000, TECH, "G LOAD", "%d.%dG", load.top / 10, load.top % 10))
         load.said = load.top;
