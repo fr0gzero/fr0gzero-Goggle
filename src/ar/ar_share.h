@@ -51,6 +51,7 @@ uint64_t ar_now_us(void);
 #define AR_MONS 32
 #define AR_FRONTS 4
 #define AR_QUADS 8
+#define AR_NAMES 24
 typedef struct {               /* what differs from quad to quad: the camera's lens, and its prop guards in the picture */
     char name[8];
     bool has_lens;
@@ -100,6 +101,8 @@ typedef struct {
     int music;                 /* the level music from DOOM1.WAD, percent; 0 = none */
     bool dvr_music;            /* and whether that is in the recording too */
     int tally;                 /* so many kills in a flight, and Doom's level-complete screen comes up when you disarm; 0 = never */
+    struct { int id; char s[14]; } name[AR_NAMES];   /* "name <sheet> <words>": what a gate is called in a race */
+    int nname;
     bool ok;
 } ar_room;
 bool ar_room_load(ar_room *r, const char *path);

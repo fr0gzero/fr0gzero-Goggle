@@ -1600,6 +1600,8 @@ void fr0g_ar_start(void) {
     plane = calloc(GW * GH, 4), under = calloc(W * H, 4);
     if (!plane || !under)
         return;
+    for (int i = 0; i < room.nname; i++)
+        fr0g_race_name(room.name[i].id, room.name[i].s);
     ag_init(&game, &room.lens, GX0, 0, room.up, room.unit);   // the tracker's picture and the game's have the same pixels
     game.nsee = room.nsee, game.see = (const float (*)[3])room.see, game.see_mask = room.see_mask;
     game.respawn_ms = (uint32_t)room.respawn_ms;

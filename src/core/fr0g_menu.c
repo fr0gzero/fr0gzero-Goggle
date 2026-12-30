@@ -35,7 +35,7 @@ static const struct {
     const char *key, *val[7], *what[4];   // what: one for all of them, or one for each
     uint8_t n, first;
 } OPT[MN_ROWS] = {
-    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "SHEET 80 STARTS IT, SHEET 81 IS THE FINISH"}, 3, MODE_FLY},
+    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "80 IS THE START, 81 THE FINISH, ANY ORDER"}, 3, MODE_FLY},
     [MN_THEME] = {"theme", {"RETRO", "APEX"}, {"HOW THE BARS BESIDE THE PICTURE LOOK. RACING IS APEX"}, 2, THEME_RETRO},
     [MN_MUSIC] = {"doom_music", OFF_ON, {"DOOM'S LEVEL MUSIC"}, 2, 0},
     [MN_SKILL] = {"skill", {"EASY", "NORMAL", "HARD", "NIGHTMARE"}, {"THEY HURT LESS AND SHOOT LESS", "THE WAY IT SHOULD BE", "THEY HURT AND SHOOT MORE, AND COME BACK SOONER", "GOOD LUCK"}, 4, 1},
@@ -45,7 +45,6 @@ static const struct {
     [MN_AMMO] = {"ammo", OFF_ON, {"YOUR GUNS NEVER RUN DRY"}, 2, 0},
     [MN_AUTO] = {"auto", OFF_ON, {"FIRES BY ITSELF AT WHOEVER IS IN YOUR SIGHTS"}, 2, 0},
     [MN_SLIM] = {"slim", {"FULL", "SLIM"}, {"SLIM: STICKS AND WHAT YOU NEED. A SMOOTHER GAME"}, 2, 1},
-    [MN_LAPS] = {"laps", {"ENDLESS", "1", "3", "5", "10"}, {"HOW MANY LAPS A RACE IS"}, 5, 0},
     [MN_RSOUND] = {"race_sound", OFF_ON, {"A BEEP AT EVERY CHECKPOINT"}, 2, 1},
     [MN_POPUP] = {"split", {"1.5 S", "2.5 S", "4 S"}, {"HOW LONG A CHECKPOINT'S TIME STAYS UP"}, 3, 1},
     [MN_CROSS] = {"crosshair", {"OFF", "ON"}, {"THE CROSS IN THE MIDDLE WHEN YOU AREN'T SHOOTING"}, 2, 1},
@@ -147,7 +146,7 @@ static const struct { const char *name; uint8_t up; line_t l[MENU_LINES + 1]; } 
     [PG_HOME] = {"fr0gOS", PG_HOME, {
         {K_OPT, MN_MODE, "MODE", 0},
         {K_PAGE, PG_DOOM, "DOOM", "SKILL, BOSS, CHEATS, MUSIC"},
-        {K_PAGE, PG_RACE, "RACE", "LAPS, TIMES, A NEW COURSE"},
+        {K_PAGE, PG_RACE, "RACE", "TRACKS, TIMES, BEEPS"},
         {K_PAGE, PG_FLIGHT, "FLIGHT", "TIMER AND BATTERY WARNINGS"},
         {K_PAGE, PG_HUD, "HUD", "THEME AND WHAT IS ON SCREEN"},
         {K_PAGE, PG_SCREEN, "SCREEN", "BRIGHTNESS, CONTRAST, COLOUR"},
@@ -156,9 +155,9 @@ static const struct { const char *name; uint8_t up; line_t l[MENU_LINES + 1]; } 
         {K_PAGE, PG_INFO, "STATUS", "CARD SPACE, VOLTS, HEAT, RADIO"}}},
     [PG_DOOM] = {"DOOM", PG_HOME, {BACK, {K_OPT, MN_SKILL, "SKILL", 0}, {K_OPT, MN_BOSS, "BOSS", 0}, {K_OPT, MN_MUSIC, "MUSIC", 0}, {K_OPT, MN_SLIM, "HUD IN A FIGHT", 0}, {K_OPT, MN_AUTO, "AUTO SHOOT", 0},
         {K_OPT, MN_AMMO, "ENDLESS AMMO", 0}, {K_OPT, MN_GOD, "IDDQD", 0}, {K_OPT, MN_GUNS, "IDKFA", 0}}},
-    [PG_RACE] = {"RACE", PG_HOME, {BACK, {K_OPT, MN_LAPS, "LAPS", 0}, {K_OPT, MN_POPUP, "CHECKPOINT TIME", 0}, {K_OPT, MN_RSOUND, "BEEPS", 0}, {K_PAGE, PG_TIMES, "BEST TIMES", "THE FIVE FASTEST LAPS OF THIS COURSE"},
-        {K_WIPE, 0, "NEW COURSE", "FORGETS THIS COURSE AND ITS TIMES"}}},
-    [PG_TIMES] = {"BEST TIMES", PG_RACE, {BACK, {K_INFO, 10, "1", 0}, {K_INFO, 11, "2", 0}, {K_INFO, 12, "3", 0}, {K_INFO, 13, "4", 0}, {K_INFO, 14, "5", 0}, {K_INFO, 15, "CHECKPOINTS", 0}, {K_INFO, 16, "BEST POSSIBLE", 0}}},
+    [PG_RACE] = {"RACE", PG_HOME, {BACK, {K_OPT, MN_POPUP, "CHECKPOINT TIME", 0}, {K_OPT, MN_RSOUND, "BEEPS", 0}, {K_PAGE, PG_TIMES, "BEST TIMES", "THE FIVE FASTEST RUNS OF YOUR LAST TRACK"},
+        {K_WIPE, 0, "FORGET TRACKS", "WIPES ALL TRACKS AND THEIR TIMES"}}},
+    [PG_TIMES] = {"BEST TIMES", PG_RACE, {BACK, {K_INFO, 10, "1", 0}, {K_INFO, 11, "2", 0}, {K_INFO, 12, "3", 0}, {K_INFO, 13, "4", 0}, {K_INFO, 14, "5", 0}, {K_INFO, 16, "BEST POSSIBLE", 0}, {K_INFO, 15, "TRACK", 0}, {K_INFO, 17, "TRACKS", 0}}},
     [PG_FLIGHT] = {"FLIGHT", PG_HOME, {BACK, {K_OPT, MN_TIMER, "FLIGHT TIMER", 0}, {K_OPT, MN_LOWV, "LOW BATTERY CALL", 0}}},
     [PG_HUD] = {"HUD", PG_HOME, {BACK, {K_OPT, MN_THEME, "THEME", 0}, {K_OPT, MN_CROSS, "CROSSHAIR", 0}, {K_OPT, MN_SLIM, "HUD IN A FIGHT", 0}}},
     [PG_SCREEN] = {"SCREEN", PG_HOME, {BACK, {K_SYS, SY_OLED, "SCREEN BRIGHTNESS", 0}, {K_SYS, SY_BRIGHT, "PICTURE BRIGHTNESS", 0}, {K_SYS, SY_CONTRAST, "CONTRAST", 0}, {K_SYS, SY_COLOUR, "COLOUR", 0}, {K_SYS, SY_DARK, "SCREEN OFF AFTER", 0}}},

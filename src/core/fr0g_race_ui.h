@@ -8,6 +8,8 @@ bool fr0g_racing(void);                                   // picked in the menu
 void fr0g_race_look(int id, const float c[3], uint64_t t_us);   // the camera, metres from the middle of that sheet
 void fr0g_race_step(uint64_t now_us, bool armed, const char *quad);
 int fr0g_race_covers(int16_t box[2][4]);                  // where it has drawn, 1280 x 720: not to be followed as scenery
+#define RACE_NAMES 100
+void fr0g_race_name(int id, const char *name);            // what a gate is called: at most 12 letters
 // ---- from the HUD
 lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s);
 void race_draw(lv_obj_t *o, uint32_t ms, bool armed, bool hide);
@@ -18,5 +20,5 @@ typedef struct {
 } fr0g_race_bar_t;
 bool fr0g_race_bar(uint32_t ms, bool armed, fr0g_race_bar_t *b);   // for the side bar. False: no race
 bool fr0g_race_board(void);                               // the times are up after a flight: nothing else belongs there
-bool fr0g_race_flown(void);                               // at least one lap this flight
-bool fr0g_race_line(int i, char *t, int n);               // for the menu: 0..4 the best laps, 5 how many checkpoints, 6 the best parts together
+bool fr0g_race_flown(void);                               // at least one run this flight
+bool fr0g_race_line(int i, char *t, int n);               // for the menu: of the track flown last: 0..4 the best runs, 5 the way round, 6 the best parts together. 7: how many tracks

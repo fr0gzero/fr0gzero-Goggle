@@ -11,95 +11,144 @@ static void tell(rc_race *r, rc_what w, uint64_t t) {
     r->ev.seq = s, r->ev.what = w, r->ev.at = (uint32_t)(t / 1000);
 }
 void rc_reset(rc_race *r) {
-    r->state = RC_IDLE, r->next = r->lap = 0, r->last_id = -1, r->near_at = 0, r->last_t = 0, r->last_lap = 0, r->was.t = 0;
+    rc_now *o = &r->now;
+    o->state = RC_IDLE, o->n = o->lap = o->ln = 0, o->like = -1, o->last_lap = 0;
+    r->last_id = -1, r->last_t = 0, r->was_t = 0;
     memset(r->t, 0, sizeof r->t);
     for (int i = 0; i < 4; i++) r->t[i].id = -1;
-    r->learning = !r->c.end;
 }
-void rc_forget(rc_race *r) { memset(&r->c, 0, sizeof r->c), r->dirty = true, rc_reset(r); }
-uint32_t rc_lap_ms(const rc_race *r, uint64_t now) { return r->state == RC_RUN && now > r->lap_at ? (uint32_t)((now - r->lap_at) / 1000) : r->last_lap; }
+void rc_cancel(rc_race *r, uint64_t now) {
+    const bool on = r->now.state == RC_RUN;
+    rc_reset(r);
+    if (on) tell(r, RE_CANCEL, now);
+}
+void rc_forget(rc_race *r) { memset(r->now.c, 0, sizeof r->now.c), r->now.dirty = true, rc_reset(r); }
+uint32_t rc_lap_ms(const rc_race *r, uint64_t now) { return r->now.state == RC_RUN && now > r->now.lap_at ? (uint32_t)((now - r->now.lap_at) / 1000) : r->now.last_lap; }
 static uint32_t ms_(uint64_t a, uint64_t b) { return a > b ? (uint32_t)((a - b + 500) / 1000) : 0; }
+/* of the tracks that begin like this run: the one it was taken for up to now if that still fits, else the one flown last. whole: only one with nothing after it */
+static int alike(const rc_now *o, bool whole) {
+    int best = -1;
+    for (int i = 0; i < RC_TRACKS; i++) {
+        const rc_course *c = &o->c[i];
+        bool ok = c->end && (whole ? c->n == o->n : c->n >= o->n);
+        for (int k = 1; k <= o->n && ok; k++) ok = c->id[k] == o->id[k];
+        if (!ok) continue;
+        if (i == o->like) return i;
+        if (best < 0 || c->used > o->c[best].used) best = i;
+    }
+    return best;
+}
+int rc_shown(const rc_race *r) {
+    const rc_now *o = &r->now;
+    if (o->state == RC_RUN || o->like >= 0) return o->like;
+    int best = -1;
+    for (int i = 0; i < RC_TRACKS; i++) if (o->c[i].end && (best < 0 || o->c[i].used > o->c[best].used)) best = i;
+    return best;
+}
+int rc_next(const rc_race *r) {
+    const rc_now *o = &r->now;
+    if (o->state != RC_RUN) return RC_START;
+    if (o->like < 0) return 0;
+    return o->n < o->c[o->like].n ? o->c[o->like].id[o->n + 1] : o->c[o->like].end;
+}
+static bool as_last(const rc_now *o) {   /* the run before this one went the same way up to here */
+    bool ok = o->ln >= o->n;
+    for (int k = 1; k <= o->n && ok; k++) ok = o->lid[k] == o->id[k];
+    return ok;
+}
 static void lap_done(rc_race *r, uint64_t t) {
-    rc_course *c = &r->c;
-    const uint32_t ms = ms_(t, r->lap_at), part = ms_(t, r->part_at);
-    const int n = c->n;
-    if (r->learning) r->learning = false, r->dirty = true;
-    r->split[n] = ms, r->last_lap = ms, r->lap++;
+    rc_now *o = &r->now;
+    const uint32_t ms = ms_(t, o->lap_at), part = ms_(t, o->part_at);
+    const int n = o->n;
+    int at = alike(o, true);
+    const bool fresh = at < 0;
+    uint32_t newest = 0;
+    for (int i = 0; i < RC_TRACKS; i++) newest = o->c[i].end && o->c[i].used > newest ? o->c[i].used : newest;
+    if (fresh) {   /* an empty place, or the one that nobody has flown for the longest time */
+        at = 0;
+        for (int i = 0; i < RC_TRACKS; i++) {
+            if (!o->c[i].end) { at = i; break; }
+            if (o->c[i].used < o->c[at].used) at = i;
+        }
+        memset(&o->c[at], 0, sizeof o->c[at]);
+        o->c[at].n = n, o->c[at].end = RC_FINISH, o->c[at].id[0] = RC_START;
+        for (int k = 1; k <= n; k++) o->c[at].id[k] = o->id[k];
+    }
+    rc_course *c = &o->c[at];
+    o->like = at, c->used = newest + 1;
+    o->split[n] = ms, o->last_lap = ms, o->lap++;
     const uint32_t old = c->top[0].ms, sec = c->best_sector[n];
     int place = 0;
-    if (r->fair) {
-        for (int i = 0; i < RC_TOP && !place; i++)
-            if (!c->top[i].ms || ms < c->top[i].ms) place = i + 1;
-        if (place) {
-            for (int i = RC_TOP - 1; i >= place; i--) c->top[i] = c->top[i - 1];
-            c->top[place - 1].ms = ms, memcpy(c->top[place - 1].quad, r->quad, sizeof r->quad);
-            if (place == 1) memcpy(c->best_split, r->split, sizeof c->best_split);
-            r->dirty = true;
-        }
-        if (!sec || part < sec) c->best_sector[n] = part, r->dirty = true;
+    for (int i = 0; i < RC_TOP && !place; i++) if (!c->top[i].ms || ms < c->top[i].ms) place = i + 1;
+    if (place) {
+        for (int i = RC_TOP - 1; i >= place; i--) c->top[i] = c->top[i - 1];
+        c->top[place - 1].ms = ms, memcpy(c->top[place - 1].quad, r->quad, sizeof r->quad);
+        if (place == 1) memcpy(c->best_split, o->split, sizeof c->best_split);
     }
+    for (int k = 0; k <= n; k++) {   /* the parts only count for a track once it was flown to the end */
+        const uint32_t p = o->split[k] - (k ? o->split[k - 1] : 0);
+        if (!c->best_sector[k] || p < c->best_sector[k]) c->best_sector[k] = p;
+    }
+    o->dirty = true;
     tell(r, RE_LAP, t);
-    r->ev.k = r->lap, r->ev.split = ms, r->ev.sector = part, r->ev.place = place, r->ev.best = place == 1, r->ev.purple = r->fair && sec && part < sec;
-    r->ev.known = old != 0, r->ev.delta = (int32_t)ms - (int32_t)old;
-    if (!r->fair) r->ev.known = false, r->ev.place = -1;
-    r->state = r->laps && r->lap >= r->laps ? RC_END : c->end != c->id[0] ? RC_WAIT : RC_RUN;
-    r->lap_at = r->part_at = t, r->next = 1, r->fair = true;
+    rc_event *e = &r->ev;
+    e->k = o->lap, e->id = RC_FINISH, e->split = ms, e->sector = part, e->place = place, e->best = place == 1, e->purple = sec && part < sec, e->fresh = fresh, e->track = at;
+    e->known = old != 0, e->delta = (int32_t)ms - (int32_t)old;
+    if (o->ln == n && as_last(o) && o->lap > 1) e->klast = true, e->dlast = (int32_t)ms - (int32_t)o->lsplit[n];
+    o->ln = n, memcpy(o->lid, o->id, sizeof o->lid), memcpy(o->lsplit, o->split, sizeof o->lsplit);
+    o->state = RC_WAIT;
+}
+static bool counts(const rc_race *r, int id, uint64_t t) {   /* would passing this one mean anything now? */
+    const rc_now *o = &r->now;
+    if (id == RC_START) return true;   /* in the middle of a run: a new try */
+    if (o->state != RC_RUN) return false;
+    if (id == RC_FINISH) return t > o->lap_at + 1500000;   /* the finish may hang next to the start */
+    return o->n < RC_CPS && !(o->n && o->id[o->n] == id);  /* past the same one again: it is that one still */
 }
 static void passed(rc_race *r, int id, uint64_t t) {
-    rc_course *c = &r->c;
+    rc_now *o = &r->now;
     r->last_id = id, r->last_t = t;
-    if (id == RC_START && (r->state != RC_RUN || (r->learning ? c->n < 2 : c->end != id || r->next <= 1))) {   /* and once more through the start in the middle of a lap: a new try */
-        if (r->learning) memset(c, 0, sizeof *c);
-        c->id[0] = id;
-        if (r->state != RC_WAIT && r->state != RC_RUN) r->lap = 0;
-        r->state = RC_RUN, r->next = 1, r->fair = true, r->lap_at = r->part_at = r->idle_at = t;
+    if (!counts(r, id, t)) return;
+    if (id == RC_START) {
+        o->state = RC_RUN, o->n = 0, o->lap_at = o->part_at = o->idle_at = t;
+        o->id[0] = id, o->like = alike(o, false);
         tell(r, RE_START, t);
+        r->ev.id = id;
         return;
     }
-    if (r->state != RC_RUN) return;
-    r->idle_at = t;
-    const bool home = id == RC_FINISH || id == RC_START;
-    if (home && t - r->lap_at < 1500000) return;   /* the finish hangs next to the start */
-    if (r->learning) {
-        if (home) {
-            c->end = id;
-            lap_done(r, t);
-            return;
-        }
-        for (int i = 1; i <= c->n; i++) if (c->id[i] == id) return;   /* past the same one again: it is that one still */
-        if (c->n >= RC_CPS) return;
-        c->id[++c->n] = id;
-        c->best_sector[c->n] = 0;
-        r->next = c->n + 1;
-        r->split[c->n - 1] = ms_(t, r->lap_at);
-        tell(r, RE_COURSE, t);
-        r->ev.k = c->n, r->ev.split = r->split[c->n - 1], r->ev.sector = ms_(t, r->part_at);
-        if (r->fair) c->best_sector[c->n - 1] = r->ev.sector;
-        r->part_at = t;
-        return;
+    if (id == RC_FINISH) { lap_done(r, t); return; }
+    o->idle_at = t;
+    o->id[++o->n] = id;
+    o->like = alike(o, false);
+    const int k = o->n;
+    const rc_course *c = o->like >= 0 ? &o->c[o->like] : NULL;
+    const uint32_t split = ms_(t, o->lap_at), part = ms_(t, o->part_at), sec = c ? c->best_sector[k - 1] : 0;
+    o->split[k - 1] = split;
+    tell(r, RE_SPLIT, t);
+    rc_event *e = &r->ev;
+    e->k = k, e->id = id, e->split = split, e->sector = part, e->fresh = !c;
+    e->known = c && c->best_split[k - 1], e->delta = e->known ? (int32_t)split - (int32_t)c->best_split[k - 1] : 0;
+    if (o->lap > 0 && as_last(o)) e->klast = true, e->dlast = (int32_t)split - (int32_t)o->lsplit[k - 1];
+    e->purple = sec && part < sec;
+    o->part_at = t;
+}
+int rc_ahead(const rc_race *r, uint64_t now, float *m) {
+    int id = -1;
+    float near_ = 1e9f;
+    for (int i = 0; i < 4; i++) {
+        const rc_track *k = &r->t[i];
+        if (k->id < 0 || k->n < 3 || !k->away || !counts(r, k->id, now)) continue;
+        if (r->now.state == RC_RUN && k->id == RC_START && r->now.n) continue;
+        const rc_look *z = &k->l[k->n - 1];
+        if (now > z->t + 400000 || z->c[2] < .1f) continue;
+        const float d = sqrtf(z->c[0] * z->c[0] + z->c[1] * z->c[1] + z->c[2] * z->c[2]);
+        if (d < near_) near_ = d, id = k->id;
     }
-    if (home) {
-        if (id != c->end) return;
-        if (r->next <= c->n) r->fair = false;
-        lap_done(r, t);
-        return;
-    }
-    int k = 0;
-    for (int i = r->next; i <= c->n && !k; i++) if (c->id[i] == id) k = i;
-    if (!k) return;
-    const bool missed = k > r->next;
-    if (missed) r->fair = false;
-    const uint32_t split = ms_(t, r->lap_at), part = ms_(t, r->part_at), sec = c->best_sector[k - 1];
-    r->split[k - 1] = split;
-    tell(r, missed ? RE_MISSED : RE_SPLIT, t);
-    r->ev.k = missed ? r->next : k, r->ev.split = split, r->ev.sector = part;
-    r->ev.known = !missed && r->fair && c->best_split[k - 1], r->ev.delta = (int32_t)split - (int32_t)c->best_split[k - 1];
-    r->ev.purple = !missed && r->fair && sec && part < sec;
-    if (!missed && r->fair && (!sec || part < sec)) c->best_sector[k - 1] = part, r->dirty = true;
-    r->part_at = t, r->next = k + 1;
+    if (m) *m = near_;
+    return id;
 }
 static float len(const float *a) { return sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
-/* a straight line through the last looks: how fast, and when it is nearest to 0 0 0 */
+/* a straight line through the last looks: how fast, and when it goes through the sheet's own plane, z = 0 */
 static void line_through(rc_track *k, uint64_t back) {
     k->due = 0, k->still = false;
     if (k->n < 4) return;
@@ -125,14 +174,15 @@ static void line_through(rc_track *k, uint64_t back) {
         }
     }
     const float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-    if (vv < .7f * .7f) { k->still = true; return; }                        /* hovering in front of it */
-    const float dt = -(at[0] * v[0] + at[1] * v[1] + at[2] * v[2]) / vv;
+    if (vv < .35f * .35f) { k->still = true; return; }                      /* hovering in front of it */
+    if (v[2] > -.3f) return;                                                /* along it, or away from it. A gate is flown through, not past: cruising by a metre in front of it is nothing */
+    const float dt = -at[2] / v[2];
     if (dt < -.25f || dt > .75f) return;
-    const float p[3] = {at[0] + v[0] * dt, at[1] + v[1] * dt, at[2] + v[2] * dt};
-    k->miss = len(p);
+    const float x = at[0] + v[0] * dt, y = at[1] + v[1] * dt;
+    k->miss = sqrtf(x * x + y * y);
     if (k->miss > RC_NEAR || (dt > .1f && len(at) > 2.4f)) return;   /* too far off to know that you'll go on like that */
     k->due = z->t + (int64_t)(dt * US);
-    k->left = sqrtf(vv) * dt, k->side = sqrtf((v[0] * v[0] + v[1] * v[1]) / vv);
+    k->left = at[2], k->dt = dt;
 }
 /* a long look back is steadier; in a tight turn only the last bit points the right way */
 static void work_out(rc_track *k) {
@@ -171,73 +221,86 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     k->l[k->n].t = t, memcpy(k->l[k->n].c, c, 12), k->n++;
     if (d > 2.2f) k->away = true;
     work_out(k);
-    if (id == RC_START && d < 4.5f) r->near_m = d, r->near_at = t;
 }
 #define RC_GONE 250000     /* out of sight for so long: he is past it */
-#define RC_BACK 1200000    /* and seen again within this: he wasn't */
-static void keep(rc_race *r) {
-    r->was.state = r->state, r->was.c = r->c, r->was.learning = r->learning, r->was.fair = r->fair, r->was.dirty = r->dirty, r->was.next = r->next, r->was.lap = r->lap;
-    r->was.lap_at = r->lap_at, r->was.part_at = r->part_at, r->was.idle_at = r->idle_at, memcpy(r->was.split, r->split, sizeof r->split), r->was.last_lap = r->last_lap;
-}
+#define RC_BACK 2500000    /* and seen again within this: he wasn't */
 static void undo(rc_race *r, uint64_t now) {
-    r->state = r->was.state, r->c = r->was.c, r->learning = r->was.learning, r->fair = r->was.fair, r->dirty = r->was.dirty || r->dirty, r->next = r->was.next, r->lap = r->was.lap;
-    r->lap_at = r->was.lap_at, r->part_at = r->was.part_at, r->idle_at = r->was.idle_at, memcpy(r->split, r->was.split, sizeof r->split), r->last_lap = r->was.last_lap;
-    r->last_id = -1, r->was.t = 0;
-    for (int i = 0; i < 4; i++) if (r->t[i].id == r->was.id) r->t[i].away = true;
+    const bool dirty = r->now.dirty;
+    r->now = r->was, r->now.dirty |= dirty;
+    r->last_id = -1, r->was_t = 0;
+    for (int i = 0; i < 4; i++) if (r->t[i].id == r->was_id) r->t[i].away = true;
     tell(r, RE_UNDO, now);
+    r->ev.id = r->was_id;
 }
 void rc_step(rc_race *r, uint64_t now) {
     rc_track *first = NULL;
-    bool seen = false;
     for (int i = 0; i < 4; i++) {
         rc_track *k = &r->t[i];
         if (k->id < 0 || !k->n) continue;
         const rc_look *z = &k->l[k->n - 1];
-        if (r->was.t && k->id == r->was.id && k->n >= 5 && z->t > r->was.t + 100000 && z->t - r->was.t < RC_BACK && z->c[2] > .3f) { undo(r, now); return; }   /* still in front of him */
+        if (r->was_t && k->id == r->was_id && k->n >= 5 && z->t > r->was_t + 100000 && z->t - r->was_t < RC_BACK && z->c[2] > .3f) { undo(r, now); return; }   /* still in front of him */
         if (k->due && k->away) {
-            const bool watched = z->t > k->due + 60000;                           /* seen going away: along a wall it is past; straight back it was never reached */
             const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
-            if (watched ? k->side > .7f : gone && (k->left < 1.0f || (k->left < 1.4f && k->due < z->t + 400000))) { if (!first || k->due < first->due) first = k, seen = watched; }
+            if (gone && (k->left < .6f || (k->left < 1.4f && k->dt < .35f))) { if (!first || k->due < first->due) first = k; }
             else if (gone) k->due = k->sure = 0;                                            /* lost from too far off to know */
         }
         if (now - z->t > 1500000 && !k->due) k->n = 0;
     }
     if (first) {
         const uint64_t t = first->due;
+        const float left = first->left;
         first->due = first->sure = 0, first->away = false, first->n = 0;
         if (first->id != r->last_id || t > r->last_t + 1200000) {
             const uint32_t seq = r->ev.seq;
-            keep(r), passed(r, first->id, t);
-            r->was.id = first->id, r->was.t = r->ev.seq != seq && !seen ? t : 0;
+            r->was = r->now, passed(r, first->id, t);
+            r->was_id = first->id, r->was_t = r->ev.seq != seq && left > .25f ? t : 0;   /* seen up to a hand's breadth before it: that is certain */
         }
     }
-    if (r->state == RC_RUN && now - r->idle_at > 180000000u) rc_reset(r);   /* three minutes without a checkpoint: he has gone to do something else */
+    if (r->now.state == RC_RUN && now > r->now.idle_at && now - r->now.idle_at > 180000000u) rc_cancel(r, now);   /* three minutes without a checkpoint: he has gone to do something else */
+}
+static bool good(const rc_course *c) {
+    bool ok = c->id[0] == RC_START && c->end == RC_FINISH && c->n >= 0 && c->n <= RC_CPS;
+    for (int k = 1; k <= c->n && ok; k++) ok = c->id[k] > 0 && c->id[k] < 100 && c->id[k] != RC_START && c->id[k] != RC_FINISH && c->id[k] != c->id[k - 1];
+    return ok;
 }
 bool rc_load(rc_race *r, const char *path) {
     rc_course c = {0};
+    int n = 0;
     FILE *f = fopen(path, "r");
     if (!f) return false;
     char l[256];
-    while (fgets(l, sizeof l, f)) {
-        int k, id; unsigned a, b; char q[8] = "";
+    bool more = true;
+    memset(r->now.c, 0, sizeof r->now.c);
+    while (more) {
+        more = fgets(l, sizeof l, f) != NULL;
+        unsigned a = 0, b;
+        if (!more || sscanf(l, "track %u", &a) == 1) {   /* the one before is complete */
+            if (good(&c) && n < RC_TRACKS) { if (!c.used) c.used = 1; r->now.c[n++] = c; }
+            memset(&c, 0, sizeof c), c.used = a;
+            continue;
+        }
+        int k, id; char q[8] = "";
         if (sscanf(l, "sheet %d %d %u %u", &k, &id, &a, &b) == 4 && k >= 0 && k <= RC_CPS) c.id[k] = id, c.best_split[k] = a, c.best_sector[k] = b, c.n = k > c.n ? k : c.n;
         else if (sscanf(l, "finish %d", &id) == 1) c.end = id;
         else if (sscanf(l, "time %d %u %7s", &k, &a, q) >= 2 && k >= 1 && k <= RC_TOP) c.top[k - 1].ms = a, memcpy(c.top[k - 1].quad, q, sizeof q);
     }
     fclose(f);
-    if (c.id[0] != RC_START || (c.end != RC_START && c.end != RC_FINISH)) return false;
-    r->c = c;
-    return true;
+    return n > 0;
 }
-bool rc_save(const rc_course *c, const char *path) {
+bool rc_save(const rc_course *all, const char *path) {
     char t[160];
     snprintf(t, sizeof t, "%s.new", path);
     FILE *f = fopen(t, "w");
     if (!f) return false;
-    fprintf(f, "# the course as it was flown. sheet: place (0 = the start), its number, the best lap up to the next one, the fastest anybody did that part. thousandths of a second\n");
-    for (int k = 0; k <= c->n; k++) fprintf(f, "sheet %d %d %u %u\n", k, c->id[k], (unsigned)c->best_split[k], (unsigned)c->best_sector[k]);
-    if (c->end) fprintf(f, "finish %d\n", c->end);
-    for (int i = 0; i < RC_TOP; i++) if (c->top[i].ms) fprintf(f, "time %d %u %s\n", i + 1, (unsigned)c->top[i].ms, c->top[i].quad[0] ? c->top[i].quad : "?");
+    fprintf(f, "# every order of checkpoints is a track of its own. track: the one flown last has the highest number. sheet: place (0 = the start), its number, the best run up to the next one, the fastest anybody did that part. thousandths of a second\n");
+    for (int i = 0; i < RC_TRACKS; i++) {
+        const rc_course *c = &all[i];
+        if (!c->end) continue;
+        fprintf(f, "track %u\n", (unsigned)c->used);
+        for (int k = 0; k <= c->n; k++) fprintf(f, "sheet %d %d %u %u\n", k, c->id[k], (unsigned)c->best_split[k], (unsigned)c->best_sector[k]);
+        fprintf(f, "finish %d\n", c->end);
+        for (int q = 0; q < RC_TOP; q++) if (c->top[q].ms) fprintf(f, "time %d %u %s\n", q + 1, (unsigned)c->top[q].ms, c->top[q].quad[0] ? c->top[q].quad : "?");
+    }
     const bool ok = !ferror(f);
     fflush(f), fsync(fileno(f));
     return fclose(f) == 0 && ok && rename(t, path) == 0;
