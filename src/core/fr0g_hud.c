@@ -2,6 +2,7 @@
 #include "core/fr0g_ar_show.h"
 #include "fr0g_hud.h"
 #include "fr0g_hud_int.h"
+#include "core/fr0g_events.h"
 #include "core/app_state.h"
 #include "core/fr0g_note.h"
 #include "ui/page_common.h"
@@ -131,7 +132,7 @@ static void log_events(uint32_t ms) {
     }
     if (armed && !p_armed) {
         n_ev = 0;   // 4.5: each flight starts a clean log (old entries carried the last flight's clock)
-        log_push(ms, "ARMED", "", C_FRAME);
+        log_push(ms, "ARMED", MODES[mode], lv_color_hex(0x2FE28A));
         lifted = false;
         pk_g = pk_da = pk_rpm = 0;
         if (D.cv >= 380)
@@ -542,6 +543,7 @@ static void hud_tick(lv_timer_t *tm) {
     boot_update(ms, armed);
     const int64_t card_t = first_arm_ms < 0 ? -1 : (int64_t)ms - first_arm_ms - 10000;   // 4.1: ten seconds after the first arm
     log_events(ms);
+    fr0g_events(ms, armed);
     fr0g_batt_update(ms);
     fr0g3_tick(ms, true);
     fr0g_apex_tick(ms, card_t, true);
@@ -631,7 +633,8 @@ uint16_t fr0g_hud_filter(int row, int col, uint16_t ch, const uint16_t *rb) {
 }
 
 void fr0g_hud_seen(void) { seen_ms = now_ms(); }
-void fr0g_log(uint32_t ms, const char *e, const char *v) { log_push(ms, e, v, C_VAL); }
+void fr0g_log(uint32_t ms, const char *e, const char *v) { log_push(ms, e, v, lv_color_hex(0xF2F4F7)); }
+void fr0g_log_c(uint32_t ms, const char *e, const char *v, lv_color_t c) { log_push(ms, e, v, c); }
 // armed quad with fresh HUD data in the last 10 s (also covers a brief video/telemetry dropout)
 bool fr0g_hud_flying(void) {
     static uint32_t last_armed = 0;

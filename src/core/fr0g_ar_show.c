@@ -14,6 +14,7 @@
  * Visual only. It reads two radio channels, the trigger and the weapon; nothing goes back to the quad or the radio.
  */
 #include "fr0g_ar_show.h"
+#include "core/fr0g_events.h"
 #include "fr0g_ar_snd.h"
 #include "ar/ar_cast.h"
 #include "fr0g_ar_cowl.h"
@@ -1049,6 +1050,8 @@ static void fr0g_busy(void) {
     for (int i = 0; i < 8; i++)
         all += now[i] - was[i];
     if (was[0] && all)
+        fr0g_cpu_pct = 100 - (int)((now[3] - was[3] + now[4] - was[4]) * 100 / all);
+    if (was[0] && all)
         fr0g_note(AR_DIR "/show.txt", "processor: programs %d%%, system %d%%, idle %d%% of both cores\n", (int)((now[0] - was[0] + now[1] - was[1]) * 100 / all),
                   (int)((now[2] - was[2] + now[5] - was[5] + now[6] - was[6]) * 100 / all), (int)((now[3] - was[3] + now[4] - was[4]) * 100 / all));
     memcpy(was, now, sizeof was);
@@ -1141,6 +1144,17 @@ static void *show_proc(void *arg) {
         static uint64_t read_at;   // when a sheet of this wall was last really read, and not only guessed at
         static int read_wall = -1;
         static bool new_read, new_side;
+        if (news && detected && (wall != read_wall || now - read_at > 3000000)) {   // for the log: found one
+            int id = sh->rid;
+            for (int i = 0; i < room.ntag && !fr0g_racing(); i++)
+                if (room.tag_wall[i] == wall) {
+                    id = room.tag_id[i];
+                    break;
+                }
+            fr0g_sheet_id = id, fr0g_sheet_us = (int)sh->track_us;
+            __sync_synchronize();
+            fr0g_sheet_n++;
+        }
         if (news && detected)
             read_wall = wall, read_at = now, new_read = true;
         new_side |= news && wall2 >= 0;

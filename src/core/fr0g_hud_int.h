@@ -35,7 +35,7 @@ typedef struct {
     uint16_t tenths;
     uint32_t born;
 } ev_t;
-#define NLOG 5
+#define NLOG 7
 extern ev_t EV[NLOG];
 extern int n_ev;
 
@@ -48,6 +48,7 @@ void wrn_map(const char *raw, char *title, size_t tn, char *hint, size_t hn);
 extern int fr0g_tlm_frames, fr0g_tlm_fr0g, fr0g_tlm_last_type;
 void fr0g_hud_seen(void);                        // mark the HUD data fresh
 void fr0g_log(uint32_t ms, const char *e, const char *v);   // add a line to the combat log
+void fr0g_log_c(uint32_t ms, const char *e, const char *v, lv_color_t c);   // the same; c: the mark beside it
 void fr0g_batt_seen(void);                       // 6.9l: stamp a received FC battery value
 uint32_t fr0g_batt_age_ms(void);                 // 6.9l: ms since the last FC battery value (UINT32_MAX = never)
 float fr0g_batt_cv(void);                        // smoothed cell voltage, V (<0 = none)

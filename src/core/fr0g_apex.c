@@ -40,6 +40,7 @@ LV_FONT_DECLARE(fr0g_tbl_10); LV_FONT_DECLARE(fr0g_tbl_15);
 LV_FONT_DECLARE(fr0g_tb_11); LV_FONT_DECLARE(fr0g_tb_12); LV_FONT_DECLARE(fr0g_tb_13);
 LV_FONT_DECLARE(fr0g_tb_16); LV_FONT_DECLARE(fr0g_tb_18); LV_FONT_DECLARE(fr0g_tb_20);
 
+#define AX_LOG 6   // lines of the log
 #define AX_BG lv_color_hex(0x0C0D10)
 #define AX_PLATE lv_color_hex(0x131519)
 #define AX_TRK lv_color_hex(0x1A1D23)
@@ -96,7 +97,7 @@ typedef struct {
     lv_obj_t *gval, *gpk, *gch, *grec, *gdot, *gbat, *gclk;
     lv_obj_t *quad_l;   // 6.7: the power cluster's QUAD label - says LAND NOW when the pack is done
     lv_obj_t *tim_t, *cell_u, *draw, *mah_u, *hdl, *hd2, *hdv, *hdv_u, *rc2, *rcv_u, *vtx_v, *core_u;
-    lv_obj_t *logt[4], *loge[4], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
+    lv_obj_t *logt[AX_LOG], *loge[AX_LOG], *log_tab, *spec_l[4], *spec_v[4], *scan[2];
     lv_obj_t *lnk_l[3], *lnk_v[3];   // 6.9: live radio link, between the log and the specs
     lv_obj_t *cg, *chg, *ccell, *cdraw, *chd, *crc, *crot, *rotv[4];
     odo_t tim, cell, mah, lq, core;
@@ -2112,7 +2113,7 @@ void fr0g_apex_create(uint8_t fhd, lv_obj_t *parent) {
             txt(u->slotR[1], lb, CC[k], S(2), S(16) + k * iw / 4 + S(1), CL[k]);
     }
     txt(Rc, lb, AX_DIM, 0, S(524), "LOG");   // 6.9j: was 512
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < AX_LOG; i++) {
         u->logt[i] = txt(Rc, t12, AX_DIM, 0, S(540 + i * 17), "");   // 6.9: 17 apart (was 19) to make room for the link
         u->loge[i] = txt(Rc, t12, AX_INK, S(32), S(540 + i * 17), "");
         lv_label_set_recolor(u->loge[i], true);
@@ -3035,7 +3036,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         odo_col(&u->core, core_c > 80 ? AX_RED : AX_INK);
 
         // log: the newest line types on behind a red tab, lines fade back as they age, values in grey
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < AX_LOG; i++) {
             const bool on = i < n_ev && ms - EV[i].born < 60000;
             char t[12], e[64];
             snprintf(t, sizeof(t), "%d:%02d", EV[i].tenths / 600, (EV[i].tenths / 10) % 60);
@@ -3060,7 +3061,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
             const uint32_t age = n_ev ? ms - EV[0].born : 99999;
             set_hidden(u->log_tab, age >= 3000);
             if (age < 3000)
-                set_bgo(u->log_tab, (lv_opa_t)(age < 2400 ? 255 : 255 * (3000 - age) / 600));
+                set_bg(u->log_tab, EV[0].c), set_bgo(u->log_tab, (lv_opa_t)(age < 2400 ? 255 : 255 * (3000 - age) / 600));
         }
         {   // 6.9: the radio link
             static char l1[24], l2[28], l3[28];
