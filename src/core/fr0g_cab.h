@@ -22,6 +22,7 @@ typedef struct cab_in_s {
     int pop_seq, pop_kind;    // F3's pops: PB and trick celebrations
     // 7.0
     const char *name;         // "6-1"
+    const char *wheel;        // optional disarmed hint, in the same side label
     char lnk[3][2][16];       // the radio link: rate | ratio, power | DYN, telemetry LQ | dBm
     bool old;                 // the quad's own numbers are seconds old: the last line of the link says so, in red
     char vtx[16];             // "R8 VTX 52~C"

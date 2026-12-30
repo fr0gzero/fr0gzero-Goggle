@@ -7,6 +7,7 @@
 void fr0g_ar_start(void);
 extern volatile bool fr0g_ar_osd_trigger;
 bool fr0g_ar_on(void);
+const char *fr0g_wheel_hint(void);
 // for the frog in the HUD: ms since the last shot, kill, pick-up and fireball in the face (a very big number = none)
 typedef struct {
     uint32_t shot, kill, got, hurt;

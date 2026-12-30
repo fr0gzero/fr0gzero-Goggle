@@ -1,4 +1,5 @@
 #include "dm5680.h"
+#include "core/fr0g_link.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -403,6 +404,7 @@ void DM5680_get_rssi(uint8_t sel, uint8_t *payload) {
     rx_status_t *rx_status_ptr = sel ? &rx_status[1] : &rx_status[0];
 
     crc = payload[2] + payload[3] + payload[4] + payload[5];
+    frog_link_rx(sel, payload+2, crc == payload[6]);
     if (crc == payload[6]) {
         filter_rssi(&rx_status_ptr->rx_rssi[0], payload[2], &avg_buf[sel * 20]);
         filter_rssi(&rx_status_ptr->rx_rssi[1], payload[3], &avg_buf[sel * 20 + 10]);

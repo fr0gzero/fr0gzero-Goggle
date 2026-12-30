@@ -1,13 +1,14 @@
-/* fr0gOS race mode. Sheet 80 is the start and sheet 81 the finish, each beside something you fly through, facing you like a road sign. Every other spare sheet is a checkpoint, and you may take
- * them in any order: every order is a track of its own, with its own times (11.6). No setting up.
- * The moment you pass one is not when it is last seen: a sheet leaves the picture before you are there. It is the moment you go through the plane it hangs in, worked out from how you came
- * flying in, between two pictures of the camera. Flying along in front of it is not passing it. And it only counts once he is past: he was moving, it went out of sight close by, and it stays out of sight. Hovering in front of it, or turning
- * away, is nothing. The time is still the moment itself, not the moment it was made sure of */
+/* Every checkpoint order has its own history. Paired starts require
+ * an approach at 80 and a measured depth crossing at a parallel 88.
+ * One-sheet mode, checkpoints and finish extrapolate a short distance
+ * beyond the final visible frame. A hidden last-second turn can fool them.
+ * Event timestamps refer to the crossing, independent of notification time. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 #define RC_CPS 12          /* checkpoints, at most */
 #define RC_START 80
+#define RC_CONFIRM 88      /* optional parallel sheet past the line */
 #define RC_FINISH 81
 #define RC_TOP 5
 #define RC_LOOKS 32        /* half a second of them */
@@ -63,10 +64,14 @@ typedef struct {
     rc_track t[4];
     int last_id;           /* passed last, and when */
     uint64_t last_t;
+    float confirm_m;       /* 0: one sheet, positive: measured setback, negative: bad config */
+    uint64_t crossed;      /* direct 88 crossing, only for the current approach */
     rc_event ev;
     char quad[8];
 } rc_race;
 void rc_reset(rc_race *r);                 /* a new flight: the tracks stay */
+void rc_drop_views(rc_race *r);            /* expired pictures, retain score and time */
+float rc_setback(const char *path);        /* absent = legacy single sheet */
 void rc_cancel(rc_race *r, uint64_t now_us);   /* put down in the middle of a run: that one is over */
 void rc_forget(rc_race *r);                /* all tracks and times go */
 void rc_see(rc_race *r, int id, const float c[3], uint64_t t_us);   /* a sheet was read: where the camera is by it, metres */

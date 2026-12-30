@@ -829,6 +829,8 @@ static void render(cab_t *u, int id) {
         }
         if (in->armed && in->air)
             snprintf(b, sizeof(b), "AIR MODE");
+        else if (!in->armed && in->wheel)
+            snprintf(b, sizeof(b), "%s", in->wheel);
         else
             snprintf(b, sizeof(b), in->name && in->name[0] ? "MK %s" : "STANDBY", in->name);
         text(s, &FUI, b, (it->x0 + it->x1) / 2, it->y0 + S(2), FK(u, 3), C_T, 1);
@@ -1087,6 +1089,6 @@ void cab_tick(int f, uint32_t ms, const cab_in_t *in) {
         KEY(I_LNK, (int)h, (int)g, 0, 0, 0, 0, 0, 0);
     }
     u->lamp = fr0g_lights();
-    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), u->lamp, u->lamp == 2 ? (int)(ms / 500 & 1) : 0, 0, 0, 0);
+    KEY(I_MSUB, in->armed, in->air, (int)hash(in->name ? in->name : ""), u->lamp, u->lamp == 2 ? (int)(ms / 500 & 1) : 0, (int)hash(in->wheel ? in->wheel : ""), 0, 0);
     composite(u);
 }

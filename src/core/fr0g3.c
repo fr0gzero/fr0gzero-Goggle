@@ -291,13 +291,13 @@ void fr0g3_tick(uint32_t ms, bool live) {
         F3.recap_until = 0;
         if (!F3.first_arm_done) {
             F3.first_arm_done = true;
-            F3.legend_until = ms + 4000;
+            F3.legend_until = fr0g_racing() ? 0 : ms + 4000;
         }
     }
     if (!armed && was_armed) {
         // this flight only: the FC's armed timer runs across a whole pack; stock FCs on analog send none
         const int tenths = D.tenths > arm_tenths0 ? D.tenths - arm_tenths0 : (int)((ms - arm_ms) / 100);
-        const bool doom = fr0g_ar_landed((uint32_t)tenths / 10) || fr0g_race_flown();   // he played: Doom counts it up, not us
+        const bool activity = fr0g_ar_landed((uint32_t)tenths / 10) || fr0g_racing();
         if (tenths >= 100 || ms - arm_ms > 10000) {
             int n = 0;
             char v[24];
@@ -338,7 +338,7 @@ void fr0g3_tick(uint32_t ms, bool live) {
             for (int i = 0; i < NTR; i++)
                 if (fl_count[i] < 0)
                     fl_count[i] = -fl_count[i];
-            F3.recap_until = doom ? 0 : ms + 8000;
+            F3.recap_until = activity ? 0 : ms + 8000;
             if (fl_tricks > rec_tricks)
                 rec_tricks = fl_tricks;
             if (tenths > rec_tenths)

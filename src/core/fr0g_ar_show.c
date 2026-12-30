@@ -49,6 +49,7 @@
 #include "ar/ar_tally.h"
 #include "core/fr0g_alive.h"
 #include "core/fr0g_menu.h"
+#include "core/fr0g_link.h"
 #include "core/fr0g_note.h"
 #include "core/fr0g_trigger.h"
 #include "driver/beam.h"
@@ -92,7 +93,8 @@ static ar_room room;
 static ar_game game;
 static bool lights_off, doom_off;   // the quad's front lights are on police, or it is off in the start menu: no monster game
 static const ar_quad *quad;         // the one that is flying: its prop guards, its lens
-#define no_game (lights_off || doom_off)
+static bool panel_open;
+#define no_game (lights_off || doom_off || panel_open)
 // ---- a flight is a level: it has its music, and when it is over the kills are counted up
 #define TX (GX0 + (GX1 - GX0 - AT_W) / 2)
 enum { TY = 14 };                    // high up: what is going on round the quad stays in view below it and to both sides
@@ -147,9 +149,10 @@ static void tally_count(bool fresh) {   // the game's own counters start again w
 typedef struct { uint32_t t, now, heard; int8_t wall, tags; int16_t ch[4], R[9]; float X[3]; } trace_t;
 static trace_t *trace;
 static uint32_t trace_n;
-static volatile bool trace_out;
+static bool trace_out;
+static char trace_name[8];
 static void trace_put(const ar_motion *m, uint32_t now, int wall, int tags, uint32_t heard) {
-    if (trace_out || (!trace && !(trace = calloc(TRACE_N, sizeof *trace))))
+    if (__atomic_load_n(&trace_out,__ATOMIC_ACQUIRE) || (!trace && !(trace = calloc(TRACE_N, sizeof *trace))))
         return;
     trace_t *r = &trace[trace_n++ % TRACE_N];
     r->t = (uint32_t)m->t, r->now = now, r->heard = heard, r->wall = (int8_t)wall, r->tags = (int8_t)tags;
@@ -165,7 +168,7 @@ static void *trace_write(void *arg) {
     FILE *f = fopen(AR_DIR "/motion.new", "w");
     if (f) {
         const uint32_t n = trace_n < TRACE_N ? trace_n : TRACE_N;
-        fprintf(f, "MOTION %u quad %.7s | t now heard wall tags ch1-4 R*32000 t(mm)\n", n, D.name);
+        fprintf(f, "MOTION %u quad %.7s | t now heard wall tags ch1-4 R*32000 t(mm)\n", n, trace_name);
         for (uint32_t i = 0; i < n; i++) {
             const trace_t *r = &trace[(trace_n - n + i) % TRACE_N];
             fprintf(f, "%u %u %u %d %d %d %d %d %d", r->t, r->now - r->t, r->heard, r->wall, r->tags, r->ch[0], r->ch[1], r->ch[2], r->ch[3]);
@@ -174,20 +177,21 @@ static void *trace_write(void *arg) {
             fprintf(f, " %d %d %d\n", (int)(r->X[0] * 1000), (int)(r->X[1] * 1000), (int)(r->X[2] * 1000));
         }
         fprintf(f, "MOTION END\n");
-        if (!fclose(f))
+        bool ok = !ferror(f);
+        if (!fclose(f) && ok)
             rename(AR_DIR "/motion.new", AR_DIR "/motion.txt");
     }
     trace_n = 0;
-    trace_out = false;
+    __atomic_store_n(&trace_out,false,__ATOMIC_RELEASE);
     return NULL;
 }
 static void trace_save(void) {
     pthread_t t;
-    if (!trace || trace_n < 600 || trace_out)
-        return;
-    trace_out = true;
+    if (__atomic_load_n(&trace_out,__ATOMIC_ACQUIRE) || !trace_n) return;
+    snprintf(trace_name,sizeof trace_name,"%.7s",D.name);
+    __atomic_store_n(&trace_out,true,__ATOMIC_RELEASE);
     if (pthread_create(&t, NULL, trace_write, NULL))
-        trace_out = false;
+        __atomic_store_n(&trace_out,false,__ATOMIC_RELEASE);
     else
         pthread_detach(t);
 }
@@ -583,6 +587,7 @@ static void big_row(uint32_t *restrict out, int Y, const span_t *all) {   // all
     }
 }
 static uint32_t put_glass(const uint32_t *code) {
+    if (fr0g_menu_open()) { glass_hide(); return 0; }
     static uint32_t line[W];
     static span_t been[3][H];
     static int been_y[3][2] = {{H, 0}, {H, 0}, {H, 0}};
@@ -876,7 +881,7 @@ static void tally_frame(uint32_t ms, bool pull) {   // instead of the game. It h
     if (tally_up)
         at_show(&st, level, next_level, ms), tally_up = false;
     const ad_box all = {TX, TY, TX + AT_W, TY + AT_H};
-    if (!fr0g_hud_in_view())
+    if (panel_open || !fr0g_hud_in_view())
         at_leave(ms, true);
     if (at_step(ms, pull, plane + TY * GW + TX, GW, &s) && video) {
         now_b[0] = all, n_now = at_up(), game.ncard = 0;
@@ -1014,24 +1019,30 @@ static void who_flies(ar_share *sh, bool first) {
     __sync_synchronize();
     sh->quad_seq++;
 }
-// Before the first flight: he likes to start on the chainsaw, and that is the wheel's first place (asked for on 29 Dec). It stays up until the wheel is there, or he takes off
-static ad_box wheel_first(const ad_plane *p, uint32_t ms) {
-    static bool asked, done;
-    static uint32_t since;   // it is there: say so, for a moment
-    if (done || !room.wheel || no_game || fl_state != FL_BEFORE || !fr0g_hud_in_view() || fr0g_rs_age() > 1000)
-        return (ad_box){0, 0, 0, 0};
-    const bool left = fr0g_radio_ch[room.weapon_ch - 1] < -.85f;
-    if (left && !since)
-        since = ms ? ms : 1;
-    if (since) {
-        if (!asked || ms - since > 1800) {
-            done = true;
-            return (ad_box){0, 0, 0, 0};
+// Both HUD themes use an existing side label. Never draw across the camera.
+static unsigned wheel_hint;
+const char *fr0g_wheel_hint(void) {
+    if (!on || fl_state != FL_BEFORE || fr0g_menu_open() || fr0g_rs_age()>1000) return NULL;
+    unsigned h=__atomic_load_n(&wheel_hint,__ATOMIC_ACQUIRE);
+    return h==1 ? "S1 LEFT" : h==2 ? "SAW SET" : NULL;
+}
+static void wheel_first(uint32_t ms) {
+    static bool asked,done;
+    static uint32_t since;
+    unsigned hint=0;
+    if (done || !room.wheel || no_game || room.weapon_ch<1 || room.weapon_ch>16 ||
+        fl_state!=FL_BEFORE || !fr0g_hud_in_view() || fr0g_rs_age()>1000) {
+        since=0;
+    } else if (fr0g_radio_ch[room.weapon_ch-1]>=-.85f) {
+        since=0; asked=true; hint=1;
+    } else {
+        if (!since) since=ms ? ms : 1;
+        if (ms && ms-since>=160) {
+            if (!asked || ms-since>1800) done=true;
+            else hint=2;
         }
-        return ag_notice(p, "CHAINSAW READY", "");
     }
-    asked = true;
-    return ag_notice(p, "SCROLL WHEEL ALL THE WAY LEFT", "FOR THE CHAINSAW");
+    __atomic_store_n(&wheel_hint,hint,__ATOMIC_RELEASE);
 }
 // How busy both cores are, all programs together, and which of our own threads take the most: that is how 11.0 found one that did nothing at all, on a whole core
 static void fr0g_busy(void) {
@@ -1088,10 +1099,11 @@ static void *show_proc(void *arg) {
     uint64_t part[4] = {0}, wsum = 0, t_log = ar_now_us(), t_draw = 0, t_live = 0;
     who_flies(sh, true);
     while (on) {
+        panel_open = fr0g_menu_open();
         who_flies(sh, false);
         const uint32_t q = sh->seq;
         const uint64_t now = ar_now_us();
-        if (glass_shown() && now > glass_at + 150000)   // the menu, another source, or he has switched the game off
+        if (glass_shown() && (panel_open || now > glass_at + 150000))   // the menu, another source, or he has switched the game off
             glass_hide();
         // One drawing for every picture of the camera, and it goes to the screen the same time after that picture, to a fraction of a millisecond. The
         // screen's refresh runs by a clock of its own: a copy that comes now early, now late falls now before it and now behind, and then the monster
@@ -1122,24 +1134,32 @@ static void *show_proc(void *arg) {
         if (wall2 >= 0) m2 = sh->side;
         const bool v = !stalled && sh->valid, detected=!stalled && sh->tags>0;
         const int wall = stalled ? -1 : sh->wall;
+        const int rid = v && detected ? sh->rid : -1, rsid = wall2 >= 0 ? sh->rsid : -1;
+        const bool race_fresh = !stalled && (uint32_t)now - sh->pic < 150000;
         __sync_synchronize();
         if (sh->seq != q)
             continue;
         const bool news = q != seen;
         seen = q;
-        if (fr0g_racing()) {   // 11.4: the clock. Only from pictures the sheets were really read in
+        static bool was_racing;
+        if (fr0g_racing()) {
+            was_racing = true;
             const float per = room.unit > 0 ? 1 / room.unit : 1;
             const ar_motion *g[2] = {&m, &m2};
-            const int id[2] = {v && detected ? (int)sh->rid : -1, wall2 >= 0 ? (int)sh->rsid : -1};
-            for (int i = 0; i < 2 && news; i++) {
+            const int id[2] = {rid, rsid};
+            for (int i = 0; i < 2 && news && race_fresh; i++) {
                 const ar_se3 *e = &g[i]->p;
+                if (id[i] < 0 || now < g[i]->t || now - g[i]->t >= 150000) continue;
                 float c[3];
                 for (int k = 0; k < 3; k++)
                     c[k] = -(e->R[k] * e->t[0] + e->R[3 + k] * e->t[1] + e->R[6 + k] * e->t[2]) * per;
                 if (id[i] >= 0)
                     fr0g_race_look(id[i], c, g[i]->t);
             }
-            fr0g_race_step(now, D.flags & 1, D.name);
+            fr0g_race_step(now, D.flags & 1, D.name, race_fresh);
+        } else if (was_racing) {
+            was_racing = false;
+            fr0g_race_step(now, false, D.name, false);
         }
         static uint64_t read_at;   // when a sheet of this wall was last really read, and not only guessed at
         static int read_wall = -1;
@@ -1158,7 +1178,7 @@ static void *show_proc(void *arg) {
         if (news && detected)
             read_wall = wall, read_at = now, new_read = true;
         new_side |= news && wall2 >= 0;
-        if (news && v)
+        if (news && v && fl_state == FL_UP)
             trace_put(&m, (uint32_t)now, wall, (int)sh->tags, fr0g_rs_age());
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
@@ -1318,6 +1338,7 @@ static void *show_proc(void *arg) {
         static bool pulled;
         const bool pull_now = trig && !pulled;
         pulled = trig;
+        frog_link_step(now, fl_state == FL_UP, sh->analog, sh->quad, fr0g_rs_age(), sh->track_us, tick);
         flight_step(game_ms);
         menu_choices();
         game.gun=ready && !tally_up && !at_up() && active;
@@ -1434,11 +1455,7 @@ static void *show_proc(void *arg) {
         }
         if (active && (!room.sky || game.gun) && !no_game && !(room.panels && game.gun) && (game.gun ? game.lift > 0 && game.shots : game.shots && ok))   // the score is on the panel
             now_b[n_now++] = digits(game.score, GX0 + 12, 48, 2, 0xff9bee42);
-        {
-            const ad_box say = wheel_first(&p, (uint32_t)(now / 1000));
-            if (say.x1 > say.x0)
-                now_b[n_now++] = say;
-        }
+        wheel_first((uint32_t)(now / 1000));
         if (glass_on) {
             static uint32_t sq[AR_CODE_N][8 * AR_CODE_N];
             const bool number = video && game.gun && clock;
@@ -1500,7 +1517,7 @@ static void *show_proc(void *arg) {
             int16_t *e = (int16_t *)sh->box[k + 1];
             e[0] = (int16_t)(2 * b.x0), e[1] = (int16_t)(2 * b.y0), e[2] = (int16_t)(2 * b.x1), e[3] = (int16_t)(2 * b.y1);
         }
-        if (fr0g_racing()) {   // the race's own plates don't move about either
+        if (fr0g_racing()) {   // mask only the brief digits
             int16_t c[2][4];
             fr0g_race_covers(c);
             memcpy((void *)sh->box[1], c[0], sizeof c[0]), memcpy((void *)sh->box[2], c[1], sizeof c[1]);

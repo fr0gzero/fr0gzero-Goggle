@@ -135,8 +135,9 @@ static bool by_turning(const ar_steady *s, float ahead, float at[2]) {
 }
 static float ramp(float x, float a, float b) { return fmaxf(0, fminf(1, (x - a) / (b - a))); }
 bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out) {
-    if (!ar_steady_at(s, s->t + (uint64_t)((float)ahead * STEP_US), out)) return false;
-    const int old = ahead < 2 ? 0 : ahead - 2;
+    if (ahead < 1 || !ar_steady_at(s, s->t + (uint64_t)ahead * (uint64_t)STEP_US, out)) return false;
+    if (ahead == 1) return true;  // never use a two-frame model for one frame
+    const int old = ahead - 2;
     if (s->nh < 8 || old > 2) return true;   /* only just seen: by its speed */
     float X[3] = {0, 0, 0};
     for (int i = 0; i < 3; i++) X[i] = out->R[3 * i] * s->X[0] + out->R[3 * i + 1] * s->X[1] + out->R[3 * i + 2] * s->X[2];

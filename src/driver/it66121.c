@@ -1,4 +1,5 @@
 #include "it66121.h"
+#define FR0G_FPGA_HDMI_ONLY 1 /* private Goggle 2 profile, confirmed by bus logs */
 #include "../core/common.hh"
 #include "dm5680.h"
 #include "driver/hardware.h"
@@ -26,6 +27,9 @@ void IT66121_init() {
     usleep(1000);
     DM5680_ResetHDMI_TX(1);
     usleep(10000);
+#if defined(HDZGOGGLE2) && defined(FR0G_FPGA_HDMI_ONLY)
+    return;
+#endif
 
     I2C_R_Write(ADDR_IT66121, 0x0f, 0x08);
     I2C_R_Write(ADDR_IT66121, 0x05, 0x60);
@@ -130,6 +134,9 @@ void IT66121_init() {
 }
 
 void IT66121_set_phase(uint8_t phase, uint8_t inv) {
+#if defined(HDZGOGGLE2) && defined(FR0G_FPGA_HDMI_ONLY)
+    return;
+#endif
     uint8_t rdat;
 
     inv &= 1;

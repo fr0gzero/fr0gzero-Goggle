@@ -35,7 +35,7 @@ static const struct {
     const char *key, *val[7], *what[4];   // what: one for all of them, or one for each
     uint8_t n, first;
 } OPT[MN_ROWS] = {
-    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "80 IS THE START, 81 THE FINISH, ANY ORDER"}, 3, MODE_FLY},
+    [MN_MODE] = {"mode", {"JUST FLY", "DOOM", "RACE"}, {"NO GAME: JUST YOU AND THE QUAD", "MONSTERS IN YOUR HOUSE", "SET START GATE IN RACE. FINISH AT 81"}, 3, MODE_FLY},
     [MN_THEME] = {"theme", {"RETRO", "APEX"}, {"HOW THE BARS BESIDE THE PICTURE LOOK. RACING IS APEX"}, 2, THEME_RETRO},
     [MN_MUSIC] = {"doom_music", OFF_ON, {"DOOM'S LEVEL MUSIC"}, 2, 0},
     [MN_SKILL] = {"skill", {"EASY", "NORMAL", "HARD", "NIGHTMARE"}, {"THEY HURT LESS AND SHOOT LESS", "THE WAY IT SHOULD BE", "THEY HURT AND SHOOT MORE, AND COME BACK SOONER", "GOOD LUCK"}, 4, 1},
@@ -46,7 +46,10 @@ static const struct {
     [MN_AUTO] = {"auto", OFF_ON, {"FIRES BY ITSELF AT WHOEVER IS IN YOUR SIGHTS"}, 2, 0},
     [MN_SLIM] = {"slim", {"FULL", "SLIM"}, {"SLIM: STICKS AND WHAT YOU NEED. A SMOOTHER GAME"}, 2, 1},
     [MN_RSOUND] = {"race_sound", OFF_ON, {"A BEEP AT EVERY CHECKPOINT"}, 2, 1},
-    [MN_POPUP] = {"split", {"1.5 S", "2.5 S", "4 S"}, {"HOW LONG A CHECKPOINT'S TIME STAYS UP"}, 3, 1},
+    [MN_POPUP] = {"split", {"0.8 S", "1.2 S", "2 S"}, {"TIME ALONE AT THE BOTTOM"}, 3, 1},
+    [MN_GATE] = {"race_gate", {"80 ESTIMATE", "80 + 88  1 M", "80 + 88  1.5 M", "80 + 88  FILE"},
+        {"ONE SHEET. A CLOSE TURN CAN TRIGGER IT", "88 ONE METRE BEYOND 80, BOTH FACING YOU",
+         "88 1.5 METRES BEYOND 80, BOTH FACING YOU", "DISTANCE FROM AR/START_GATE.TXT"}, 4, 1},
     [MN_CROSS] = {"crosshair", {"OFF", "ON"}, {"THE CROSS IN THE MIDDLE WHEN YOU AREN'T SHOOTING"}, 2, 1},
     [MN_TIMER] = {"timer", {"OFF", "2 MIN", "3 MIN", "4 MIN", "5 MIN", "6 MIN", "8 MIN"}, {"BEEPS WHEN YOU HAVE BEEN IN THE AIR THIS LONG"}, 7, 0},
     [MN_LOWV] = {"lowv", {"NORMAL", "EARLIER", "EARLIEST"}, {"WHEN THE QUAD'S BATTERY IS CALLED LOW", "0.1 V A CELL SOONER", "0.2 V A CELL SOONER"}, 3, 0}};
@@ -155,7 +158,7 @@ static const struct { const char *name; uint8_t up; line_t l[MENU_LINES + 1]; } 
         {K_PAGE, PG_INFO, "STATUS", "CARD SPACE, VOLTS, HEAT, RADIO"}}},
     [PG_DOOM] = {"DOOM", PG_HOME, {BACK, {K_OPT, MN_SKILL, "SKILL", 0}, {K_OPT, MN_BOSS, "BOSS", 0}, {K_OPT, MN_MUSIC, "MUSIC", 0}, {K_OPT, MN_SLIM, "HUD IN A FIGHT", 0}, {K_OPT, MN_AUTO, "AUTO SHOOT", 0},
         {K_OPT, MN_AMMO, "ENDLESS AMMO", 0}, {K_OPT, MN_GOD, "IDDQD", 0}, {K_OPT, MN_GUNS, "IDKFA", 0}}},
-    [PG_RACE] = {"RACE", PG_HOME, {BACK, {K_OPT, MN_POPUP, "CHECKPOINT TIME", 0}, {K_OPT, MN_RSOUND, "BEEPS", 0}, {K_PAGE, PG_TIMES, "BEST TIMES", "THE FIVE FASTEST RUNS OF YOUR LAST TRACK"},
+    [PG_RACE] = {"RACE", PG_HOME, {BACK, {K_OPT, MN_GATE, "START GATE", 0}, {K_OPT, MN_POPUP, "TIME POPUP", 0}, {K_OPT, MN_RSOUND, "BEEPS", 0}, {K_PAGE, PG_TIMES, "BEST TIMES", "THE FIVE FASTEST RUNS OF YOUR LAST TRACK"},
         {K_WIPE, 0, "FORGET TRACKS", "WIPES ALL TRACKS AND THEIR TIMES"}}},
     [PG_TIMES] = {"BEST TIMES", PG_RACE, {BACK, {K_INFO, 10, "1", 0}, {K_INFO, 11, "2", 0}, {K_INFO, 12, "3", 0}, {K_INFO, 13, "4", 0}, {K_INFO, 14, "5", 0}, {K_INFO, 16, "BEST POSSIBLE", 0}, {K_INFO, 15, "TRACK", 0}, {K_INFO, 17, "TRACKS", 0}}},
     [PG_FLIGHT] = {"FLIGHT", PG_HOME, {BACK, {K_OPT, MN_TIMER, "FLIGHT TIMER", 0}, {K_OPT, MN_LOWV, "LOW BATTERY CALL", 0}}},
@@ -285,7 +288,8 @@ static menu_t M;
 static volatile uint32_t serial;
 static uint32_t off_ms = 1;   // since when it isn't armed any more
 static bool flown;            // this quad has been armed
-bool fr0g_menu_open(void) { return M.open; }
+static bool panel_open;
+bool fr0g_menu_open(void) { return __atomic_load_n(&panel_open, __ATOMIC_ACQUIRE); }
 bool fr0g_menu_slim(void) { return M.v[MN_SLIM]; }
 int fr0g_menu_v(int which) { return M.v[which]; }
 int fr0g_menu_mode(void) { return M.v[MN_MODE]; }
@@ -334,6 +338,7 @@ fr0g_theme_t fr0g_menu_theme(uint32_t ms, bool armed) {
     flight_timer(ms, armed);
     if (menu_step(&M, ms, (radio || quad) && ms - off_ms > 1500 ? st : NULL, armed, b))
         touched = unsaved = true, serial++;
+    __atomic_store_n(&panel_open, M.open, __ATOMIC_RELEASE);
     if (unsaved && !M.open && !io_busy) {   // once, when it closes
         memcpy(io_v, M.v, sizeof io_v);
         unsaved = !io_start(true);

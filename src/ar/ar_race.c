@@ -1,4 +1,6 @@
 #include "ar_race.h"
+#include <errno.h>
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,12 +12,31 @@ static void tell(rc_race *r, rc_what w, uint64_t t) {
     memset(&r->ev, 0, sizeof r->ev);
     r->ev.seq = s, r->ev.what = w, r->ev.at = (uint32_t)(t / 1000);
 }
+void rc_drop_views(rc_race *r) {
+    r->crossed = 0;
+    memset(r->t, 0, sizeof r->t);
+    for (int i = 0; i < 4; i++) r->t[i].id = -1;
+}
+float rc_setback(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return errno == ENOENT ? 0 : -1;
+    char mode[9], tag[5], written[25], extra;
+    const int fields = fscanf(f, "%8s %4s %24s %c", mode, tag, written, &extra);
+    const int io = ferror(f);
+    fclose(f);
+    if (io || fields != 3 || strcmp(mode, "confirm") || strcmp(tag, "88") ||
+        strspn(written, "0123456789.") != strlen(written)) return -1;
+    char *end;
+    const float d = strtof(written, &end);
+    return !*end && d >= .6f && d <= 2.5f ? d : -1;
+}
 void rc_reset(rc_race *r) {
     rc_now *o = &r->now;
     o->state = RC_IDLE, o->n = o->lap = o->ln = 0, o->like = -1, o->last_lap = 0;
     r->last_id = -1, r->last_t = 0, r->was_t = 0;
-    memset(r->t, 0, sizeof r->t);
-    for (int i = 0; i < 4; i++) r->t[i].id = -1;
+    o->lap_at = o->part_at = o->idle_at = 0;
+    r->ev.what = RE_NONE;
+    rc_drop_views(r);
 }
 void rc_cancel(rc_race *r, uint64_t now) {
     const bool on = r->now.state == RC_RUN;
@@ -100,7 +121,8 @@ static void lap_done(rc_race *r, uint64_t t) {
 }
 static bool counts(const rc_race *r, int id, uint64_t t) {   /* would passing this one mean anything now? */
     const rc_now *o = &r->now;
-    if (id == RC_START) return true;   /* in the middle of a run: a new try */
+    if (id == RC_CONFIRM && r->confirm_m != 0) return false;
+    if (id == RC_START) return r->confirm_m >= 0 && (o->state != RC_RUN || t > o->lap_at + 1500000);
     if (o->state != RC_RUN) return false;
     if (id == RC_FINISH) return t > o->lap_at + 1500000;   /* the finish may hang next to the start */
     return o->n < RC_CPS && !(o->n && o->id[o->n] == id);  /* past the same one again: it is that one still */
@@ -190,11 +212,18 @@ static void work_out(rc_track *k) {
     const bool still = k->still;
     if (!k->due) line_through(k, 180000);
     const uint64_t now = k->l[k->n - 1].t;
+    if (k->id == RC_START) return;  /* never revive a cancelled start on a stale fit */
     if (k->due) k->sure = k->due, k->sure_at = now;
     else if (k->sure && !still && !k->still && now < k->sure_at + 200000) k->due = k->sure;
     else k->sure = 0;
 }
 void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
+    if (id <= 0 || id >= 100 || !t || !c || t <= r->last_t) return;
+    for (int i = 0; i < 3; ++i) {
+        uint32_t bits;
+        memcpy(&bits, &c[i], sizeof bits);
+        if ((bits & 0x7f800000u) == 0x7f800000u) return; /* also under -ffast-math */
+    }
     rc_track *k = NULL, *old = &r->t[0];
     for (int i = 0; i < 4; i++) {
         if (r->t[i].id == id) k = &r->t[i];
@@ -204,7 +233,7 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     const float d = len(c);
     if (!(d > .02f && d < 12)) return;
     if (!k) k = old, memset(k, 0, sizeof *k), k->id = id, k->away = id != r->last_id || t > r->last_t + 1200000, k->at = t;
-    if (k->n && t <= k->l[k->n - 1].t) return;
+    if (k->n && t <= k->at) return;
     if (t > k->at + 1000000) k->away = true;   /* out of the picture for a second, or far off: it can count again */
     k->at = t;
     if (k->n && t - k->l[k->n - 1].t > 400000) k->n = 0, k->due = k->sure = 0;
@@ -220,9 +249,59 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     if (k->n == LOOKS) memmove(k->l, k->l + 1, sizeof k->l[0] * (LOOKS - 1)), k->n--;
     k->l[k->n].t = t, memcpy(k->l[k->n].c, c, 12), k->n++;
     if (d > 2.2f) k->away = true;
-    work_out(k);
+    if (id != RC_CONFIRM || r->confirm_m == 0) work_out(k);
 }
-#define RC_GONE 250000     /* out of sight for so long: he is past it */
+/* Fit velocity over a long window, but independently check the last part.
+ * A fit can still point through a gate after the pilot has stopped or turned. */
+static bool closing(const rc_track *k, bool paired) {
+    if (k->n < 5 || k->odd || k->left <= 0 || k->dt <= 0 || k->miss > .9f) return false;
+    const rc_look *z = &k->l[k->n - 1], *a = z;
+    const float depth = z->c[2], speed = k->left / k->dt;
+    const bool fast = speed >= 2.5f && k->dt <= .18f;
+    const float limit = paired ? .90f : fast ? .60f : .36f;
+    if (depth <= 0 || depth > limit || k->left > limit + .025f ||
+        fabsf(depth - k->left) > .075f || k->dt > (paired ? .70f : .52f)) return false;
+    while (a > k->l && z->t - (a - 1)->t <= 230000) {
+        if (a->t - (a - 1)->t > 85000) break;
+        --a;
+    }
+    if (z - a < 4 || z->t - a->t < 60000) return false;
+    const rc_look *mid = a + (z - a) / 2;
+    const float dz = a->c[2] - depth;
+    const float recent = mid->c[2] - depth;
+    if (dz < .042f || recent < .012f || recent < .16f * dz) return false;
+    for (const rc_look *p = mid; p < z; ++p)
+        if (p->c[2] < depth - .026f) return false;
+    const float vz = dz * 1e6f / (float)(z->t - a->t);
+    const float sideways = hypotf(z->c[0] - a->c[0], z->c[1] - a->c[1]);
+    return vz >= .24f && vz >= speed * .42f && sideways <= dz * 1.5f + .045f;
+}
+/* With 88 parallel to 80, d metres beyond it, the camera passes 80
+ * exactly when the observed depth at 88 falls through d. Interpolate
+ * two adjacent pictures, bracketed by two reads on each side of a
+ * dead band. Never convert an occlusion into a crossing in this mode. */
+static uint64_t crossing(const rc_track *w, float d, uint64_t due, uint64_t now) {
+    if (!w || w->n < 4 || w->odd || !due) return 0;
+    const rc_look *z = w->l + w->n - 1;
+    if (z->t > now || now - z->t > 120000 || z->c[2] > d - .04f) return 0;
+    int after = 0, before = 0;
+    uint64_t at = 0;
+    for (const rc_look *p = z; p >= w->l; --p) {
+        if (z->t - p->t > 480000 || p->c[2] <= 0 ||
+            hypotf(p->c[0], p->c[1]) > 1.15f) break;
+        if (p != z && ((p+1)->t - p->t > 85000 || (p+1)->c[2] > p->c[2] + .045f)) break;
+        if (p->c[2] < d - .04f) after++;
+        if (after >= 2 && !at && p != z && p->c[2] >= d && (p+1)->c[2] < d)
+            at = p->t + (uint64_t)(((p->c[2]-d) / (p->c[2]-(p+1)->c[2])) * ((p+1)->t - p->t));
+        if (at && p->c[2] > d + .04f && ++before >= 2) {
+            if (at + 330000 < due || at > due + 330000 || z->t - p->t < 40000) break;
+            return at;
+        }
+        if (p == w->l) break;
+    }
+    return 0;
+}
+#define RC_GONE 250000     /* wait before accepting a one-sheet estimate */
 #define RC_BACK 2500000    /* and seen again within this: he wasn't */
 static void undo(rc_race *r, uint64_t now) {
     const bool dirty = r->now.dirty;
@@ -234,26 +313,57 @@ static void undo(rc_race *r, uint64_t now) {
 }
 void rc_step(rc_race *r, uint64_t now) {
     rc_track *first = NULL;
+    const rc_track *w = NULL;
+    if (r->confirm_m > 0)
+        for (int i = 0; i < 4; i++) if (r->t[i].id == RC_CONFIRM) w = &r->t[i];
+    uint64_t first_t = 0;
     for (int i = 0; i < 4; i++) {
         rc_track *k = &r->t[i];
         if (k->id < 0 || !k->n) continue;
         const rc_look *z = &k->l[k->n - 1];
+        if (now < z->t) continue;
+        if (now - z->t > 1100000) {
+            k->n = 0, k->due = k->sure = 0;
+            if (k->id == RC_START) r->crossed = 0;
+            continue;
+        }
         if (r->was_t && k->id == r->was_id && k->n >= 5 && z->t > r->was_t + 100000 && z->t - r->was_t < RC_BACK && z->c[2] > .3f) { undo(r, now); return; }   /* still in front of him */
         if (k->due && k->away) {
-            const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
-            if (gone && (k->left < .6f || (k->left < 1.4f && k->dt < .35f))) { if (!first || k->due < first->due) first = k; }
-            else if (gone) k->due = k->sure = 0;                                            /* lost from too far off to know */
+            uint64_t stamp = k->due;
+            if (k->id == RC_START) {
+                const bool paired = r->confirm_m > 0;
+                if (!counts(r, k->id, stamp) || !closing(k, paired)) {
+                    r->crossed = 0;
+                    continue;
+                }
+                if (paired) {
+                    if (r->crossed <= z->t) r->crossed = crossing(w, r->confirm_m, stamp, now);
+                    if (!r->crossed || r->crossed <= z->t || now < r->crossed ||
+                        now - r->crossed > 450000 || now - z->t < 105000) continue;
+                    stamp = r->crossed;
+                } else if (now - z->t < RC_GONE || now < stamp + RC_GONE / 2 ||
+                           now > stamp + 400000) continue;
+            } else {
+                if (now <= z->t + RC_GONE || now <= stamp + RC_GONE / 2) continue;
+                if (!(k->left < .6f || (k->left < 1.4f && k->dt < .35f))) {
+                    k->due = k->sure = 0;
+                    continue;
+                }
+            }
+            if (stamp > r->last_t && counts(r,k->id,stamp) && (!first || stamp < first_t))
+                first = k, first_t = stamp;
         }
-        if (now - z->t > 1500000 && !k->due) k->n = 0;
     }
     if (first) {
-        const uint64_t t = first->due;
+        const uint64_t t = first_t;
+        if (first->id == RC_START) r->crossed = 0;
         const float left = first->left;
         first->due = first->sure = 0, first->away = false, first->n = 0;
         if (first->id != r->last_id || t > r->last_t + 1200000) {
             const uint32_t seq = r->ev.seq;
             r->was = r->now, passed(r, first->id, t);
-            r->was_id = first->id, r->was_t = r->ev.seq != seq && left > .25f ? t : 0;   /* seen up to a hand's breadth before it: that is certain */
+            const bool maybe = first->id == RC_START ? r->confirm_m == 0 : left > .25f;
+            r->was_id = first->id, r->was_t = r->ev.seq != seq && maybe ? t : 0;
         }
     }
     if (r->now.state == RC_RUN && now > r->now.idle_at && now - r->now.idle_at > 180000000u) rc_cancel(r, now);   /* three minutes without a checkpoint: he has gone to do something else */

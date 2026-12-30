@@ -2859,7 +2859,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         race_draw(u->race, ms, armed, bt_on);
         menu_draw(&u->menu, ms);
         set_txt(u->name, nm);
-        set_txt(u->model, fr0g_model(cn, an));
+        const char *wheel = armed ? NULL : fr0g_wheel_hint();
+        set_txt(u->model, wheel ? wheel : fr0g_model(cn, an));
         // the tally: dim when safe, red when live, a double flash as it goes live
         bar_col(u->tally, !armed ? lv_color_mix(AX_RED, AX_BG, 70) : (since_arm < 70 || (since_arm >= 140 && since_arm < 210) || since_arm >= 280) ? AX_RED : lv_color_mix(AX_RED, AX_BG, 70));
         for (int i = 0; i < 2; i++) {
@@ -3212,8 +3213,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_col(&u->pop_s, AX_INK);
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
-        const bool rs_on = rec_ms && ms - rec_ms < 4200 && !quiet && !bt_on;
-        const bool ph = quiet || bt_on || (popa == 0 && pop_w <= 0);
+        const bool rs_on = !racing && rec_ms && ms - rec_ms < 4200 && !quiet && !bt_on;
+        const bool ph = racing || quiet || bt_on || (popa == 0 && pop_w <= 0);
         ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
@@ -3248,7 +3249,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        subcard_tick(&u->card, quiet || bt_on || fight ? -1 : card_t);
+        subcard_tick(&u->card, racing || quiet || bt_on || fight ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
             const bool on = false;   // 5.6: the cell readout replaces BAT LOW
@@ -3391,7 +3392,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                            .thr = thr_s, .g = g_s, .tim = tim, .cell = cell, .mode = mode, .lq = D.lq, .vlq = an ? -1 : FG.vlq,
                            .temp = core_c, .beat = hb_a, .beat_k = hb_k, .hide_apex = own_bars, .tenths = tenths,
                            .gpk10 = F3.peak_g10, .da10 = (int)lrintf(da_s), .mah = D.mah, .dbm = D.rssi_dbm, .vtx8 = an ? 0 : FG.vtx_temp,
-                           .ch = FG.ch, .gbat = FG.gbat, .clock = FG.clock, .model = model, .spec1 = spec1,
+                           .ch = FG.ch, .gbat = FG.gbat, .clock = FG.clock, .model = wheel ? wheel : model, .spec1 = spec1,
                            .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}, .hg = h_g, .hc = h_cell};
             fr0g_packs(&li.radio, &li.gog);   // 6.4
             li.pbeat = pw_beat(ms);
@@ -3441,7 +3442,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
                                .bat_lvl = bat_lvl > lbat ? bat_lvl : lbat, .beat = hb_a * hb_k, .lq = D.lq, .core = core_c, .tenths = tenths,
                                .rec = FG.rec, .armed = armed, .crash = crash, .angle = (D.flags & 8) != 0, .horizon = (D.flags & 16) != 0, .air = air,
                                .link_lost = fr0g_tlm_frames > 0 && D.lq <= 0, .hot = core_c >= CPU_HOT_C, .recovered = rec_ms,
-                               .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f), .name = cn,
+                               .pop_seq = F3.pop_seq, .pop_kind = F3.pop_kind, .rpm_full = (int)(rfull * 0.7f), .name = cn, .wheel = wheel,
                                .st = {fr0g_gimbal_x(0), fr0g_gimbal_y(0), fr0g_gimbal_x(1), fr0g_gimbal_y(1)}};
                 for (int k = 0; k < 4; k++)
                     ci.rpm[k] = D.mot[k];

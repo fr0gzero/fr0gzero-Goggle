@@ -12,6 +12,7 @@ void fr0g_alive_start(void) {}
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
 #include <time.h>
@@ -22,6 +23,7 @@ void fr0g_alive_start(void) {}
 #include "core/common.hh"
 #include "core/dvr.h"
 #include "core/fr0g_hud_int.h"
+#include "core/fr0g_hud.h"
 #include "driver/dm5680.h"
 
 #define OUT "/mnt/extsd/AR/alive.txt"
@@ -79,6 +81,38 @@ void fr0g_alive_crash(void) {
         sigaction(S[i], &a, NULL);
 }
 
+// PC video copies only. The existing background logger publishes a short-lived
+// snapshot in RAM. Never wait for it in the picture, radio or recorder threads.
+// A stalled logger or main loop stops granting permission for further chunks.
+#define COPY_STATE "/tmp/fr0g_copy.state"
+static void copy_status(void) {
+    static uint32_t last_main;
+    static time_t last_progress, last_busy;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return;
+    const uint32_t main_count = fr0g_beat[ALIVE_MAIN];
+    if (main_count != last_main) {
+        last_main = main_count;
+        last_progress = now.tv_sec;
+    }
+    // Receivers with no fresh arm bit can still have live pictures. Block
+    // copies even in that state and hold across a short signal dropout.
+    if (dvr_is_recording || record_pending || (D.flags & 1) ||
+        fr0g_hud_in_view() || rx_status[0].rx_valid || rx_status[1].rx_valid)
+        last_busy=now.tv_sec;
+    const bool busy = now.tv_sec-last_busy<4;
+    const bool healthy = g_sdcard_enable && last_progress && now.tv_sec - last_progress < 2;
+    char path[] = COPY_STATE ".XXXXXX", buf[64];
+    const int len = snprintf(buf, sizeof buf, "%ld %s\n", (long)now.tv_sec, busy ? "busy" : healthy ? "idle" : "unknown");
+    const int fd = mkstemp(path);
+    if (fd < 0)
+        return;
+    const bool written = write(fd, buf, (size_t)len) == len;
+    if (close(fd) != 0 || !written || rename(path, COPY_STATE) != 0)
+        unlink(path);
+}
+
 static void *alive(void *arg) {
     uint32_t was[ALIVE_N] = {0};
     for (int n = 0;; n++) {
@@ -99,7 +133,10 @@ static void *alive(void *arg) {
         }
         for (int i = 0; i < ALIVE_N; i++)
             was[i] = fr0g_beat[i];
-        sleep(n < 6 ? 2 : 5);
+        for (int j = 0; j < (n < 6 ? 8 : 20); ++j) {
+            copy_status();
+            usleep(250000);
+        }
     }
     return arg;
 }

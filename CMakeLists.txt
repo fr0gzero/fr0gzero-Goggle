@@ -3,6 +3,10 @@ cmake_minimum_required(VERSION 3.10)
 project(HDZGOGGLE VERSION 1.1)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(HDZ_GOGGLE2 AND NOT EMULATOR_BUILD)
+    # Let ld resolve indirect target dependencies without embedding a PC path.
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-rpath-link,${CMAKE_SOURCE_DIR}/lib/softwinner/lib")
+endif()
 
 set(COMMON_COMPILER_FLAGS "-Wno-unused-function -Wno-unused-variable -Wno-deprecated-declarations -ffunction-sections -fdata-sections -Wl,-gc-sections -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64")
 
