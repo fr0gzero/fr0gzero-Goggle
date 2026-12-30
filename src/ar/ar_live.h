@@ -24,6 +24,8 @@ typedef struct {
     ar_wall wall[AR_WALL];           /* the walls with several markers: where the sheets hang */
     int slot[AR_WALL], fits, jumps, pairs;  /* a marker's place in its wall; counters */
     bool known[AR_WALL];             /* how the sheets of this wall hang came from the card */
+    bool crossed[AR_WALL];           /* its two sheets hang the other way round than the room file says */
+    int8_t cross[AR_WALL];           /* pictures in a row that said so */
     float aim[AR_WALL][3];           /* the middle of who stands at this wall: the wall that has him nearest the middle of the picture is the one that counts */
     float wide[AR_WALL];             /* how far he reaches from there */
     struct { bool on, sure, pace; int wall, miss, seen, own; ar_se3 p, last; uint64_t t; float err; } side;   /* a second wall in view, followed by its sheets alone */

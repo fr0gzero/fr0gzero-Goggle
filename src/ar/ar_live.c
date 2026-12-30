@@ -115,7 +115,7 @@ static int choose_wall(ar_live *a, ar_tag *t, int f, bool here, bool held) {
     return n;
 }
 void ar_live_walls(ar_live *a, const int *group) {
-    memset(a->wall, 0, sizeof a->wall);
+    memset(a->wall, 0, sizeof a->wall), memset(a->crossed, 0, sizeof a->crossed), memset(a->cross, 0, sizeof a->cross);
     bool box[AR_WALL] = {0};
     a->walls = true, a->was_at = -1;
     memset(a->aim, 0, sizeof a->aim);
@@ -152,6 +152,60 @@ void ar_live_walls(ar_live *a, const int *group) {
 void ar_live_aim(ar_live *a, int wall, const float X[3], float wide) {
     if (wall >= 0 && wall < AR_WALL) memcpy(a->aim[wall], X, 12), a->wide[wall] = wide;
 }
+/* The two sheets of a doorway hung the other way round. By one of them alone he then stands a whole doorway too far to the side, next to the door */
+static bool pair_of(const ar_live *a, int g, int *i, int *j) {
+    *i = *j = -1;
+    if (!a->walls || g < 0 || g >= AR_WALL || a->wall[g].m != 2) return false;
+    for (int k = 0; k < a->n; k++)
+        if (a->group[k] == g) *(*i < 0 ? i : j) = k;
+    return *j >= 0;
+}
+static void cross_pair(ar_live *a, int g, int i, int j) {
+    ar_wall *w = &a->wall[g];
+    const int s = a->slot[i], t = a->slot[j];
+    float l0[2][3], v[3];
+    memcpy(l0[0], w->l0[t], 12), memcpy(l0[1], w->l0[s], 12);
+    memcpy(v, w->l[s], 12), memcpy(w->l[s], w->l[t], 12), memcpy(w->l[t], v, 12);
+    ar_wall_start(w);
+    memcpy(w->l0[s], l0[0], 12), memcpy(w->l0[t], l0[1], 12);
+    ar_wall_corners(w, s, a->X[i]), ar_wall_corners(w, t, a->X[j]);
+    a->crossed[g] = !a->crossed[g], a->cross[g] = 0;
+}
+/* both sheets of a pair plain to see in one picture: which of them is on the left? */
+static void look_crossed(ar_live *a, const ar_tag *t, int f) {
+    for (int q = 0; q < f; q++)
+        for (int e = q + 1; e < f; e++) {
+            int i = -1, j = -1, g = -1;
+            for (int k = 0; k < a->n; k++)
+                if (a->id[k] == t[q].id) g = a->group[k];
+            if (!pair_of(a, g, &i, &j)) continue;
+            const ar_tag *A = &t[q], *B = &t[e];
+            if (a->id[i] != A->id) A = &t[e], B = &t[q];
+            if (a->id[i] != A->id || a->id[j] != B->id) continue;
+            const float want = a->wall[g].l[a->slot[j]][0] - a->wall[g].l[a->slot[i]][0];
+            float c[2] = {0}, x[2][2], along[2], over[2], len[2];
+            for (int k = 0; k < 4; k++) c[0] += (B->u[k] - A->u[k]) * .25f, c[1] += (B->v[k] - A->v[k]) * .25f;
+            for (int k = 0; k < 2; k++) {   /* by the right hand side of each sheet itself, so however the quad leans */
+                const ar_tag *T = k ? B : A;
+                x[k][0] = (T->u[1] + T->u[2] - T->u[0] - T->u[3]) * .5f, x[k][1] = (T->v[1] + T->v[2] - T->v[0] - T->v[3]) * .5f;
+                len[k] = hypotf(x[k][0], x[k][1]);
+                if (len[k] < 8) len[k] = 8;
+                along[k] = (c[0] * x[k][0] + c[1] * x[k][1]) / len[k], over[k] = fabsf(c[0] * x[k][1] - c[1] * x[k][0]) / len[k];
+            }
+            const float lean = (x[0][0] * x[1][0] + x[0][1] * x[1][1]) / (len[0] * len[1]);
+            if (fabsf(want) < .3f || lean < .6f || along[0] * along[1] <= 0 || fabsf(along[0]) < 1.5f * len[0] || fabsf(along[1]) < 1.5f * len[1] || over[0] > .8f * fabsf(along[0]) || over[1] > .8f * fabsf(along[1])) continue;   /* not plain enough */
+            if (along[0] * want > 0) { a->cross[g] = 0; continue; }
+            if (++a->cross[g] < 3) continue;
+            cross_pair(a, g, i, j);
+            if (a->side.wall == g) a->side.on = false;
+            if (a->at == g) {   /* where the camera was thought to be was worked out from the wrong one */
+                a->at = a->was_at = -1, a->missed = a->suspect = a->tilt_n = 0, a->pose.sure = false;
+                ar_pose_reset(&a->pose);
+                for (int k = 0; k < AR_MAXP; k++) a->pose.pt[k].live = 0;
+                a->pose.pend_n = 0;
+            }
+        }
+}
 /* Where the sheets really hang, from one flight to the next: a pair is seldom exactly as far apart as the room file says, and with one of them in view the
  * monster is as far off its middle as that. Only what several pictures with both of them have shown is kept, and it still learns: this is where it starts */
 void ar_live_hung(ar_live *a, const char *path, bool save) {
@@ -163,14 +217,22 @@ void ar_live_hung(ar_live *a, const char *path, bool save) {
         for (int i = 0; i < a->n; i++) {
             const ar_wall *w = &a->wall[a->group[i]];
             const int s = a->slot[i];
-            if (a->walls && w->m > 1 && w->m <= AR_WM && (w->seen >= 30 || a->known[a->group[i]])) fprintf(f, "%d %.3f %.3f %.4f  %.3f %.3f\n", a->id[i], w->l[s][0], w->l[s][1], w->l[s][2], w->l0[s][0], w->l0[s][1]);
+            if (a->walls && w->m > 1 && w->m <= AR_WM && (w->seen >= 30 || a->known[a->group[i]] || a->crossed[a->group[i]])) fprintf(f, "%d %.3f %.3f %.4f  %.3f %.3f\n", a->id[i] + (a->crossed[a->group[i]] ? 1000 : 0), w->l[s][0], w->l[s][1], w->l[s][2], w->l0[s][0], w->l0[s][1]);
         }
     else {
         float l[AR_WALL][3];
         bool got[AR_WALL] = {0};
         int id;
         float v[5];
-        while (fscanf(f, "%d %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4) == 6)
+        while (fscanf(f, "%d %f %f %f %f %f", &id, v, v + 1, v + 2, v + 3, v + 4) == 6) {
+            const bool over = id >= 1000;   /* the other way round than in the room file */
+            if (over) id -= 1000;
+            for (int k = 0, i, j; k < a->n && over; k++) {
+                const int g = a->group[k];
+                if (a->id[k] != id || !pair_of(a, g, &i, &j) || a->crossed[g]) continue;
+                const float *o = a->wall[g].l0[a->slot[k == i ? j : i]];
+                if (fabsf(v[3] - o[0]) < .002f && fabsf(v[4] - o[1]) < .002f) cross_pair(a, g, i, j);
+            }
             for (int i = 0; i < a->n && i < AR_WALL; i++) {
                 const ar_wall *w = &a->wall[a->group[i]];
                 const int s = a->slot[i];
@@ -178,6 +240,7 @@ void ar_live_hung(ar_live *a, const char *path, bool save) {
                 if (fabsf(v[3] - w->l0[s][0]) > .002f || fabsf(v[4] - w->l0[s][1]) > .002f) continue;   /* the room file has changed since */
                 if (fabsf(v[0] - v[3]) < .4f && fabsf(v[1] - v[4]) < .4f && fabsf(v[2]) < .4f) memcpy(l[i], v, 12), got[i] = true;
             }
+        }
         for (int g = 0; g < AR_WALL; g++) {   /* all the sheets of a wall, or none */
             bool all = a->wall[g].m > 1 && a->wall[g].m <= AR_WM;
             for (int i = 0; i < a->n && i < AR_WALL; i++) all &= a->group[i] != g || got[i];
@@ -704,6 +767,8 @@ ar_state ar_live_frame(ar_live *a, const ar_img *pic, const uint8_t *half, uint6
         a->look = 0;
         if (a->walls && f) {
             const int was = a->at;
+            look_crossed(a, t, f);
+            if (a->at != was) know = false, nr = a->last = 0, pattern = false, by = 0;
             memcpy(all, t, sizeof all), nall = f;
             f = choose_wall(a, t, f, nr > 0, a->at >= 0 && a->pose.state == AR_TRACKING && a->pose.n3d >= 12 && a->missed < 7 && blind < 4000000);
             if (a->at != was) nr = a->last = 0, a->tilt_n = 0, a->was_at = -1, a->pose.sure = false;
