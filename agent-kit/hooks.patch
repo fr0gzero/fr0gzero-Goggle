@@ -1,0 +1,304 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 46b180d..a423010 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -114,6 +114,9 @@ else()
+ 	list(APPEND SRC_FILES ${SRC_FILES_PLAYER})
+ endif()
+ 
++include(${CMAKE_SOURCE_DIR}/kit.cmake OPTIONAL) # fr0gOS agent kit: written by apply.py
++list(APPEND SRC_FILES ${KIT_SRC_APP})
++
+ add_executable(${PROJECT_NAME} ${SRC_FILES})
+ 
+ target_include_directories(${PROJECT_NAME} PRIVATE 
+@@ -144,6 +147,7 @@ endif()
+ if(NOT EMULATOR_BUILD)
+ 	# record application
+ 	file(GLOB SRC_FILES_RECORD "src/record/*.c" "src/record/*.h")
++	list(APPEND SRC_FILES_RECORD ${KIT_SRC_RECORD})
+ 
+ 	add_executable(record
+ 		${SRC_FILES_RECORD}
+diff --git a/src/core/elrs.c b/src/core/elrs.c
+index 5b3afe7..8d261a3 100644
+--- a/src/core/elrs.c
++++ b/src/core/elrs.c
+@@ -22,6 +22,9 @@
+ #include "core/battery.h"
+ #include "core/common.hh"
+ #include "core/dvr.h"
++#if KIT
++#include "core/fr0g_kit.h"
++#endif
+ #include "core/ht.h"
+ #include "core/msp_displayport.h"
+ #include "core/osd.h"
+@@ -365,6 +368,9 @@ void msp_process_packet() {
+             msp_send_packet(MSP_GET_REC_STATE, MSP_PACKET_RESPONSE, 1, &buf);
+         } break;
+         case MSP_SET_REC_STATE: {
++#if KIT
++            kit_rec_switch(packet.payload[0]); // fr0gOS agent kit: a record switch on the arm channel tells it "armed"
++#endif
+             g_setting.ht.alarm_on_arm = packet.payload[0];
+             if (g_app_state == APP_STATE_VIDEO) {
+                 record_state = packet.payload[0] == 0 ? 1 : 2;
+diff --git a/src/core/main.c b/src/core/main.c
+index c832774..d5ae4f5 100644
+--- a/src/core/main.c
++++ b/src/core/main.c
+@@ -24,6 +24,9 @@ SDL_mutex *global_sdl_mutex;
+ #include "core/elrs.h"
+ #include "core/ht.h"
+ #include "core/input_device.h"
++#if KIT
++#include "core/fr0g_kit.h"
++#endif
+ #include "core/osd.h"
+ #include "core/self_test.h"
+ #include "core/settings.h"
+@@ -217,6 +220,10 @@ int main(int argc, char *argv[]) {
+     // Head alarm
+     head_alarm_init();
+ 
++#if KIT
++    kit_start(); // fr0gOS agent kit: does nothing without /mnt/extsd/AR
++#endif
++
+     // 10. Execute main loop
+     g_init_done = 1;
+     for (;;) {
+diff --git a/src/core/msp_displayport.c b/src/core/msp_displayport.c
+index 46bd99b..5082536 100644
+--- a/src/core/msp_displayport.c
++++ b/src/core/msp_displayport.c
+@@ -4,6 +4,9 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
++#if KIT
++#include "fr0g_kit.h"
++#endif
+ #include "osd.h"
+ #include "util/time.h"
+ 
+@@ -476,6 +479,9 @@ void clear_screen() {
+ }
+ 
+ void update_osd(uint16_t *line_buf, uint8_t row) {
++#if KIT
++    kit_osd_row(line_buf, HD_HMAX, row); // fr0gOS agent kit: armed state and, for the game, the OSD trigger
++#endif
+     memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
+     osd_signal_update();
+ }
+diff --git a/src/driver/fbtools.h b/src/driver/fbtools.h
+index a986373..6de1d16 100644
+--- a/src/driver/fbtools.h
++++ b/src/driver/fbtools.h
+@@ -29,6 +29,12 @@ int get_display_depth(PFBDEV pFbdev);
+ void fb_memset(void *addr, int c, size_t len);
+ void fb_sync(PFBDEV pFbdev);
+ 
++#if KIT_MONSTERS
++#include <stdbool.h>
++bool fb_cached(PFBDEV pFbdev); // fr0gOS agent kit: defined in core/fr0g_kit.c
++uint32_t fb_read_speed(void);
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/record/main.c b/src/record/main.c
+index 780cf73..9d3b9f6 100644
+--- a/src/record/main.c
++++ b/src/record/main.c
+@@ -17,6 +17,13 @@
+ #include "log.h"
+ #include "record.h"
+ #include "version.h"
++#if KIT_TRACKER
++#include "../ar/ar_share.h"
++#include "fr0g_ar_tap.h"
++#endif
++#if KIT_DVR_SOUND
++#include "fr0g_ar_rec.h"
++#endif
+ #include "vi2venc_live.h"
+ 
+ void show_version(int argc, char *argv[]) {
+@@ -246,7 +253,32 @@ inline static bool record_isArecording(RecordContext_t *recCtx) {
+     return record_isGoing(recCtx->vv) && recCtx->params.enableAudio;
+ }
+ 
++#if KIT_DVR_SOUND
++// fr0gOS agent kit: the game's sound. Which file it is for, and since when there is a picture in that
++static uint32_t ar_clock(void *context, uint32_t *base) {
++    RecordContext_t *r = (RecordContext_t *)context;
++    pthread_mutex_lock(&r->mutex);
++    const uint32_t gen = r->ff != NULL && r->arStream >= 0 && r->nbFramesTotal > 0 ? r->arGen : 0;
++    *base = r->arBase;
++    pthread_mutex_unlock(&r->mutex);
++    return gen;
++}
++static void ar_sound(void *context, uint8_t *data, int len, uint32_t gen, uint64_t pts) {
++    RecordContext_t *r = (RecordContext_t *)context;
++    pthread_mutex_lock(&r->mutex);
++    if (r->ff != NULL && r->arStream >= 0 && r->nbFramesTotal > 0 && r->arGen == gen)
++        ffpack_input(r->ff, r->arStream, data, len, true, pts);
++    pthread_mutex_unlock(&r->mutex);
++}
++#endif
++
+ void record_stop(RecordContext_t *recCtx) {
++#if KIT_DVR_SOUND
++    ar_rec_stop();
++#endif
++#if KIT_TRACKER
++    ar_tap_stop(); // fr0gOS agent kit
++#endif
+     if (recCtx->params.enableAudio) {
+         bool aoplay = ai2ao_playing(recCtx->ao);
+         ai2aenc_stop(recCtx->aa, !aoplay);
+@@ -381,6 +413,10 @@ int record_start(RecordContext_t *recCtx) {
+         recCtx->nbAudioStreamIndex = streamIndex;
+     }
+ 
++#if KIT_DVR_SOUND
++    recCtx->arStream = !recCtx->params.enableAudio && ar_rec_prepare() ? ar_rec_stream(ff) : -1;
++    recCtx->arGen++;
++#endif
+     recCtx->tickBegin = get_tickCount();
+     recCtx->nbFramesTotal = 0;
+     recCtx->nbAudioFrames = 0;
+@@ -452,6 +488,13 @@ int record_start(RecordContext_t *recCtx) {
+         record_dumpAeParams(&aeParams);
+     }
+ 
++#if KIT_TRACKER
++    ar_tap_start(recCtx->vv->viDev, recCtx->vv->viChn); // fr0gOS agent kit: does nothing without /mnt/extsd/AR
++#endif
++#if KIT_DVR_SOUND
++    if (recCtx->arStream >= 0)
++        ar_rec_start(recCtx, ar_clock, ar_sound);
++#endif
+     return SUCCESS;
+ 
+ failed:
+@@ -552,6 +595,11 @@ bool record_pack(RecordContext_t *recCtx) {
+         recCtx->nbAudioStreamIndex = streamIndex;
+     }
+ 
++#if KIT_DVR_SOUND
++    recCtx->arStream = recCtx->arStream >= 0 ? ar_rec_stream(ff) : -1;
++    recCtx->arGen++;
++#endif
++
+     if (ffpack_start(ff) != 0) {
+         goto failed;
+     }
+@@ -604,6 +652,9 @@ int vv_onFrame(void *vvPtr, uint8_t *frameData, int frameLen, VencFrameType_e fr
+             return 0;
+         }
+         recCtx->ptsBase = pts;
++#if KIT_DVR_SOUND
++        recCtx->arBase = (uint32_t)ar_now_us();
++#endif
+ 
+ #if (0)
+         VencSpspps_t veHeader = {NULL, 0, false};
+@@ -959,6 +1010,9 @@ int main(int argc, char *argv[]) {
+         exit(1);
+     }
+     log_open();
++#if KIT_TRACKER
++    ar_stay_in_memory(); // fr0gOS agent kit
++#endif
+ 
+     RecordContext_t recCtx;
+     ZeroMemory(&recCtx, sizeof(recCtx));
+diff --git a/src/record/record.h b/src/record/record.h
+index aad0698..14d36f0 100644
+--- a/src/record/record.h
++++ b/src/record/record.h
+@@ -102,6 +102,10 @@ typedef struct
+     uint32_t nbFramesLive;
+     uint64_t ptsBaseLive;
+     VencSpspps_t spspps;
++#if KIT_DVR_SOUND
++    int arStream; // fr0gOS agent kit: the game's sound in this file, -1 = none
++    uint32_t arGen, arBase; // which file, and when its first picture came in
++#endif
+ } RecordContext_t;
+ 
+ #ifdef __cplusplus
+diff --git a/src/ui/ui_porting.c b/src/ui/ui_porting.c
+index e69a2c8..7574526 100644
+--- a/src/ui/ui_porting.c
++++ b/src/ui/ui_porting.c
+@@ -1,4 +1,7 @@
+ #include "ui/ui_porting.h"
++#if KIT_MONSTERS
++#include "core/fr0g_ar_show.h"
++#endif
+ 
+ #include <stdio.h>
+ 
+@@ -46,12 +49,25 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
+     }
+ 
+ #ifndef EMULATOR_BUILD
++#if KIT_MONSTERS
++    fr0g_ar_lock(); // fr0gOS agent kit: the game sees every row of the HUD, and may put a monster where it is empty
++#endif
+     for (lv_coord_t y = area->y1 + disp_orbit_y; y <= area->y2; y++) {
+         fbdev.fb_mem_offset = (y * (disp_drv.hor_res - DISP_OVERSCAN) + disp_orbit_x) * 4;
+         fbdev.fb_fix.smem_len = 4 * (area->x2 - area->x1 + 1 - DISP_OVERSCAN);
+-        memcpy(fbdev.fb_mem + fbdev.fb_mem_offset, ((char *)color_p), fbdev.fb_fix.smem_len);
++#if KIT_MONSTERS
++        if (!fr0g_ar_row(y, (const uint32_t *)color_p, (uint32_t *)(fbdev.fb_mem + fbdev.fb_mem_offset), disp_drv.hor_res - DISP_OVERSCAN, 0, area->x2 - area->x1 + 1 - DISP_OVERSCAN))
++#endif
++            memcpy(fbdev.fb_mem + fbdev.fb_mem_offset, ((char *)color_p), fbdev.fb_fix.smem_len);
+         color_p += (area->x2 - area->x1 + 1);
++#if KIT_MONSTERS
++        if (y % 24 == 0)
++            fr0g_ar_breathe();
++#endif
+     }
++#if KIT_MONSTERS
++    fr0g_ar_unlock();
++#endif
+ 
+     fb_sync(&fbdev);
+ #else
+diff --git a/src/util/system.c b/src/util/system.c
+index 34948f0..c47b024 100644
+--- a/src/util/system.c
++++ b/src/util/system.c
+@@ -7,10 +7,25 @@
+ 
+ #include "log/log.h"
+ #include "util/filesystem.h"
++#if KIT_MONSTERS
++#include <stdbool.h>
++#include "driver/glass.h"
++#endif
+ 
+ int system_exec(const char *command) {
+     LOGI("System Execute: %s", command);
++#if KIT_MONSTERS
++    // "dispw" restarts the video output: the game's own display layer keeps away while it does
++    const bool hold = !strncmp(command, "dispw ", 6);
++    if (hold)
++        glass_hold(true);
++    const int result = system(command);
++    if (hold)
++        glass_hold(false);
++    return result;
++#else
+     return system(command);
++#endif
+ }
+ 
+ int system_script(const char *command) {

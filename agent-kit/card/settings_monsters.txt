@@ -1,0 +1,12 @@
+
+# ---- agent kit settings (they stand in for fr0gOS's menu). Restart the goggles after a change.
+# armed: auto, switch, osd, fr0g or always (docs/armed-signal.md)
+armed auto
+# skill 0 (easiest) to 3
+kit_skill 1
+# when the boss comes: 0 = at once, 1 = after 5 kills, 2 = after boss_kills (set above in this file), 3 = after 20
+kit_boss 2
+# 1 = on. Music needs DOOM1.WAD in AR/. kit_auto = it shoots by itself. kit_god = you can't be hurt
+kit_music 0
+kit_auto 0
+kit_god 0

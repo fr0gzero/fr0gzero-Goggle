@@ -1,0 +1,79 @@
+diff --git a/src/core/self_test.c b/src/core/self_test.c
+index 9438120..aac343a 100644
+--- a/src/core/self_test.c
++++ b/src/core/self_test.c
+@@ -27,7 +27,8 @@ void self_test() {
+     char *msg[2] = {"[Error]", "[Pass] "};
+ 
+ #ifdef HDZGOGGLE2
+-    system_exec("dispw -s vdpo 1080p50");
++    extern void vdpo_1080p50(void);
++    vdpo_1080p50(); // only if rc.sh has not done it already
+     system_exec("aww 0x0300b340 0x00000008");
+ #endif
+ 
+diff --git a/src/driver/hardware-goggle2.c b/src/driver/hardware-goggle2.c
+index 506e9be..d4d963d 100755
+--- a/src/driver/hardware-goggle2.c
++++ b/src/driver/hardware-goggle2.c
+@@ -543,12 +543,38 @@ void hw_screen_on(int bON) {
+     pthread_mutex_unlock(&hardware_mutex);
+ }
+ 
++// Every "dispw -s" switches the processor's video output off and on again (1.1 s without a picture, measured), even into the mode it is already in.
++// So ask the display driver first
++static int vdpo_mode_now(void) {
++    int mode = -1;
++    FILE *fp = fopen("/sys/class/disp/disp/attr/sys", "r");
++    if (!fp)
++        return -1;
++    char line[256];
++    while (mode < 0 && fgets(line, sizeof(line), fp)) {
++        const char *p = strstr(line, "vdpo output mode(");
++        if (p)
++            mode = atoi(p + 17);
++    }
++    fclose(fp);
++    return mode;
++}
++static void vdpo_720p60(void) {
++    if (vdpo_mode_now() != 5)
++        system_exec("dispw -s vdpo 720p60");
++    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
++}
++void vdpo_1080p50(void) { // also self_test.c
++    if (vdpo_mode_now() != 9)
++        system_exec("dispw -s vdpo 1080p50");
++    g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
++}
++
+ void Display_UI_init() {
+     g_hw_stat.source_mode = SOURCE_MODE_UI;
+     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
+ 
+-    system_exec("dispw -s vdpo 1080p50");
+-    g_hw_stat.vdpo_tmg = VDPO_TMG_1080P50;
++    vdpo_1080p50();
+     system_exec("aww 0x0300b340 0x00000008");
+     Display_VO_SWITCH(0);
+ 
+@@ -577,8 +603,7 @@ void Display_720P60_50_t(int mode, uint8_t is_43) // fps: 0=50, 1=60
+     screen.display(0);
+     I2C_Write(ADDR_FPGA, 0x8C, 0x00);
+ 
+-    system_exec("dispw -s vdpo 720p60");
+-    g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
++    vdpo_720p60();
+     vclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P60_50, 0);
+     pclk_phase_set(VIDEO_SOURCE_HDZERO_IN_720P60_50);
+ 
+@@ -791,8 +816,7 @@ void AV_Mode_Switch_fpga(int is_pal) {
+         g_hw_stat.vdpo_tmg = VDPO_TMG_720P50;
+         I2C_Write(ADDR_FPGA, 0x80, 0x10);
+     } else {
+-        system_exec("dispw -s vdpo 720p60");
+-        g_hw_stat.vdpo_tmg = VDPO_TMG_720P60;
++        vdpo_720p60();
+         I2C_Write(ADDR_FPGA, 0x80, 0x00);
+     }
+     I2C_Write(ADDR_FPGA, 0x06, 0x0F);

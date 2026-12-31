@@ -1,0 +1,28 @@
+diff --git a/src/core/elrs.c b/src/core/elrs.c
+index 5b3afe7..2f62d5d 100644
+--- a/src/core/elrs.c
++++ b/src/core/elrs.c
+@@ -247,7 +247,10 @@ bool esp32_handler_process_byte(uint8_t c) {
+             packet.flags = header->flags;
+             // reset the offset iterator for re-use in payload below
+             offset = 0;
+-            if (packet.payload_size == 0)
++            // A damaged header can ask for up to 65535 bytes: drop it instead of writing past the buffer
++            if (packet.payload_size > sizeof packet.payload)
++                input_state = MSP_IDLE;
++            else if (packet.payload_size == 0)
+                 input_state = MSP_CHECKSUM_V2_NATIVE;
+             else
+                 input_state = MSP_PAYLOAD_V2_NATIVE;
+@@ -489,7 +492,10 @@ void msp_cancel_await() {
+ 
+ void msp_send_packet(uint16_t function, mspPacketType_e type, uint16_t payload_size, uint8_t *payload) {
+     uint8_t buffer[16] = {'$', 'X', type, 0x00, function & 0xFF, function >> 8, payload_size & 0xFF, payload_size >> 8};
+-    memcpy(buffer + 8, payload, payload_size);
++    if (payload_size > sizeof buffer - 9 || (payload_size && !payload))
++        return;
++    if (payload_size)
++        memcpy(buffer + 8, payload, payload_size);
+     uint8_t crc = 0;
+     while (!sem_trywait(&response_semaphore))
+         ;

@@ -1,0 +1,13 @@
+diff --git a/src/core/battery.c b/src/core/battery.c
+index caa770b..dd3ebe8 100644
+--- a/src/core/battery.c
++++ b/src/core/battery.c
+@@ -9,7 +9,7 @@ sys_battery_t g_battery;
+ 
+ static int battery_detect_type() {
+     int v = read_voltage();
+-    return (v * 10 / 1000 / 42 + 1);
++    return v / 4350 + 1; // a full 3S pack (12.6-13.0 V) is not an empty 4S one
+ }
+ 
+ void battery_init() {

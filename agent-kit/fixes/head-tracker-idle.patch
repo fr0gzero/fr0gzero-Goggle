@@ -1,0 +1,28 @@
+diff --git a/src/core/ht.c b/src/core/ht.c
+index 7e43f86..1a78ae9 100644
+--- a/src/core/ht.c
++++ b/src/core/ht.c
+@@ -178,8 +178,8 @@ void ht_detect_motion() {
+     }
+ }
+ 
++static int dec_cnt = 0;
+ static void get_imu_data() {
+-    static int dec_cnt = 0;
+ 
+ #ifndef EMULATOR_BUILD
+     get_bmi270(&ht_data.sensor_data);
+@@ -207,6 +207,13 @@ static void get_imu_data() {
+ }
+ 
+ static void timer_callback_imu(union sigval timer_data) {
++    // Nobody uses the angles: then once a second is enough, for "are they lying still?". A hundred a second was 4000 interrupts
++    static int idle_n;
++    if (!g_setting.ht.enable && !ht_data.enable && g_setting.ht.alarm_state == SETTING_HT_ALARM_STATE_OFF && !calibrating) {
++        if (++idle_n < AHRS_UPDATE_FREQUENCY)
++            return;
++        idle_n = 0, dec_cnt = AHRS_UPDATE_FREQUENCY - 1;
++    }
+     get_imu_data();
+     calculate_orientation();
+ }

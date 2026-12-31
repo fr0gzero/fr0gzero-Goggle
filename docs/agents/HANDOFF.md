@@ -261,6 +261,8 @@ All on Raceband 8. His rates everywhere: roll and pitch 0.65 / 0.74 / 0.10, yaw 
 | `src/core/fr0g_tlm.c` | telemetry in |
 | `src/core/fr0g_pilot.c`, `fr0g_reticle.c`, `fr0g_dos.c`, `fr0g3.c`, `fr0g_ar_snd.c` | frog, crosshair, boot console, tricks and records, sound |
 
+**The agent kit** (`agent-kit/`, hub `AGENT_INSTALL.md`, guides in `docs/features/`) lets other people's AIs put single features on HDZero's own firmware. It takes feature files straight from `src/`, but adds its own hooks (`agent-kit/hooks.patch`) and glue (`agent-kit/files/`). So when you add or rename a file under `src/ar` or `src/core`, or change what `ar_race.h`, `fr0g_note.h` or the room file mean, check `agent-kit/features.json` and the guides, then apply to a clean `2005740` and build. Nothing in fr0g's own build reads the kit. Its single-feature builds have **never run on goggles**.
+
 **Other branches:** `fr0g-elrs-tx` (radio), `fr0g-backpack` (goggles' backpack), `boxpro` (now part of `fr0g-ar`), `fr0gos2` (the display without the game, up to 7.0), `main` (HDZero's own). `fr0gzero/frogos` is the older on-quad display.
 
 **Traps already hit:**

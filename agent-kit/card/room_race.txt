@@ -1,0 +1,29 @@
+# Race mode. This file is AR/room.txt on the SD card. Change a line, save, restart the goggles.
+
+# width of the black square on every printed sheet, millimetres. Race sheets are always taken to be 190 mm, whatever this says
+marker_mm 190
+
+# the camera's lens. This is the HDZero Nano 90 V2 (540p90, 4:3). Another camera works, but distances will be off
+lens 206.898827 206.379664 239.5000 179.5000 0.14371830 -0.06861954 0.00809451 0.00247018
+up 0 1 0
+unit 1
+
+# Keep this line. The loader wants at least one sheet line; sheet 0 is never printed, so it does nothing
+wall 0 maw floor 1.60
+
+# Gate names, up to 13 letters: name <sheet> <words>. 80 = start, 81 = finish, 82 and up = checkpoints
+name 80 START
+name 81 FINISH
+name 82 GATE 2
+name 83 GATE 3
+
+# How race mode learns that the quad is armed (docs/armed-signal.md):
+#   auto    whatever is heard: fr0g's Betaflight data row, the backpack's record switch, the OSD's DISARMED text. Nothing heard = armed
+#   switch  only the backpack's record switch ("DVR Rec = AUXn" on the radio, on the arm switch)
+#   osd     only the DISARMED text of the Betaflight OSD
+#   fr0g    only fr0g's Betaflight build
+#   always  always armed: for trying it on the bench
+armed auto
+
+# a tick at every gate: 1 = yes, 0 = no
+kit_beep 1

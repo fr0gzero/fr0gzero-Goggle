@@ -1,0 +1,47 @@
+diff --git a/src/core/dvr.c b/src/core/dvr.c
+index 2956fe7..7d45804 100644
+--- a/src/core/dvr.c
++++ b/src/core/dvr.c
+@@ -18,6 +18,24 @@
+ #include "util/sdcard.h"
+ #include "util/system.h"
+ 
++// The recorder deletes NOW_RECORDING_FILE as the last step of closing a recording: wait for that, not a fixed two seconds. Then write
++// what is still in memory to the card, so that pulling the battery straight after costs nothing
++static void *card_flush(void *arg) {
++    (void)arg;
++    sync();
++    return NULL;
++}
++static void wait_recorder_closed(void) {
++    usleep(150 * 1000); // the recorder looks for orders ten times a second
++    int ms = 150;
++    for (; ms < 3000 && access(NOW_RECORDING_FILE, F_OK) == 0; ms += 20)
++        usleep(20 * 1000);
++    LOGI("recording closed after %d ms", ms);
++    pthread_t t;
++    if (!pthread_create(&t, NULL, card_flush, NULL))
++        pthread_detach(t);
++}
++
+ bool dvr_is_recording = false;
+ bool record_pending = false;
+ 
+@@ -41,7 +59,7 @@ void dvr_update_status() {
+             dvr_is_recording = false;
+             system_script(REC_STOP);
+             record_pending = false;
+-            sleep(2);                         // wait for record process
++            wait_recorder_closed();
+         }
+     }
+     pthread_mutex_unlock(&dvr_mutex);
+@@ -355,7 +373,7 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
+         if (dvr_is_recording) {
+             dvr_is_recording = false;
+             system_script(REC_STOP);
+-            sleep(2); // wait for record process
++            wait_recorder_closed();
+         }
+     }
+ 

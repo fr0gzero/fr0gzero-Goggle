@@ -1,0 +1,21 @@
+diff --git a/src/driver/esp32.c b/src/driver/esp32.c
+index aefe172..f3ffe3d 100644
+--- a/src/driver/esp32.c
++++ b/src/driver/esp32.c
+@@ -36,7 +36,6 @@ static void *pthread_recv_esp32(void *arg) {
+     int i, len = 0;
+     uint8_t buffer[128];
+     fd_set rd;
+-    struct timeval tv = {0, 100000};
+ 
+     // Init UART buffers
+     uart3_rptr = 0;
+@@ -52,6 +51,8 @@ static void *pthread_recv_esp32(void *arg) {
+             LOGI("UART3:stopping, exiting thread.");
+             return NULL;
+         }
++        // Linux counts the time limit down in place, so it has to be set again for every wait. Without this the thread spins on one core
++        struct timeval tv = {0, 100000};
+         if (select(fd_esp32 + 1, &rd, NULL, NULL, &tv) < 0) {
+             LOGE("UART3:select error!");
+             return NULL;

@@ -1,0 +1,25 @@
+# fr0gOS
+
+> Free (MIT) custom firmware features for HDZero FPV goggles: race mode with printed gates, Doom-style monsters on real walls, a marker tracker, a battery crosshair and small stock fixes. Single features can be added to HDZero's firmware or a fork of it, run from the SD card without flashing. The single-feature builds compile but have not yet been run on goggles.
+
+This is the branch `fr0g-13-race` of github.com/fr0gzero/fr0gzero-goggle.
+
+## Start here
+
+- [AGENT_INSTALL.md](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/AGENT_INSTALL.md): for an AI agent installing a feature for someone
+- [agent-kit/features.json](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/agent-kit/features.json): machine-readable list of features, files, hooks and dependencies
+- [docs/porting.md](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/porting.md): other firmware and other goggles, and what a goggle must be able to do
+
+## Features
+
+- [Race mode](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/race.md)
+- [Monsters](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/monsters.md)
+- [Marker tracker](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/tracker.md)
+- [Battery crosshair](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/battery-crosshair.md)
+- [Stock fixes](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/stock-fixes.md)
+- [Armed signal](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/armed-signal.md)
+- [Flight display (not separable)](https://github.com/fr0gzero/fr0gzero-goggle/blob/fr0g-13-race/docs/features/hud.md)
+
+## The whole firmware
+
+- [fr0gOS project page](https://github.com/fr0gzero/fr0gOS): complete releases and setup

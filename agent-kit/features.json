@@ -1,0 +1,763 @@
+{
+ "schema": 1,
+ "name": "fr0gOS agent kit",
+ "repo": "https://github.com/fr0gzero/fr0gzero-goggle",
+ "branch": "fr0g-13-race",
+ "upstream": {
+  "repo": "https://github.com/hd-zero/hdzero-goggle",
+  "base_commit": "2005740",
+  "base_version": "9.6.0-rc1",
+  "also_compile_checked": "2eae009 (9.6.0)",
+  "licence": "MIT (LICENSE, Copyright (c) 2022 The HDZero Goggle Project)"
+ },
+ "installer": "python3 -I agent-kit/apply.py --target <your checkout> <feature> [<feature> ...]",
+ "builder": "agent-kit/build.sh <your checkout> <empty output folder>",
+ "rules": [
+  "The game is strictly virtual: nothing here flies, steers or aims the quad.",
+  "Never delay the live picture to sync it to the game.",
+  "The owner approves every write to the SD card and every flash. This kit needs no flash: SD card files only."
+ ],
+ "components": {
+  "tracker-core": {
+   "summary": "AprilTag tracker and camera pose, running in the goggle recorder, shared with the goggles program through /tmp/fr0g_ar.shm (struct ar_share, src/ar/ar_share.h).",
+   "files": [
+    "src/ar/ar_live.c",
+    "src/ar/ar_live.h",
+    "src/ar/ar_sheet.c",
+    "src/ar/ar_sheet.h",
+    "src/ar/ar_tags.c",
+    "src/ar/ar_tags.h",
+    "src/ar/ar_share.c",
+    "src/ar/ar_share.h",
+    "src/ar/ar_slide.c",
+    "src/ar/ar_slide.h",
+    "src/ar/fr0g_ar_pose.c",
+    "src/ar/fr0g_ar_pose.h",
+    "src/ar/ar_steady.c",
+    "src/ar/ar_steady.h",
+    "src/ar/ar_codes.inc",
+    "src/ar/ar_prof.h",
+    "src/record/fr0g_ar_tap.c",
+    "src/record/fr0g_ar_tap.h",
+    "src/record/fr0g_g2d.c",
+    "src/record/fr0g_g2d.h",
+    "src/record/g2d_driver.h",
+    "src/core/fr0g_note.c",
+    "src/core/fr0g_note.h",
+    "src/core/fr0g_ar_show.h",
+    "src/core/fr0g_packet.h",
+    "src/core/fr0g_hud_int.h",
+    "src/core/fr0g_target.h",
+    "src/core/fr0g_gog.h",
+    "src/core/fr0g_menu.h",
+    "src/core/fr0g_race_ui.h",
+    {
+     "from": "agent-kit/files/src/core/fr0g_kit.c",
+     "to": "src/core/fr0g_kit.c"
+    },
+    {
+     "from": "agent-kit/files/src/core/fr0g_kit.h",
+     "to": "src/core/fr0g_kit.h"
+    }
+   ],
+   "app_sources": [
+    "src/ar/ar_share.c",
+    "src/ar/ar_steady.c",
+    "src/ar/fr0g_ar_pose.c"
+   ],
+   "record_sources": [
+    "src/ar/ar_live.c",
+    "src/ar/ar_sheet.c",
+    "src/ar/ar_tags.c",
+    "src/ar/ar_share.c",
+    "src/ar/ar_slide.c",
+    "src/ar/fr0g_ar_pose.c"
+   ],
+   "defines": [
+    "KIT",
+    "KIT_TRACKER"
+   ],
+   "hooks": [
+    {
+     "file": "CMakeLists.txt",
+     "where": "before add_executable(${PROJECT_NAME}) and after the record file GLOB",
+     "adds": "include(kit.cmake OPTIONAL) and the kit source lists",
+     "guard": "none (kit.cmake absent = stock)"
+    },
+    {
+     "file": "src/core/main.c",
+     "where": "device start-up, just before \"// 10. Execute main loop\"",
+     "adds": "kit_start()",
+     "guard": "KIT"
+    },
+    {
+     "file": "src/core/msp_displayport.c",
+     "where": "top of update_osd(), for every flight-controller OSD row",
+     "adds": "kit_osd_row(line_buf, HD_HMAX, row): armed state, OSD trigger, hidden data row",
+     "guard": "KIT"
+    },
+    {
+     "file": "src/core/elrs.c",
+     "where": "msp_process_packet(), case MSP_SET_REC_STATE",
+     "adds": "kit_rec_switch(packet.payload[0]): armed state from the backpack record switch",
+     "guard": "KIT"
+    },
+    {
+     "file": "src/record/main.c",
+     "where": "includes, main(), record_start(), record_stop()",
+     "adds": "start and stop the marker tracker with the recording",
+     "guard": "KIT_TRACKER"
+    }
+   ],
+   "licences": [
+    "MIT (LICENSE, Copyright (c) 2022 The HDZero Goggle Project)",
+    "AprilTag 36h11 code table, BSD 2-Clause, Copyright (C) 2013-2016 The Regents of The University of Michigan (agent-kit/licences/APRILTAG_LICENCE.txt)"
+   ]
+  }
+ },
+ "features": {
+  "tracker": {
+   "title": "Marker tracker only",
+   "guide": "docs/features/tracker.md",
+   "kind": "kit",
+   "requires": [
+    "tracker-core"
+   ],
+   "files": [],
+   "app_sources": [],
+   "record_sources": [],
+   "defines": [],
+   "hooks": [],
+   "card": [
+    {
+     "to": "develop.sh",
+     "from": "agent-kit/card/develop.sh"
+    },
+    {
+     "to": "HDZGOGGLE",
+     "from": "BUILD: build_goggle2/HDZGOGGLE (stripped)"
+    },
+    {
+     "to": "AR/record",
+     "from": "BUILD: build_goggle2/record (stripped)"
+    },
+    {
+     "to": "AR/swap.sh",
+     "from": "misc/fr0g/ar/swap.sh"
+    },
+    {
+     "to": "AR/libawmd.so",
+     "from": "misc/fr0g/ar/libawmd.so"
+    },
+    {
+     "to": "AR/built_for.txt",
+     "from": "written by agent-kit/build.sh"
+    },
+    {
+     "to": "AR/room.txt",
+     "from": "see \"room\""
+    }
+   ],
+   "room": "agent-kit/card/room_race.txt",
+   "host_needs": [
+    "own SD program on the goggle",
+    "camera frames of at least 1120x720",
+    "goggle recording (DVR) running"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "flown on a Goggle 2"
+   }
+  },
+  "race": {
+   "title": "Race mode: printed gates, split times, race report",
+   "guide": "docs/features/race.md",
+   "kind": "kit",
+   "requires": [
+    "tracker-core"
+   ],
+   "files": [
+    "src/ar/ar_race.c",
+    "src/ar/ar_race.h",
+    "src/core/fr0g_race_ui.c",
+    "src/core/fr0g_brush.inc",
+    "src/core/fr0g_circuit.inc",
+    "src/core/fr0g_report.h",
+    "src/fonts/fr0g_tb_11.c",
+    "src/fonts/fr0g_tb_13.c",
+    "src/fonts/fr0g_tb_16.c",
+    "src/fonts/fr0g_tb_20.c",
+    "src/fonts/fr0g_tbi_16.c",
+    "src/fonts/fr0g_tbi_20.c",
+    "src/fonts/fr0g_tbi_24.c",
+    "src/fonts/fr0g_tbi_26.c",
+    "src/fonts/fr0g_tbi_30.c",
+    "src/fonts/fr0g_tbi_34.c",
+    "src/fonts/fr0g_tbi_39.c",
+    "src/fonts/fr0g_tbi_46.c",
+    "src/fonts/fr0g_tbi_51.c",
+    "src/fonts/fr0g_tbi_69.c"
+   ],
+   "app_sources": [
+    "src/ar/ar_race.c"
+   ],
+   "record_sources": [],
+   "defines": [
+    "KIT_RACE"
+   ],
+   "hooks": [],
+   "card": [
+    {
+     "to": "develop.sh",
+     "from": "agent-kit/card/develop.sh"
+    },
+    {
+     "to": "HDZGOGGLE",
+     "from": "BUILD: build_goggle2/HDZGOGGLE (stripped)"
+    },
+    {
+     "to": "AR/record",
+     "from": "BUILD: build_goggle2/record (stripped)"
+    },
+    {
+     "to": "AR/swap.sh",
+     "from": "misc/fr0g/ar/swap.sh"
+    },
+    {
+     "to": "AR/libawmd.so",
+     "from": "misc/fr0g/ar/libawmd.so"
+    },
+    {
+     "to": "AR/built_for.txt",
+     "from": "written by agent-kit/build.sh"
+    },
+    {
+     "to": "AR/room.txt",
+     "from": "see \"room\""
+    }
+   ],
+   "room": "agent-kit/card/room_race.txt",
+   "print": "misc/fr0g/ar/race_sheets.py",
+   "host_needs": [
+    "own SD program on the goggle",
+    "camera frames of at least 1120x720",
+    "goggle recording (DVR) running",
+    "an overlay layer over live video",
+    "an armed signal (see docs/armed-signal.md)"
+   ],
+   "licences": [
+    "Titillium Web fonts, SIL OFL 1.1 (misc/fr0g/apexfonts/OFL.txt)"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2005740 goggle",
+     "2005740 boxpro",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "flown on a Goggle 2 (11.5); the 13.x race screens had not been flown when last logged"
+   }
+  },
+  "monsters": {
+   "title": "Live AR: Doom-style monsters on real walls",
+   "guide": "docs/features/monsters.md",
+   "kind": "kit",
+   "requires": [
+    "tracker-core"
+   ],
+   "files": [
+    "src/ar/ar_game.c",
+    "src/ar/ar_game.h",
+    "src/ar/ar_card.c",
+    "src/ar/ar_card.h",
+    "src/ar/ar_wad.c",
+    "src/ar/ar_wad.h",
+    "src/ar/ar_mus.c",
+    "src/ar/ar_mus.h",
+    "src/ar/ar_tally.c",
+    "src/ar/ar_tally.h",
+    "src/ar/ar_fx.c",
+    "src/ar/ar_fx.h",
+    "src/ar/ar_gore.c",
+    "src/ar/ar_gore.h",
+    "src/ar/fr0g_ar_draw.c",
+    "src/ar/fr0g_ar_draw.h",
+    "src/ar/fd_assets.h",
+    "src/ar/fd_assets.inc",
+    "src/ar/fd_draw.h",
+    "src/ar/ar_cast.h",
+    "src/ar/ar_ring.h",
+    "src/ar/art3.inc",
+    "src/ar/art4.inc",
+    "src/ar/art5.inc",
+    "src/ar/art6.inc",
+    "src/ar/art_med.inc",
+    "src/ar/art_rest.inc",
+    "src/ar/ar_profiles.inc",
+    "src/ar/ar_models.inc",
+    "src/ar/ar_doom.inc",
+    "src/ar/ar_vox.inc",
+    "src/ar/saw.inc",
+    "src/ar/ar_doom_art.inc",
+    "src/ar/ar_sky.inc",
+    "src/ar/ar_enemies.inc",
+    "src/ar/ar_vox_draw.inc",
+    "src/ar/ar_sprite_floor.inc",
+    "src/ar/blue64.inc",
+    "src/record/fr0g_ar_rec.c",
+    "src/record/fr0g_ar_rec.h",
+    "src/core/fr0g_ar_show.c",
+    "src/core/fr0g_post.inc",
+    "src/core/fr0g_events.h",
+    "src/core/fr0g_alive.h",
+    "src/core/fr0g_hud.h",
+    "src/core/fr0g_ar_snd.c",
+    "src/core/fr0g_ar_snd.h",
+    "src/core/fr0g_ar_cowl.c",
+    "src/core/fr0g_ar_cowl.h",
+    "src/core/fr0g_trigger.c",
+    "src/core/fr0g_trigger.h",
+    "src/driver/glass.c",
+    "src/driver/glass.h",
+    "src/driver/beam.c",
+    "src/driver/beam.h",
+    "src/driver/sunxi_display2.h"
+   ],
+   "app_sources": [
+    "src/ar/ar_game.c",
+    "src/ar/ar_card.c",
+    "src/ar/ar_wad.c",
+    "src/ar/ar_mus.c",
+    "src/ar/ar_tally.c",
+    "src/ar/ar_fx.c",
+    "src/ar/ar_gore.c",
+    "src/ar/fr0g_ar_draw.c"
+   ],
+   "record_sources": [],
+   "defines": [
+    "KIT_MONSTERS",
+    "KIT_DVR_SOUND"
+   ],
+   "hooks": [
+    {
+     "file": "src/ui/ui_porting.c",
+     "where": "hdz_disp_flush(), the row copy to the framebuffer",
+     "adds": "fr0g_ar_row() draws the game where the OSD is empty, instead of memcpy",
+     "guard": "KIT_MONSTERS"
+    },
+    {
+     "file": "src/record/main.c",
+     "where": "record_start/record_stop, record_pack, vv_onFrame",
+     "adds": "put the game sound into the DVR recording",
+     "guard": "KIT_DVR_SOUND"
+    },
+    {
+     "file": "src/record/record.h",
+     "where": "recorder state struct",
+     "adds": "arStream, arGen, arBase",
+     "guard": "KIT_DVR_SOUND"
+    },
+    {
+     "file": "src/driver/fbtools.h",
+     "where": "declarations",
+     "adds": "fb_cached(), fb_read_speed()",
+     "guard": "KIT_MONSTERS"
+    },
+    {
+     "file": "src/util/system.c",
+     "where": "system_exec()",
+     "adds": "hide the game layer while dispw restarts the video output",
+     "guard": "KIT_MONSTERS"
+    }
+   ],
+   "card": [
+    {
+     "to": "develop.sh",
+     "from": "agent-kit/card/develop.sh"
+    },
+    {
+     "to": "HDZGOGGLE",
+     "from": "BUILD: build_goggle2/HDZGOGGLE (stripped)"
+    },
+    {
+     "to": "AR/record",
+     "from": "BUILD: build_goggle2/record (stripped)"
+    },
+    {
+     "to": "AR/swap.sh",
+     "from": "misc/fr0g/ar/swap.sh"
+    },
+    {
+     "to": "AR/libawmd.so",
+     "from": "misc/fr0g/ar/libawmd.so"
+    },
+    {
+     "to": "AR/built_for.txt",
+     "from": "written by agent-kit/build.sh"
+    },
+    {
+     "to": "AR/room.txt",
+     "from": "see \"room\""
+    },
+    {
+     "to": "AR/art.bin",
+     "from": "misc/fr0g/ar/art.bin"
+    },
+    {
+     "to": "AR/sounds.bin",
+     "from": "misc/fr0g/ar/sounds.bin"
+    },
+    {
+     "to": "AR/faces.bin",
+     "from": "misc/fr0g/ar/faces.bin"
+    }
+   ],
+   "room": "misc/fr0g/ar/room.txt",
+   "print": "misc/fr0g/ar/print_sheets.py",
+   "optional_owner_files": [
+    "DOOM1.WAD (unmodified shareware) in AR/ for the original Doom look. Not in this repo."
+   ],
+   "host_needs": [
+    "own SD program on the goggle",
+    "camera frames of at least 1120x720",
+    "goggle recording (DVR) running",
+    "an overlay layer over live video",
+    "a trigger input (OSD RC channel numbers) or ram the monsters"
+   ],
+   "licences": [
+    "Freedoom art and sounds, BSD 3-Clause (misc/fr0g/art/FREEDOOM_LICENCE.txt)",
+    "LibreQuake, BSD (misc/fr0g/art/LIBREQUAKE_LICENCE.txt)",
+    "Xonotic art and sounds inside art.bin and sounds.bin, GPL v2 or later (misc/fr0g/art/XONOTIC_LICENCE.txt)",
+    "chainsaw by loafbrr, CC0 (misc/fr0g/art/chainsaw/README.txt)"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2005740 goggle",
+     "2005740 boxpro",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "flown on a Goggle 2 in versions since 8.x"
+   }
+  },
+  "battery-crosshair": {
+   "title": "Battery crosshair widget",
+   "guide": "docs/features/battery-crosshair.md",
+   "kind": "widget",
+   "requires": [],
+   "files": [
+    "src/core/fr0g_reticle.c",
+    "src/core/fr0g_reticle.h"
+   ],
+   "hooks": [],
+   "host_needs": [
+    "LVGL 8",
+    "the quad cell voltage from somewhere"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 for many versions, fed by fr0g's Betaflight data"
+   }
+  },
+  "fix-battery-3s": {
+   "title": "A full 3S goggle battery is no longer counted as an empty 4S one",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/battery-3s.patch",
+   "touches": [
+    "src/core/battery.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-esp32-busy-loop": {
+   "title": "The backpack reader thread no longer spins on one CPU core",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/esp32-busy-loop.patch",
+   "touches": [
+    "src/driver/esp32.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "already_fixed_if": {
+    "file": "src/driver/esp32.c",
+    "contains": "tv.tv_usec = 100000;",
+    "since": "upstream 9.6.0"
+   },
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2; upstream 2eae009 already has its own fix"
+   }
+  },
+  "fix-msp-bounds": {
+   "title": "Bounds checks on MSP packets in and out",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/msp-bounds.patch",
+   "touches": [
+    "src/core/elrs.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-dvr-close-wait": {
+   "title": "Waits until the recording is really closed (not a fixed 2 s), then flushes the card",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/dvr-close-wait.patch",
+   "touches": [
+    "src/core/dvr.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-adc-without-shell": {
+   "title": "Reads the ADC register directly instead of starting a shell for every reading",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/adc-without-shell.patch",
+   "touches": [
+    "src/driver/gpadc.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-osd-path-overrun": {
+   "title": "One byte memory overrun in osd_resource_path",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/osd-path-overrun.patch",
+   "touches": [
+    "src/core/osd.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-burn-in-orbit": {
+   "title": "The burn-in orbit used ! where ~ was meant",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/burn-in-orbit.patch",
+   "touches": [
+    "src/ui/ui_porting.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-recorder-memory-safety": {
+   "title": "Buffer size, null pointer and format fixes in the recorder",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/recorder-memory-safety.patch",
+   "touches": [
+    "src/record/confparser.c",
+    "src/record/disk.c",
+    "src/record/jpegenc.c",
+    "src/record/log.c",
+    "src/record/spspps_patch.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-statusbar-redraw": {
+   "title": "The status bar only redraws what changed",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/statusbar-redraw.patch",
+   "touches": [
+    "src/ui/ui_statusbar.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-head-tracker-idle": {
+   "title": "Reads the IMU once a second while nothing uses head tracking",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/head-tracker-idle.patch",
+   "touches": [
+    "src/core/ht.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "boxpro",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-display-mode-once": {
+   "title": "Goggle 2: no 1.1 s black switch into the video mode it is already in",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/display-mode-once.patch",
+   "touches": [
+    "src/core/self_test.c",
+    "src/driver/hardware-goggle2.c"
+   ],
+   "platforms": [
+    "goggle2"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  },
+  "fix-analog-ratio": {
+   "title": "4:3 or 16:9 remembered separately for NTSC and PAL cameras",
+   "guide": "docs/features/stock-fixes.md",
+   "kind": "fix",
+   "requires": [],
+   "patch": "agent-kit/fixes/analog-ratio-pal-ntsc.patch",
+   "touches": [
+    "src/core/settings.c",
+    "src/core/settings.h",
+    "src/driver/hardware-goggle.c",
+    "src/driver/hardware-goggle2.c",
+    "src/driver/hardware.h",
+    "src/ui/page_source.c"
+   ],
+   "platforms": [
+    "goggle2",
+    "goggle"
+   ],
+   "tested": {
+    "compiled_alone": [
+     "2005740 goggle2",
+     "2eae009 goggle2"
+    ],
+    "run_on_goggles_as_single_feature": false,
+    "inside_full_fr0gos": "on a Goggle 2 as part of fr0gOS"
+   }
+  }
+ },
+ "not_separable_yet": {
+  "side-panel-hud": "Apex and Retro themes, flight graphs, event log, boot screen, session report (src/core/fr0g_apex.c and friends). See docs/features/hud.md.",
+  "goggle-menu": "The fr0gOS menu (src/core/fr0g_menu.c). The kit uses room.txt lines instead.",
+  "analog-telemetry": "Needs the modified backpack firmware on branch fr0g-backpack (a flash).",
+  "video-switch-by-radio-model": "Needs the modified ELRS radio build on branch fr0g-elrs-tx (a flash); model numbers are hard-coded in src/core/elrs.c."
+ }
+}

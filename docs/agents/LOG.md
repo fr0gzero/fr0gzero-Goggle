@@ -12,8 +12,11 @@ Format:
 
 ---
 
-## 2026-12-31 14:20 AEDT - Claude (Dev chat) - STATUS: working
-fr0g asked: make it easy for other people's AI agents to put single features of fr0gOS into their own goggle firmware. Working on `agent-kit/`, guides and `AGENT_INSTALL.md` on `fr0g-13-race`. Nothing in `src/` changes. Nothing is installed or flashed.
+## 2026-12-31 15:02 AEDT - Claude (Dev chat) - STATUS: done
+fr0g asked: make it easy for other people's AI agents to put single features of fr0gOS into their own goggle firmware.
+Changed: `agent-kit/` (apply.py, build.sh, features.json, hooks.patch, glue, 12 fix patches, gate sheet printer), `AGENT_INSTALL.md` rewritten as the front door, one guide per feature in `docs/features/`, `docs/armed-signal.md`, `docs/porting.md`, `AGENTS.md`, `llms.txt`, a pointer in `README.md`, a note in HANDOFF section 11. Separable: tracker, race, monsters, battery crosshair, 12 stock fixes. Not yet: side panels, menu, analog telemetry. Nothing in `src/` changed. Since the 13:30 entry: `agent-kit/gate_sheets.py` prints checkpoints 82 to 87, and there are two ways to arm race mode without flashing (untested).
+Tested: compiles only. Race and monsters on clean HDZero `2005740` (Goggle 2, BoxPro, Goggle) and `2eae009` (Goggle 2); tracker and crosshair on `2005740`; each fix alone; all together. `agent-kit/tests/run.sh` (armed logic) passes. **No single-feature build has run on any goggles.** Nothing was installed or flashed.
+Next / needs a pilot: someone to try a single-feature card on a Goggle 2, props off. fr0g to look at: on a BoxPro the full build's analog 4:3/16:9 switch does nothing for PAL cameras (the kit's copy of the fix avoids it, `src/` is unchanged); `print_sheets.py` prints 170 mm squares while `misc/fr0g/ar/room.txt` says 190.
 
 ## 2026-12-31 13:30 AEDT - Claude - STATUS: done, waiting for fr0g
 Changed: **13.2** (and 13.1 under it). Where the code is, in race mode: ALL CODE FREE ON GITHUB, github.com/fr0gzero, TELL YOUR AI AGENT TO ADD IT TO YOUR GOGGLE FIRMWARE, at the top, after each start and with the race report (`draw_cta` in `fr0g_race_ui.c`). Only the goggles program changed.

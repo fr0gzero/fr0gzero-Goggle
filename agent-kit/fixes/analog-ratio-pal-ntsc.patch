@@ -1,0 +1,169 @@
+diff --git a/src/core/settings.c b/src/core/settings.c
+index 90ca227..6adb61b 100644
+--- a/src/core/settings.c
++++ b/src/core/settings.c
+@@ -234,6 +234,7 @@ const setting_t g_setting_defaults = {
+ #endif
+         .analog_format = SETTING_SOURCES_ANALOG_FORMAT_NTSC,
+         .analog_ratio = SETTING_SOURCES_ANALOG_RATIO_4_3,
++        .analog_ratio_pal = SETTING_SOURCES_ANALOG_RATIO_4_3,
+         .hdzero_band = SETTING_SOURCES_HDZERO_BAND_RACEBAND,
+         .hdzero_bw = SETTING_SOURCES_HDZERO_BW_WIDE,
+     },
+@@ -361,6 +362,7 @@ void settings_load(void) {
+     g_setting.source.analog_format = ini_getl("source", "analog_format", g_setting_defaults.source.analog_format, SETTING_INI);
+     g_setting.source.analog_module = ini_getl("source", "analog_module", g_setting_defaults.source.analog_module, SETTING_INI);
+     g_setting.source.analog_ratio = ini_getl("source", "analog_ratio", g_setting_defaults.source.analog_ratio, SETTING_INI);
++    g_setting.source.analog_ratio_pal = ini_getl("source", "analog_ratio_pal", g_setting.source.analog_ratio, SETTING_INI);
+     g_setting.source.hdzero_band = ini_getl("source", "hdzero_band", g_setting_defaults.source.hdzero_band, SETTING_INI);
+     g_setting.source.hdzero_bw = ini_getl("source", "hdzero_bw", g_setting_defaults.source.hdzero_bw, SETTING_INI);
+     g_setting.source.analog_channel = ini_getl("source", "analog_channel", g_setting_defaults.source.analog_channel, SETTING_INI);
+diff --git a/src/core/settings.h b/src/core/settings.h
+index f323b50..407b012 100644
+--- a/src/core/settings.h
++++ b/src/core/settings.h
+@@ -260,7 +260,8 @@ typedef enum {
+ typedef struct {
+     setting_sources_analog_module_t analog_module;
+     setting_sources_analog_format_t analog_format; // 0=NTSC, 1= PAL
+-    setting_sources_analog_ratio_t analog_ratio;   // 0=4:3, 1=16:9
++    setting_sources_analog_ratio_t analog_ratio;   // 0=4:3, 1=16:9 (NTSC cameras)
++    setting_sources_analog_ratio_t analog_ratio_pal; // PAL cameras remember their own
+     setting_sources_hdzero_band_t hdzero_band;
+     setting_sources_hdzero_bw_t hdzero_bw;
+     uint8_t analog_channel;
+diff --git a/src/driver/hardware-goggle.c b/src/driver/hardware-goggle.c
+index d2cc562..485ea77 100644
+--- a/src/driver/hardware-goggle.c
++++ b/src/driver/hardware-goggle.c
+@@ -830,6 +830,12 @@ void AV_Mode_Switch(int is_pal) {
+     }
+ }
+ 
++// NTSC and PAL each keep their own Analog Ratio, applied whenever the detected format changes
++void fr0g_av_ratio_apply(int is_pal) {
++    const int r = is_pal ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio;
++    I2C_Write(ADDR_FPGA, 0x8f, r == SETTING_SOURCES_ANALOG_RATIO_4_3 ? 0x80 : 0x00); // bit[7]: 0=15:9, 1=original
++}
++
+ void Source_AV(bool is_av_in) {
+     pthread_mutex_lock(&hardware_mutex);
+     screen.display(0);
+@@ -853,10 +859,7 @@ void Source_AV(bool is_av_in) {
+     HDZero_Close();
+     screen.vtmg(1);
+ 
+-    if (g_setting.source.analog_ratio == SETTING_SOURCES_ANALOG_RATIO_4_3)
+-        I2C_Write(ADDR_FPGA, 0x8f, 0x80); // bit[7]: 0=16:9, 1=original
+-    else
+-        I2C_Write(ADDR_FPGA, 0x8f, 0x00); // bit[7]: 0=16:9, 1=original
++    fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
+ 
+     I2C_Write(ADDR_FPGA, 0x8C, 0x02);
+ 
+@@ -911,6 +914,7 @@ int AV_in_detect() // return = 1: vtmg to V536 changed
+             g_hw_stat.av_pal_w = g_hw_stat.av_pal_w ? 0 : 1;
+ 
+             TP2825_Switch_Mode(g_hw_stat.av_pal_w);
++            fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
+ 
+             if (g_hw_stat.av_pal[g_hw_stat.is_av_in])
+                 I2C_Write(ADDR_FPGA, 0x80, 0x10);
+diff --git a/src/driver/hardware-goggle2.c b/src/driver/hardware-goggle2.c
+index 506e9be..9c97d91 100755
+--- a/src/driver/hardware-goggle2.c
++++ b/src/driver/hardware-goggle2.c
+@@ -809,6 +809,12 @@ void AV_Mode_Switch(int is_pal) {
+     }
+ }
+ 
++// NTSC and PAL each keep their own Analog Ratio, applied whenever the detected format changes
++void fr0g_av_ratio_apply(int is_pal) {
++    const int r = is_pal ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio;
++    I2C_Write(ADDR_FPGA, 0x8f, r == SETTING_SOURCES_ANALOG_RATIO_4_3 ? 0x80 : 0x00); // bit[7]: 0=15:9, 1=original
++}
++
+ void Source_AV(bool is_av_in) {
+     pthread_mutex_lock(&hardware_mutex);
+     screen.display(0);
+@@ -833,10 +839,7 @@ void Source_AV(bool is_av_in) {
+     screen.vtmg(1);
+     I2C_Write(ADDR_FPGA, 0xa7, 0x11);
+ 
+-    if (g_setting.source.analog_ratio == SETTING_SOURCES_ANALOG_RATIO_4_3)
+-        I2C_Write(ADDR_FPGA, 0x8f, 0x80); // bit[7]: 0=15:9, 1=original
+-    else
+-        I2C_Write(ADDR_FPGA, 0x8f, 0x00); // bit[7]: 0=15:9, 1=original
++    fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
+ 
+     I2C_Write(ADDR_FPGA, 0x8C, 0x02);
+ 
+@@ -892,10 +895,9 @@ int AV_in_detect() // return = 1: vtmg to V536 changed
+             TP2825_Switch_Mode(g_hw_stat.av_pal_w);
+             AV_Mode_Switch(g_hw_stat.av_pal_w);
+ 
+-            if (g_hw_stat.av_pal_w)
+-                I2C_Write(ADDR_FPGA, 0x80, 0x10);
+-            else
+-                I2C_Write(ADDR_FPGA, 0x80, 0x00);
++            g_hw_stat.av_pal[g_hw_stat.is_av_in] = g_hw_stat.av_pal_w; // keep what was detected
++            I2C_Write(ADDR_FPGA, 0x80, g_hw_stat.av_pal_w ? 0x10 : 0x00);
++            fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
+ 
+             g_hw_stat.av_valid[g_hw_stat.is_av_in] = 0;
+             ret = 1;
+diff --git a/src/driver/hardware.h b/src/driver/hardware.h
+index 5ff30b9..60fd0f5 100644
+--- a/src/driver/hardware.h
++++ b/src/driver/hardware.h
+@@ -87,6 +87,7 @@ void HDZero_Close();
+ 
+ void Source_HDMI_in();
+ void Source_AV(bool is_av_in);
++void fr0g_av_ratio_apply(int is_pal);
+ void Display_UI_init();
+ void Display_UI();
+ 
+diff --git a/src/ui/page_source.c b/src/ui/page_source.c
+index 3d039ed..ba07470 100644
+--- a/src/ui/page_source.c
++++ b/src/ui/page_source.c
+@@ -116,6 +116,12 @@ static uint8_t oled_tst_mode = 0; // 0=Normal, 1=CB, 2=Grid, 3=All Black, 4=All
+ static bool in_sourcepage = false;
+ static btn_group_t btn_group0, btn_group1, btn_group2, btn_group3;
+ 
++#ifdef HDZBOXPRO
++#define PAL_CAMERA 0
++#else
++#define PAL_CAMERA g_hw_stat.av_pal_w
++#endif
++
+ static lv_obj_t *page_source_create(lv_obj_t *parent, panel_arr_t *arr) {
+     char buf[128];
+ 
+@@ -166,7 +172,7 @@ static lv_obj_t *page_source_create(lv_obj_t *parent, panel_arr_t *arr) {
+ #endif
+ 
+     create_btn_group_item(&btn_group3, cont, 2, _lang("Analog Ratio"), _lang("4:3"), _lang("16:9"), "", "", ROW_ANALOG_RATIO);
+-    btn_group_set_sel(&btn_group3, g_setting.source.analog_ratio);
++    btn_group_set_sel(&btn_group3, PAL_CAMERA ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio);
+ 
+     if (g_setting.storage.selftest) {
+         snprintf(buf, sizeof(buf), "%s: %s", _lang("Display Pattern"), _lang("Normal"));
+@@ -355,8 +361,14 @@ static void page_source_on_click(uint8_t key, int sel) {
+ #endif
+     case ROW_ANALOG_RATIO:
+         btn_group_toggle_sel(&btn_group3);
+-        g_setting.source.analog_ratio = btn_group_get_sel(&btn_group3);
+-        ini_putl("source", "analog_ratio", g_setting.source.analog_ratio, SETTING_INI);
++        // saved for the format of the last analog camera seen
++        if (PAL_CAMERA) {
++            g_setting.source.analog_ratio_pal = btn_group_get_sel(&btn_group3);
++            ini_putl("source", "analog_ratio_pal", g_setting.source.analog_ratio_pal, SETTING_INI);
++        } else {
++            g_setting.source.analog_ratio = btn_group_get_sel(&btn_group3);
++            ini_putl("source", "analog_ratio", g_setting.source.analog_ratio, SETTING_INI);
++        }
+         break;
+     case ROW_TEST_PATTERN:
+         if (g_setting.storage.selftest && label[4]) {

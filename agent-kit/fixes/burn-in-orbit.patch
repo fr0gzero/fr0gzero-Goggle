@@ -1,0 +1,13 @@
+diff --git a/src/ui/ui_porting.c b/src/ui/ui_porting.c
+index e69a2c8..3aa4562 100644
+--- a/src/ui/ui_porting.c
++++ b/src/ui/ui_porting.c
+@@ -100,7 +100,7 @@ static void hdz_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_
+         } else if (disp_orbit_state & ORBIT_U && disp_orbit_y > 0) {
+             disp_orbit_y -= 1;
+             if (disp_orbit_y == 0) {
+-                disp_orbit_state &= !ORBIT_U;
++                disp_orbit_state &= ~ORBIT_U;
+                 disp_orbit_state |= ORBIT_L;
+             }
+         } else if (disp_orbit_state & ORBIT_L && disp_orbit_x > 0) {

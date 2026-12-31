@@ -1,0 +1,41 @@
+diff --git a/src/driver/gpadc.c b/src/driver/gpadc.c
+index a472607..c9b89db 100644
+--- a/src/driver/gpadc.c
++++ b/src/driver/gpadc.c
+@@ -2,9 +2,11 @@
+ 
+ #if defined(HDZBOXPRO) || defined(HDZGOGGLE2)
+ 
++#include <fcntl.h>
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <sys/mman.h>
+ #include <unistd.h>
+ 
+ #include <log/log.h>
+@@ -43,6 +45,24 @@ int gpdac0_get() {
+     return -1;
+ #endif
+ 
++    // Read the register straight from the chip. The code below starts a shell and a program for every reading, and each start copies
++    // the page tables of the whole goggle program. It stays as the way back if /dev/mem can't be mapped
++    {
++        static volatile const uint32_t *reg;
++        static int tried;
++        if (!reg && !tried) {
++            tried = 1;
++            const int fd = open("/dev/mem", O_RDONLY | O_SYNC);
++            if (fd >= 0) {
++                void *p = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0x05070000);
++                close(fd);
++                if (p != MAP_FAILED)
++                    reg = (volatile const uint32_t *)p;
++            }
++        }
++        if (reg)
++            return (int)reg[0x80 / 4];
++    }
+     sprintf(buf, "awr 0x05070080 > %s", ADC0_FILE);
+     system(buf);
+     usleep(10 * 1000); // 10ms

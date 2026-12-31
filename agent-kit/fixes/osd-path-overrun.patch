@@ -1,0 +1,13 @@
+diff --git a/src/core/osd.c b/src/core/osd.c
+index e4c65fd..5654c98 100644
+--- a/src/core/osd.c
++++ b/src/core/osd.c
+@@ -91,7 +91,7 @@ void osd_resource_path(char *buf, const char *fmt, osd_resource_t osd_resource_t
+         strcat(buf, filename);
+     }
+ 
+-    memmove(buf + 2, buf, strlen(buf) + 2);
++    memmove(buf + 2, buf, strlen(buf) + 1);
+     buf[0] = 'A';
+     buf[1] = ':';
+ }

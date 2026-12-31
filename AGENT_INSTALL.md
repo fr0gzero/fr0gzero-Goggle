@@ -1,84 +1,142 @@
-# For AI agents: putting fr0gOS race mode on someone's goggles
+# For AI agents: put fr0gOS features into someone's goggles, one at a time
 
-If you were asked to "add it to my goggle firmware": **don't flash anything.** fr0gOS runs from the SD card. This page is the whole job, on the `fr0g-13-race` branch.
+Your owner wants race mode, or the monsters, or just one small thing from fr0gOS on **their** goggles. This page is the front door. Work down it. Everything on it runs from the SD card: **nothing here flashes the goggles.**
+
+fr0gOS is fr0g's fork of the [HDZero goggle firmware](https://github.com/hd-zero/hdzero-goggle). The **agent kit** (`agent-kit/`) takes single features out of it and adds them to HDZero's own firmware, or to your owner's fork of it.
 
 ## Tell the owner this before you start
 
-- **Card files alone don't give race mode on a standard setup.** A race only runs once the goggles know the quad is armed. They learn that from fr0gOS Betaflight on an HDZero quad (the patches in [fr0gzero/fr0gOS](https://github.com/fr0gzero/fr0gOS), written for fr0g's own boards), or from a modified ExpressLRS backpack in the goggles (this repository's `fr0g-backpack` branch; the matching radio build is on `fr0g-elrs-tx`). All of those mean flashing, and **this page doesn't cover any of it.** If they have none of them, say so now. They'd be installing something whose race will never start.
-- **Only the HDZero Goggle 2 has ever run it**, on stock firmware 9.5.1. It compiles for the BoxPro and the first HDZero Goggle but has never run on either. Don't put it on them.
-- **13.2 is new.** It has passed screen and tracker tests on a computer and started up on one Goggle 2. No race has been flown on 13.2 yet.
-- There is no ready-made download. You build it from this source.
-- It is a free personal project (MIT licence), with no warranty, and not affiliated with HDZero.
+- **A single-feature build has never been started on any goggle.** Each one compiles on a clean copy of HDZero's source. That is all. The complete fr0gOS does run, on a Goggle 2 with stock 9.5.1. Your owner would be the first to try the parts on their own.
+- **Race mode needs to know when the quad is armed.** There are ways to do that on a normal setup, but they are new and untested: [docs/armed-signal.md](docs/armed-signal.md).
+- **Race mode and the monsters need printed marker sheets** and the goggles **recording** (DVR). The tracker only runs while they record.
+- You build from source. There is no ready-made download of the single features.
+- Free personal project, MIT licence, no warranty, not affiliated with HDZero. It only changes the picture in the goggles: it never flies, steers or aims anything.
+
+## 1. Ask which features they want
+
+| They say | Add this | Guide | They also need | State of the single-feature build |
+|---|---|---|---|---|
+| "race mode", "gates", "lap times" | `race` | [race](docs/features/race.md) | printed gate sheets, an armed signal | compiles; never run |
+| "the monsters", "Doom" | `monsters` | [monsters](docs/features/monsters.md) | printed sheets in a room; a trigger, or auto-shoot | compiles; never run |
+| both of those | `race monsters` | both | as above; one at a time, picked in a file | compiles; never run |
+| "the marker tracker, for my own idea" | `tracker` | [tracker](docs/features/tracker.md) | your own code | compiles, with the example reader |
+| "the battery crosshair" | `battery-crosshair` | [crosshair](docs/features/battery-crosshair.md) | a few lines of your own code | compiles, with the example |
+| "only the fixes" | `fix-...` | [stock fixes](docs/features/stock-fixes.md) | nothing | compile on stock; they run inside fr0gOS |
+| "the side displays", "the HUD", "the menu" | **not separable yet** | [HUD](docs/features/hud.md) | | only as the whole of fr0gOS |
+
+The same list for programs: [agent-kit/features.json](agent-kit/features.json).
+
+## 2. Find out what they have
+
+Ask, don't guess:
+
+1. **Which goggles?** And the **firmware version** shown on the Firmware page of the goggle menu.
+2. **Their own firmware?** If they run a fork or custom build, ask for its source. Then read [docs/porting.md](docs/porting.md).
+3. **Video system and camera** (HDZero or analog, which camera).
+4. For race mode: **how do they arm**, which radio link, and does the goggles' backpack run ELRS?
+5. **A computer to build on:** x86-64 Linux (WSL on Windows should work but hasn't been tried).
+
+| Goggles | Stock firmware | Source to build on | What to tell them |
+|---|---|---|---|
+| HDZero Goggle 2 | 9.5.x | commit `2005740` (9.6.0-rc1) | the only combination fr0gOS has run on (9.5.1) |
+| HDZero Goggle 2 | 9.6.x | HDZero's 9.6.0 or later (compile-checked at `2eae009`) | never run; 9.6 brought a new display chip program |
+| HDZero BoxPro, HDZero Goggle | any | as above, plus `--model` | compiles, **never run on either** |
+| Another HDZero-based firmware | | their source | [porting](docs/porting.md) |
+| Another brand of goggle | | | [porting](docs/porting.md): check what the goggle can do first. Nothing here has run on one |
+
+## 3. Get the sources
+
+```sh
+git clone --branch fr0g-13-race --depth 1 https://github.com/fr0gzero/fr0gzero-goggle kit
+git clone https://github.com/hd-zero/hdzero-goggle goggle
+git -C goggle checkout 2005740        # for goggles on 9.5.x. For 9.6.x, stay on HDZero's 9.6.0 or later
+```
+
+If the owner has their own fork, use that as `goggle`. It has to be a git checkout; commit their work first.
+
+## 4. Add the features
+
+```sh
+python3 -I kit/agent-kit/apply.py --list
+python3 -I kit/agent-kit/apply.py --target goggle race --check    # changes nothing, shows what would happen
+python3 -I kit/agent-kit/apply.py --target goggle race            # or: monsters, race monsters, race fix-battery-3s ...
+git -C goggle status
+```
+
+It copies feature files into their tree, applies one patch of hook points (every edit inside an `#if`), and writes `kit.cmake`. It doesn't build anything and doesn't touch a card. If it says a patch doesn't fit, it has changed nothing: each guide lists the hooks, so make the same edits by hand.
+
+## 5. Build
+
+Needs `git`, `cmake`, `make`, `wget`, `tar`, `bzip2` and `python3`. Ask before installing anything.
+
+```sh
+kit/agent-kit/build.sh goggle card --stock 9.5.1        # their version. BoxPro: add --model boxpro. First Goggle: --model goggle
+```
+
+- `goggle/setup.sh` (HDZero's) deletes any `build_*` folder in that checkout and downloads a compiler, about 50 MB, from toolchains.bootlin.com.
+- Two linker warnings about `liblog.so` are normal. HDZero's own source gives them too.
+- **Never run `make`, `make all`, `make clean all` or `nix build`** in there: those can produce a flash file. `build.sh` builds only the two programs.
+
+`card/` is now exactly what goes on the SD card: `develop.sh`, `HDZGOGGLE` and an `AR` folder. `card/AR/built_for.txt` names the goggles and firmware it may start on.
+
+## 6. Check before it goes near the goggles
+
+- Open `card/AR/room.txt`. The `lens` line is for the HDZero Nano 90 V2 camera. With another camera, sheets may be missed and drawings may sit off.
+- Armed-signal logic, on the computer: `kit/agent-kit/tests/run.sh` (needs `gcc`).
+- Read the "Tested and not tested" part of each guide you used, and pass it on.
+
+## 7. Back up (goggles off, card in the computer)
+
+1. Copy **everything** on the card to a new folder on the computer and check it all arrived.
+2. If the card already has `develop.sh`, `HDZGOGGLE`, `AR` or `fr0g`, something is installed already. **Stop and ask.**
+3. Have the owner photograph their goggle settings menus. A setting changed while this runs stays changed.
+
+## 8. Ask, then write the card
+
+Tell the owner what you are about to copy and what it was and wasn't tested on. **Wait for a yes.** Then copy the *contents* of `card/` to the top level of the SD card and eject it properly.
+
+## 9. First start
+
+1. **Props off** the quad.
+2. Card in, goggles on. The picture should look as it always does.
+3. After a minute, power off and look at the card:
+   - `kit_log.txt` should say `kit started on [...]`. If it says `NOT started`, the goggles ran their own program and the file says why. **Don't edit `develop.sh` to force it.**
+   - With race, monsters or the tracker: `AR/swap_log.txt` should end with `RESULT: GAME READY`.
+4. Then follow "Check it works" in the feature's guide.
+
+## 10. Roll back, or remove
+
+**Black screen, frozen, anything odd: unplug, take the card out, power on.** The goggles are stock again, because nothing was flashed.
+
+To remove it for good, with the owner's agreement, delete only what you added: `develop.sh`, `HDZGOGGLE`, `AR`, `kit_log.txt`. Deleting can't be undone, and `AR` holds their race times and logs: offer to copy it off first. Then compare the goggle settings with the photos.
+
+To take the features out of the source tree again: `python3 -I kit/agent-kit/apply.py --target goggle --remove`.
 
 ## Rules
 
-1. **The owner is there and has said yes** before you write to their SD card or anything is powered on. Without them, build the files and stop.
-2. **SD card files only.**
-   - Never build a firmware flash file. Don't run `make`, `make all`, `make clean all` or `nix build`: they can produce one. Use only the exact `make` line below.
-   - Ignore the "Building Firmware" and "Loading the Firmware" text lower down in `README.md`. That is HDZero's, and includes flashing.
-   - Don't copy any `HDZERO_GOGGLE*.bin` or other firmware file to the card.
-   - Don't use any update or flash item in the goggle menus.
-3. **Flash nothing else** either: not the quad, radio, video transmitter or backpack.
-4. **Don't update or downgrade their goggle firmware** to suit this. If it isn't 9.5.1, tell them it is untested and let them decide.
-5. **You don't need a network connection to the goggles.** Don't open one.
-6. The card holds their recordings. **Don't format it, delete from it, upload or share anything on it.**
+1. **The owner is there and has said yes** before you write their SD card or anything is powered on. Without them, build the files and stop.
+2. **SD card files only.** Never build or copy a firmware flash file (`HDZERO_GOGGLE*.bin` or similar). Don't use an update or flash item in the goggle menus. Ignore the flashing steps lower down in `README.md`; those are HDZero's.
+3. **Flash nothing else** for this: not the quad, radio, video transmitter or backpack. If a feature can only work after a flash the owner wants, that is their own job, with their own yes, and outside this page.
+4. **Don't update or downgrade their goggle firmware** to suit this.
+5. **The card holds their recordings.** Don't format it, delete from it, upload or share anything on it.
+6. **Keep the game strictly virtual.** No link to flight control, no aiming or targeting of anything real.
+7. **Never delay the live picture** to make it line up with the game.
+8. **Tell the truth about testing.** "It compiles" is not "it works".
 
-## 1. Build (on a computer; nothing touches the goggles)
+## If something doesn't work
 
-You need x86-64 Linux (WSL on Windows should work but hasn't been tried) with `git`, `cmake`, `make`, `wget`, `tar` and `bzip2`. Ask before installing any of them.
+| What you see | Look at |
+|---|---|
+| Goggles start as normal, nothing added | `kit_log.txt`: wrong goggle model or firmware version for this card |
+| `swap_log.txt` doesn't say GAME READY | the log itself, then `AR/record_log.txt` |
+| Sheets do nothing | Is it **recording**? Is the camera in a 720p or 540p mode (not 1080p)? Is the `lens` line right? After stopping a recording, `AR/tap.txt` says whether `room.txt` loaded and how the tracker did |
+| Race never starts or never ends | [armed signal](docs/armed-signal.md), then `AR/race_log.txt` |
+| No monsters | `AR/show.txt`: a missing or mismatched `art.bin` is written there |
 
-```sh
-git clone --branch fr0g-13-race --depth 1 https://github.com/fr0gzero/fr0gzero-goggle
-cd fr0gzero-goggle
-bash setup.sh automated_build
-make -C build_goggle2 -j4 HDZGOGGLE record
-mkdir -p card/AR
-cp build_goggle2/HDZGOGGLE card/HDZGOGGLE
-cp build_goggle2/record card/AR/record
-toolchain/bin/arm-linux-strip card/HDZGOGGLE card/AR/record
-cp misc/fr0g/ar/{art.bin,sounds.bin,faces.bin,libawmd.so,swap.sh,room.txt} card/AR/
-cp misc/fr0g/ar_develop.sh card/develop.sh
-```
+## The whole of fr0gOS instead
 
-Run these in bash, in a fresh clone: `setup.sh` deletes any folder called `build_*` where it runs, and downloads the compiler (about 50 MB) from toolchains.bootlin.com. Stop if any line fails.
+If they want all of it (flight display, menus, game), the complete releases are at [fr0gzero/fr0gOS](https://github.com/fr0gzero/fr0gOS) (they have no race mode). The newest source with race mode is this branch, `fr0g-13-race`.
 
-`card` should now hold `HDZGOGGLE`, `develop.sh` and an `AR` folder with `art.bin`, `faces.bin`, `libawmd.so`, `record`, `room.txt`, `sounds.bin` and `swap.sh`.
+## Credits and licences
 
-## 2. Back up (goggles off, card in the computer)
-
-1. Copy **everything** on the card to a new folder on the computer and check it all arrived.
-2. If the card already has `develop.sh`, `HDZGOGGLE`, `AR` or `fr0g`, something is installed already. Stop and ask.
-3. Ask the owner to photograph their goggle settings menus. Like the stock program, fr0gOS keeps settings on the goggles themselves, so a setting changed while it runs stays changed.
-
-## 3. Copy and start
-
-1. Copy the contents of `card` to the top level of the SD card. Eject it properly.
-2. **Props off** the quad. Card in the goggles, power on.
-3. Check the quad's picture shows as usual, and leave the goggles on for a minute. Then power off and look at `AR/swap_log.txt` on the card: it should end with `RESULT: GAME READY`.
-
-`develop.sh` checks the goggles first. If they just start as normal, it has refused a model or version it doesn't know. Don't edit the script to force it.
-
-## Roll back
-
-Black screen, frozen or anything odd: **unplug the goggles, take the card out, power on.** They are stock again, because nothing was flashed.
-
-To remove it for good, with the owner's agreement, delete only what you added (`develop.sh`, `HDZGOGGLE`, `AR`, and the `fr0g` folder it makes) and check their settings against the photos.
-
-## Racing
-
-Only for owners who already have one of the armed-signal setups above.
-
-**Sheets.** Two are enough: 80 is the start, 81 the finish.
-
-```sh
-python3 -m venv /tmp/sheets && /tmp/sheets/bin/pip install reportlab
-/tmp/sheets/bin/python misc/fr0g/ar/race_sheets.py race_sheets.pdf
-```
-
-Print at 100% and measure: each black square must be 190 mm. Hang them flat, facing the pilot, **beside** the gap flown through, never on glass or anywhere a miss would hurt someone. The script makes only 80 and 81, not the checkpoint sheets 82 to 87.
-
-**Turn it on.** Disarmed, throttle down, hold the right stick right for a second to open the menu, and set `MODE` to `RACE`. If the menu won't open, set it on the card instead: the file `fr0g/theme.ini` needs the line `mode=2` under `[game]` (make the folder and file if they aren't there, and change nothing else in an existing one).
-
-**Camera.** The `lens` line in `AR/room.txt` is for the HDZero Nano 90 V2 (540p90, 4:3). With another camera, gates may be missed and the red outline may sit off the sheet.
-
-Race notes are written to `AR/race_log.txt`. Fly only where it is safe and allowed.
+The code is MIT (see [LICENSE](LICENSE); it builds on HDZero's, Copyright (c) 2022 The HDZero Goggle Project). Art, sounds and fonts have their own licences, listed in each guide. `build.sh` puts the licence texts in `AR/licences/` on the card. If your owner passes a built card folder on to someone else, those licences go with it.
