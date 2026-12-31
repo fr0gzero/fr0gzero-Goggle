@@ -3,7 +3,7 @@
  * 256 ready mixed colours. Only the rectangles that changed are drawn again; the clock's digits are the only ones that change all the time.
  * 13.0: a thin red line round the sheet that counts next, with its name. A clock at the bottom while a race is on, and at the left one line for every part of it: a part's time stops at the
  * gate, and the next one starts running under it. A frame flies past him at every gate. No plates behind any of it. After landing: the race report (fr0g_circuit.inc).
- * 13.1: for a few seconds after the start, and with the report, the line that says where the code is. At the top of the picture, so that recordings carry it.
+ * 13.1: for a few seconds after the start, and with the report, where the code is. At the top of the picture, so that recordings carry it. 13.2: and a third line, to tell your agent.
  */
 #include "fr0g_race_ui.h"
 
@@ -354,8 +354,9 @@ enum { CARD_W = 912, CARD_H = 574,                                              
        CLK_Y = 700, CLK_W = 300, MSG_Y = 656, MSG_W = 620, FIN_W = 500, FIN_H = 122, FIN_Y = 590,  // at the bottom: the clock, the words over it, and the flag card in their place
        TWR_X = 172, TWR_Y = 96, TWR_ROW = 25, TWR_ROWS = 8, TWR_W = 292, T_NAME = 18, T_TIME = 220, T_DELTA = 229,   // at the left: a line for every part
        FLY_MS = 420, FLY_LAG = 90,
-       CTA_W = 480, CTA_Y = 10, CTA_H = 60, CTA_Y1 = 35, CTA_Y2 = 63, CTA_BAR = 41,   // at the top, out of the way of the flying, and above the report
-       CTA_STEP = 30, CTA_MESS = 5, CTA_URL = 18, CTA_IN = 40, CTA_OUT = 120, CTA_END = 128 };   // in steps of CTA_STEP ms: a letter a step; all there at CTA_IN; leaves at CTA_OUT
+       CTA_Y = 4, CTA_H = 69, CTA_Y1 = 26, CTA_BAR = 30, CTA_Y2 = 49, CTA_Y3 = 69,   // three lines at the top, out of the way of the flying, and above the report
+       CTA_STEP = 30, CTA_MESS = 5, CTA_URL = 18, CTA_ASK = 37, CTA_IN = 64, CTA_OUT = 150, CTA_END = 160 };   // in steps of CTA_STEP ms: when each line starts; all there at CTA_IN; leaves at CTA_OUT
+static const char CTA_SAY[] = "ALL CODE FREE ON GITHUB", CTA_AT[] = "github.com/fr0gzero", CTA_TELL[] = "TELL YOUR AI AGENT TO ADD IT TO YOUR GOGGLE FIRMWARE";
 typedef struct { char t[3][44]; uint32_t c[3]; int n, tick, dy; } message;   // tick: 1 = a tick in front of it, 2 = a small flag
 typedef struct { char name[14], time[12], d[10]; uint32_t cn, ct, cd, dot; bool on, live; } row_t;
 typedef struct { bool on; char way[60], time[14], d[14], what[20], last[20], row[RC_TOP][34]; uint32_t c, cd; int hit, dy; } board;
@@ -529,25 +530,33 @@ static void decode(const brush *b, const lv_font_t *f, int x, int y, const char 
         }
     }
 }
-static void draw_cta(const race_t *o, const brush *b) {   // where the code is
-    static const char SAY[] = "ALL CODE FREE ON GITHUB", URL[] = "github.com/fr0gzero";
-    const int k = o->cta, gone = k > CTA_OUT ? (k - CTA_OUT) * 3 : 0, len = (int)sizeof URL - 1, n = k - CTA_URL;
-    const int w = long_(o->digit, URL), x = (o->W - w) / 2;
-    decode(b, o->headline, (o->W - long_(o->headline, SAY)) / 2, S(CTA_Y1), SAY, k, CTA_MESS, gone, INK, 9, 4);   // FREE in green
+// the cursor, after the letter it has just typed
+static void cursor(const race_t *o, const brush *b, const lv_font_t *f, int x, int y, const char *t, int n, uint32_t c) {
+    for (int i = 0; i <= n && t[i]; i++)
+        x += wide(f, t[i]);
+    const int h = tall(f), w = S(7);
+    block_px(b, x + S(1), y - h - 1, w + 2, h + 2, DEEP), block_px(b, x + S(1) + 1, y - h, w, h, c);
+}
+// Where the code is, and what to tell your agent. The first line scrambles into place, the other two are typed; all leave together, from the front
+static void draw_cta(const race_t *o, const brush *b) {
+    const int k = o->cta, out = k > CTA_OUT ? k - CTA_OUT : 0;
+    const int l1 = (int)sizeof CTA_SAY - 1, l2 = (int)sizeof CTA_AT - 1, l3 = (int)sizeof CTA_TELL - 1;
+    const int n = k - CTA_URL, m = 2 * (k - CTA_ASK) + 1;   // the last letter there is of each: the third comes two a step
+    const int x2 = (o->W - long_(o->digit, CTA_AT)) / 2, x3 = (o->W - long_(o->label, CTA_TELL)) / 2;
+    decode(b, o->headline, (o->W - long_(o->headline, CTA_SAY)) / 2, S(CTA_Y1), CTA_SAY, k, CTA_MESS, l1 * out / 8, INK, 9, 4);   // FREE in green
     if (n < 0)
         return;
-    decode(b, o->digit, x, S(CTA_Y2), URL, n, 0, gone, C_CYA, 0, 0);
-    if (gone)
+    decode(b, o->digit, x2, S(CTA_Y2), CTA_AT, n, 0, l2 * out / 8, C_CYA, 0, 0);
+    if (k >= CTA_ASK)
+        decode(b, o->label, x3, S(CTA_Y3), CTA_TELL, m, 0, l3 * out / 8, INK, 10, 8);   // AI AGENT in green
+    if (out)
         return;
-    const int half = w / 2 * LV_MIN(n + 1, len) / len, t = LV_MAX(2, S(2)), y = S(CTA_BAR);   // a thin line that opens from the middle while the address is typed
-    block_px(b, o->W / 2 - half - 1, y - 1, 2 * half + 2, t + 2, DEEP), block_px(b, o->W / 2 - half, y, 2 * half, t, C_GRN);
-    if (n < len - 1) {   // the cursor, while it types
-        int cx = x;
-        for (int i = 0; i <= n; i++)
-            cx += wide(o->digit, URL[i]);
-        const int h = tall(o->digit);
-        block_px(b, cx + S(1), S(CTA_Y2) - h - 1, S(8) + 2, h + 2, DEEP), block_px(b, cx + S(1) + 1, S(CTA_Y2) - h, S(8), h, C_CYA);
-    }
+    const int half = long_(o->digit, CTA_AT) / 2 * LV_MIN(n + 1, l2) / l2, t = LV_MAX(2, S(2)), y = S(CTA_BAR);   // a thin line that opens from the middle while the address is typed
+    block_px(b, o->W / 2 - half, y, 2 * half, t, C_GRN);
+    if (n < l2 - 1)
+        cursor(o, b, o->digit, x2, S(CTA_Y2), CTA_AT, n, C_CYA);
+    else if (k >= CTA_ASK && m < l3 - 1)
+        cursor(o, b, o->label, x3, S(CTA_Y3), CTA_TELL, m, C_GRN);
 }
 static void draw_words(const race_t *o, const brush *b) {
     if (o->cta >= 0 && meets(b, &o->box_cta))
@@ -639,7 +648,8 @@ lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s) {
     o->box_clk = area(o, (1280 - CLK_W) / 2, CLK_Y - 34, CLK_W, 34 + 8);
     o->box_fin = area(o, (1280 - FIN_W) / 2 - 2, FIN_Y - 2, FIN_W + 4, FIN_H + 4);
     o->box_flag = area(o, (1280 - FIN_W) / 2, FIN_Y + 2, 64, 58);
-    o->box_cta = area(o, (1280 - CTA_W) / 2, CTA_Y, CTA_W, CTA_H);
+    const int cw = LV_MAX(long_(o->label, CTA_TELL), LV_MAX(long_(o->headline, CTA_SAY), long_(o->digit, CTA_AT))) + S(24);   // as wide as its widest line
+    o->box_cta = (lv_area_t){(w - cw) / 2, S(CTA_Y), (w - cw) / 2 + cw - 1, S(CTA_Y + CTA_H) - 1};
     lv_obj_add_event_cb(q, draw_cb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(q, LV_OBJ_FLAG_HIDDEN);
     return q;

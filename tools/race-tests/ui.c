@@ -89,7 +89,7 @@ static void see(int id, float x, float y, float z, float yaw) {   // the camera,
 // the line about the code, after the first start: scrambled, typing, all there, leaving, gone
 static int stage;
 static void cta_shots(void) {
-    static const struct { uint32_t at; const char *n; } P[] = {{250, "21_cta_scramble"}, {720, "22_cta_typing"}, {2000, "23_cta_there"}, {3720, "24_cta_leaving"}, {4100, "25_cta_gone"}};
+    static const struct { uint32_t at; const char *n; } P[] = {{250, "21_cta_scramble"}, {1350, "22_cta_typing"}, {2400, "23_cta_there"}, {4660, "24_cta_leaving"}, {5100, "25_cta_gone"}};
     if (!started || stage >= 5 || (uint32_t)(T / 1000) - start_ms < P[stage].at)
         return;
     const int cta = ((race_t *)ro)->cta;
@@ -155,7 +155,7 @@ int main(int c, char **v) {
     gate(83, 2, NULL, 0), rest(3), gate(87, 2, NULL, 0), rest(2), gate(81, 2, "09_finish_near", 1.2f), rest(.6f), shot("10_finish"), rest(9), shot("11_after");
     // the same parts in another order: a new track, but every part of it has a time to beat
     gate(80, 2.2f, NULL, 0), rest(2), gate(83, 2.2f, NULL, 0), rest(5), gate(82, 2, "12_leg", 1), rest(.4f), shot("13_leg_passed"), gate(81, 2, NULL, 0), rest(.5f), shot("14_finish_2");
-    armed = false, rest(.4f), shot("15_report_cta_typing"), rest(1.5f), bad += ((race_t *)ro)->cta != CTA_IN, shot("15_report");
+    armed = false, rest(.4f), shot("15_report_cta_typing"), rest(2), bad += ((race_t *)ro)->cta != CTA_IN, shot("15_report");
     menu = true, rest(.1f), shot("16_menu"), menu = false, rest(13), bad += ((race_t *)ro)->cta != -1, shot("17_report_gone");
     // up to it, not through it: the log says why
     armed = true, rest(.5f), gate(80, 2, NULL, 0), rest(2);
