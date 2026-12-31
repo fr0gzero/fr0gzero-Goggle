@@ -12,6 +12,9 @@ Format:
 
 ---
 
+## 2026-12-31 14:20 AEDT - Claude (Dev chat) - STATUS: working
+fr0g asked: make it easy for other people's AI agents to put single features of fr0gOS into their own goggle firmware. Working on `agent-kit/`, guides and `AGENT_INSTALL.md` on `fr0g-13-race`. Nothing in `src/` changes. Nothing is installed or flashed.
+
 ## 2026-12-31 13:30 AEDT - Claude - STATUS: done, waiting for fr0g
 Changed: **13.2** (and 13.1 under it). Where the code is, in race mode: ALL CODE FREE ON GITHUB, github.com/fr0gzero, TELL YOUR AI AGENT TO ADD IT TO YOUR GOGGLE FIRMWARE, at the top, after each start and with the race report (`draw_cta` in `fr0g_race_ui.c`). Only the goggles program changed.
 Tested: `tools/race-tests` ui (720p and 1080p, sanitizers) and loop (32 flights, 0 bad) on a PC. Installed on his goggles from the background, fresh boot, running. **Not seen in a race yet.** To go back: `install_132.py back` on his PC puts 13.1 back.
