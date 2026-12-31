@@ -2,6 +2,10 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 13.1 (test build, not flown)
+
+- **ALL CODE FREE ON GITHUB, github.com/fr0gzero** in race mode, at the top of the picture, so that recordings carry it. The letters scramble into place and the address is typed out. It shows for under four seconds after each start, and again with the race report after landing
+
 ## 13.0 (test build, not flown)
 
 Claude's 11.6 with the race screens done again, the best of ChatGPT's 12.x, and a lower crosshair.

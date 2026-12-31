@@ -1523,7 +1523,7 @@ static void *show_proc(void *arg) {
         if (fr0g_racing()) {   // the race's own plates don't move about either
             int16_t c[RACE_COVERS][4];
             fr0g_race_covers(c);
-            memcpy((void *)sh->box[1], c, sizeof c);   // 1 to 4: Doom has nothing there in a race
+            memcpy((void *)sh->box[1], c, sizeof c);   // 1 to 5: Doom has nothing there in a race
         }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;

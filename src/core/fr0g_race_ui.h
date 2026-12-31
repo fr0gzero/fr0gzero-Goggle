@@ -9,7 +9,7 @@ bool fr0g_racing(void);                                   // picked in the menu
 void fr0g_race_look(int id, const float c[3], uint64_t t_us);   // the camera, metres from the middle of that sheet
 void fr0g_race_aim(int id, const ar_se3 *pose, uint64_t t_us, bool read, const ar_lens *lens, float unit);   // 13.0: where that sheet is in the picture, for the line round it. read: really read, not only followed
 void fr0g_race_step(uint64_t now_us, bool armed, const char *quad);
-#define RACE_COVERS 4
+#define RACE_COVERS 5
 int fr0g_race_covers(int16_t box[RACE_COVERS][4]);        // where it has drawn, 1280 x 720: not to be followed as scenery
 #define RACE_NAMES 100
 void fr0g_race_name(int id, const char *name);            // what a gate is called: at most 13 letters

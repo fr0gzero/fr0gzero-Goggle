@@ -3,6 +3,7 @@
  * 256 ready mixed colours. Only the rectangles that changed are drawn again; the clock's digits are the only ones that change all the time.
  * 13.0: a thin red line round the sheet that counts next, with its name. A clock at the bottom while a race is on, and at the left one line for every part of it: a part's time stops at the
  * gate, and the next one starts running under it. A frame flies past him at every gate. No plates behind any of it. After landing: the race report (fr0g_circuit.inc).
+ * 13.1: for a few seconds after the start, and with the report, the line that says where the code is. At the top of the picture, so that recordings carry it.
  */
 #include "fr0g_race_ui.h"
 
@@ -261,7 +262,8 @@ typedef struct {
     rr_result report;
 } view;
 static view V;
-static uint32_t ev_seq, ev_ms, ev_n;
+static uint32_t ev_seq, ev_ms, ev_n, start_ms;
+static bool started;
 static uint64_t gate_since;   // the line round the gate began then
 static void take(uint32_t ms, uint64_t now) {
     pthread_mutex_lock(&mx);
@@ -298,7 +300,7 @@ static void take(uint32_t ms, uint64_t now) {
     const char *who = name_of(e->id, q);
     time_text(v, sizeof v, e->split, e->what == RE_LAP ? 3 : 2);
     if (e->what == RE_START)
-        fr0g_log_c(ms, "START", "", lv_color_hex(C_GRN));
+        start_ms = ms, started = true, fr0g_log_c(ms, "START", "", lv_color_hex(C_GRN));
     else if (e->what == RE_UNDO)
         fr0g_log_c(ms, who, "TAKEN BACK", lv_color_hex(C_YEL));
     else if (e->what == RE_CANCEL)
@@ -351,7 +353,9 @@ bool fr0g_race_bar(uint32_t ms, bool armed, fr0g_race_bar_t *b) {
 enum { CARD_W = 912, CARD_H = 574,                                                                 // the report
        CLK_Y = 700, CLK_W = 300, MSG_Y = 656, MSG_W = 620, FIN_W = 500, FIN_H = 122, FIN_Y = 590,  // at the bottom: the clock, the words over it, and the flag card in their place
        TWR_X = 172, TWR_Y = 96, TWR_ROW = 25, TWR_ROWS = 8, TWR_W = 292, T_NAME = 18, T_TIME = 220, T_DELTA = 229,   // at the left: a line for every part
-       FLY_MS = 420, FLY_LAG = 90 };
+       FLY_MS = 420, FLY_LAG = 90,
+       CTA_W = 480, CTA_Y = 10, CTA_H = 60, CTA_Y1 = 35, CTA_Y2 = 63, CTA_BAR = 41,   // at the top, out of the way of the flying, and above the report
+       CTA_STEP = 30, CTA_MESS = 5, CTA_URL = 18, CTA_IN = 40, CTA_OUT = 120, CTA_END = 128 };   // in steps of CTA_STEP ms: a letter a step; all there at CTA_IN; leaves at CTA_OUT
 typedef struct { char t[3][44]; uint32_t c[3]; int n, tick, dy; } message;   // tick: 1 = a tick in front of it, 2 = a small flag
 typedef struct { char name[14], time[12], d[10]; uint32_t cn, ct, cd, dot; bool on, live; } row_t;
 typedef struct { bool on; char way[60], time[14], d[14], what[20], last[20], row[RC_TOP][34]; uint32_t c, cd; int hit, dy; } board;
@@ -369,11 +373,12 @@ typedef struct {
     outline out;
     int fly;             // the frame that flies past at a gate: how old, ms. -1 = none
     uint32_t fly_c;
+    int cta;             // where the code is: how old, in steps. -1 = not there
     bool report;
     rr_result result;
     const lv_font_t *small, *text, *bold, *label, *digit, *headline, *hero;   // for the report
     const lv_font_t *f_clk, *f_msg, *f_time, *f_name, *f_tag;
-    lv_area_t box, box_msg, box_clk, box_fin, box_flag;
+    lv_area_t box, box_msg, box_clk, box_fin, box_flag, box_cta;
 } race_t;
 static const lv_obj_class_t race_class = {.base_class = &lv_obj_class, .instance_size = sizeof(race_t)};
 static int16_t covers[RACE_COVERS][4];
@@ -501,7 +506,52 @@ static bool fly_frame(const race_t *o, int age, int which, lv_area_t *a) {   // 
     *a = (lv_area_t){(o->W - w) / 2, (o->H - h) / 2, (o->W - w) / 2 + w - 1, (o->H - h) / 2 + h - 1};
     return true;
 }
+// One line of it. A letter comes every step, looks like something else for `mess` steps and then is itself. gone: so many have left again, from the front. hl, hn: letters in another colour
+static void decode(const brush *b, const lv_font_t *f, int x, int y, const char *t, int step, int mess, int gone, uint32_t c, int hl, int hn) {
+    static const char ANY[] = "0123456789ACEFHKLNPRSTVXZ#<>/=+";
+    for (int pass = 0; pass < 2; pass++) {   // every dark edge first, so that no letter's edge cuts into its neighbour
+        int at = x;
+        for (int i = 0; t[i]; i++) {
+            const int w = wide(f, t[i]);
+            if (i >= gone && i <= step && t[i] != ' ') {
+                const bool raw = step < i + mess;
+                const char q[2] = {raw ? ANY[(unsigned)(i * 7 + step * 11) % (sizeof ANY - 1)] : t[i], 0};
+                const int gx = at + (w - wide(f, q[0])) / 2;
+                if (pass)
+                    letters(b, f, gx, y, q, raw || (i >= hl && i < hl + hn) ? C_GRN : c, DEEP);
+                else
+                    for (int u = -1; u <= 1; u++)
+                        for (int v = -1; v <= 1; v++)
+                            if (u || v)
+                                letters(b, f, gx + u, y + v, q, DEEP, DEEP);
+            }
+            at += w;
+        }
+    }
+}
+static void draw_cta(const race_t *o, const brush *b) {   // where the code is
+    static const char SAY[] = "ALL CODE FREE ON GITHUB", URL[] = "github.com/fr0gzero";
+    const int k = o->cta, gone = k > CTA_OUT ? (k - CTA_OUT) * 3 : 0, len = (int)sizeof URL - 1, n = k - CTA_URL;
+    const int w = long_(o->digit, URL), x = (o->W - w) / 2;
+    decode(b, o->headline, (o->W - long_(o->headline, SAY)) / 2, S(CTA_Y1), SAY, k, CTA_MESS, gone, INK, 9, 4);   // FREE in green
+    if (n < 0)
+        return;
+    decode(b, o->digit, x, S(CTA_Y2), URL, n, 0, gone, C_CYA, 0, 0);
+    if (gone)
+        return;
+    const int half = w / 2 * LV_MIN(n + 1, len) / len, t = LV_MAX(2, S(2)), y = S(CTA_BAR);   // a thin line that opens from the middle while the address is typed
+    block_px(b, o->W / 2 - half - 1, y - 1, 2 * half + 2, t + 2, DEEP), block_px(b, o->W / 2 - half, y, 2 * half, t, C_GRN);
+    if (n < len - 1) {   // the cursor, while it types
+        int cx = x;
+        for (int i = 0; i <= n; i++)
+            cx += wide(o->digit, URL[i]);
+        const int h = tall(o->digit);
+        block_px(b, cx + S(1), S(CTA_Y2) - h - 1, S(8) + 2, h + 2, DEEP), block_px(b, cx + S(1) + 1, S(CTA_Y2) - h, S(8), h, C_CYA);
+    }
+}
 static void draw_words(const race_t *o, const brush *b) {
+    if (o->cta >= 0 && meets(b, &o->box_cta))
+        draw_cta(o, b);
     for (int i = 0; i < o->rows; i++) {
         const lv_area_t r = row_box(o, i);
         if (meets(b, &r))
@@ -531,6 +581,8 @@ static void draw_cb(lv_event_t *e) {
         return;
     b.p += (ptrdiff_t)(b.y0 - a->y1) * b.w + (b.x0 - a->x1);
     if (o->report) {
+        if (o->cta >= 0 && meets(&b, &o->box_cta))
+            draw_cta(o, &b);
         if (!meets(&b, &o->box))
             return;
         const int x = LV_MAX(b.x0, o->box.x1), y = LV_MAX(b.y0, o->box.y1);
@@ -573,7 +625,7 @@ lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s) {
         return NULL;
     lv_obj_class_init_obj(q);
     race_t *o = (race_t *)q;
-    o->W = w, o->H = h, o->s = s, o->fly = -1;
+    o->W = w, o->H = h, o->s = s, o->fly = -1, o->cta = -1;
     const bool hd = s >= 1.25f;
     o->small = hd ? &fr0g_tb_16 : &fr0g_tb_11, o->text = hd ? &fr0g_tb_20 : &fr0g_tb_13, o->bold = hd ? &fr0g_tbi_24 : &fr0g_tb_16, o->label = hd ? &fr0g_tbi_24 : &fr0g_tbi_16;
     o->digit = hd ? &fr0g_tbi_30 : &fr0g_tbi_20, o->headline = hd ? &fr0g_tbi_39 : &fr0g_tbi_26, o->hero = hd ? &fr0g_tbi_69 : &fr0g_tbi_46;
@@ -587,6 +639,7 @@ lv_obj_t *race_create(lv_obj_t *parent, int w, int h, float s) {
     o->box_clk = area(o, (1280 - CLK_W) / 2, CLK_Y - 34, CLK_W, 34 + 8);
     o->box_fin = area(o, (1280 - FIN_W) / 2 - 2, FIN_Y - 2, FIN_W + 4, FIN_H + 4);
     o->box_flag = area(o, (1280 - FIN_W) / 2, FIN_Y + 2, 64, 58);
+    o->box_cta = area(o, (1280 - CTA_W) / 2, CTA_Y, CTA_W, CTA_H);
     lv_obj_add_event_cb(q, draw_cb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(q, LV_OBJ_FLAG_HIDDEN);
     return q;
@@ -640,7 +693,8 @@ static void find_outline(const race_t *o, uint64_t now, int rows, outline *k) {
     const int cap = tall(o->f_tag), L = S(FR0G_AR_X0 + 6), Rr = S(FR0G_AR_X1 - 6);
     k->nx = (int)lrintf(mid * o->s) - k->nw / 2, k->nx = LV_MAX(L, LV_MIN(k->nx, Rr - k->nw));
     k->ny = (int)lrintf(top * o->s) - S(8);
-    if (k->ny - cap < S(10) || (rows && k->nx < S(TWR_X + TWR_W) && k->ny > S(TWR_Y) && k->ny - cap < S(TWR_Y + rows * TWR_ROW)))   // no room, or the times are there
+    if (k->ny - cap < S(10) || (rows && k->nx < S(TWR_X + TWR_W) && k->ny > S(TWR_Y) && k->ny - cap < S(TWR_Y + rows * TWR_ROW))
+        || (o->cta >= 0 && k->ny - cap < o->box_cta.y2 && k->nx < o->box_cta.x2 && k->nx + k->nw > o->box_cta.x1))   // no room, or other words are there
         k->ny = (int)lrintf(low * o->s) + S(8) + cap;
     if (k->ny > S(620))   // it fills the picture: he knows where he is going
         k->name[0] = 0;
@@ -660,9 +714,9 @@ static void redo_outline(lv_obj_t *q, const race_t *o, const outline *k) {   // 
                 lv_obj_invalidate_area(q, &a);
         }
     }
-    const lv_area_t hole = sheet_box(k), words_[4] = {{S(TWR_X) - 2, S(TWR_Y) - 2, S(TWR_X + TWR_W), S(TWR_Y + o->rows * TWR_ROW) + 1}, o->box_fin, o->box_msg, o->box_clk};
-    const bool there[4] = {o->rows > 0, o->fin.on, o->msg.n > 0, o->clock[0] != 0};
-    for (int i = 0; i < 4; i++)   // the words make way for the sheet
+    const lv_area_t hole = sheet_box(k), words_[5] = {{S(TWR_X) - 2, S(TWR_Y) - 2, S(TWR_X + TWR_W), S(TWR_Y + o->rows * TWR_ROW) + 1}, o->box_fin, o->box_msg, o->box_clk, o->box_cta};
+    const bool there[5] = {o->rows > 0, o->fin.on, o->msg.n > 0, o->clock[0] != 0, o->cta >= 0};
+    for (int i = 0; i < 5; i++)   // the words make way for the sheet
         if (there[i] && _lv_area_intersect(&a, &words_[i], &hole))
             lv_obj_invalidate_area(q, &a);
     if (k->name[0]) {
@@ -787,6 +841,13 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
         else if (e->what == RE_CANCEL && age < 3000)
             say(&t, "RACE CANCELLED", C_RED);
     }
+    int cta = -1;   // where the code is: with the report, and for a few seconds after the start
+    if (rep)
+        cta = (int)LV_MIN((now - V.down_at) / 1000 / CTA_STEP, (uint64_t)CTA_IN);
+    else if (racing && started && (ms - start_ms) / CTA_STEP < CTA_END)
+        cta = (int)((ms - start_ms) / CTA_STEP);
+    if (cta != o->cta)
+        o->cta = cta, lv_obj_invalidate_area(q, &o->box_cta);
     const int wave = f.on ? (int)(ms / 90 % 8) : 0;
     if (memcmp(&f, &o->fin, sizeof f))
         o->fin = f, o->wave = wave, lv_obj_invalidate_area(q, &o->box_fin);
@@ -821,7 +882,7 @@ void race_draw(lv_obj_t *q, uint32_t ms, bool armed, bool hide) {
     memset(covers, 0, sizeof covers);
     const float z = 1280.0f / (float)o->W;
     const lv_area_t tower = {S(TWR_X) - 2, S(TWR_Y) - 2, S(TWR_X + TWR_W), S(TWR_Y + rows * TWR_ROW)}, tag = {g.nx - 2, g.ny - tall(o->f_tag) - 2, g.nx + g.nw + 2, g.ny + 2};
-    const lv_area_t *m[RACE_COVERS] = {rep ? &o->box : f.on ? &o->box_fin : t.n ? &o->box_msg : NULL, clk[0] ? &o->box_clk : NULL, rows ? &tower : NULL, g.on && g.name[0] ? &tag : NULL};   // never what is inside the red line: that is what the tracker looks at
+    const lv_area_t *m[RACE_COVERS] = {rep ? &o->box : f.on ? &o->box_fin : t.n ? &o->box_msg : NULL, clk[0] ? &o->box_clk : NULL, rows ? &tower : NULL, g.on && g.name[0] ? &tag : NULL, cta >= 0 ? &o->box_cta : NULL};   // never what is inside the red line: that is what the tracker looks at
     for (int i = 0; i < RACE_COVERS; i++)
         if (m[i])
             covers[i][0] = (int16_t)((float)m[i]->x1 * z), covers[i][1] = (int16_t)((float)m[i]->y1 * z), covers[i][2] = (int16_t)((float)m[i]->x2 * z), covers[i][3] = (int16_t)((float)m[i]->y2 * z);

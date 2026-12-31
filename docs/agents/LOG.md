@@ -12,6 +12,11 @@ Format:
 
 ---
 
+## 2026-12-31 13:20 AEDT - Claude - STATUS: working
+Changed (branch `fr0g-13-race`): **13.1**, the line about the code in race mode (`fr0g_race_ui.c`, `draw_cta`).
+Tested: `tools/race-tests` ui (720p and 1080p, sanitizers, new pictures of the line) and loop (32 flights, 0 bad) on a PC.
+Next / needs a pilot: see it in the goggles in a race.
+
 ## 2026-12-31 AEDT - Claude - STATUS: done, waiting for fr0g
 Decided by fr0g today: we go on with Claude's code. ChatGPT does no more work on it. 12.x was read, and only what is really better was taken.
 Changed (branch `fr0g-13-race`, off `fr0g-ar`): **13.0**. New race screens, race report, lower Doom crosshair. See the changelog.

@@ -86,6 +86,22 @@ static void see(int id, float x, float y, float z, float yaw) {   // the camera,
     fr0g_race_aim(id, &p, T - 15000, true, &LENS, 1);
     fr0g_race_look(id, C, T - 15000);
 }
+// the line about the code, after the first start: scrambled, typing, all there, leaving, gone
+static int stage;
+static void cta_shots(void) {
+    static const struct { uint32_t at; const char *n; } P[] = {{250, "21_cta_scramble"}, {720, "22_cta_typing"}, {2000, "23_cta_there"}, {3720, "24_cta_leaving"}, {4100, "25_cta_gone"}};
+    if (!started || stage >= 5 || (uint32_t)(T / 1000) - start_ms < P[stage].at)
+        return;
+    const int cta = ((race_t *)ro)->cta;
+    if (stage == 2) {
+        int16_t cb[RACE_COVERS][4];
+        fr0g_race_covers(cb);
+        bad += cta < CTA_IN || !(cb[4][2] > cb[4][0] && cb[4][3] <= 73);
+    }
+    if (stage == 4)
+        bad += cta != -1;
+    shot(P[stage++].n);
+}
 // flies at it and through it at v metres a second. at: when it is z metres off, a picture called s
 static bool flown;
 static void gate(int id, float v, const char *s, float at) {
@@ -93,6 +109,7 @@ static void gate(int id, float v, const char *s, float at) {
     for (float z = 3.4f; z > -.9f * v; z -= v / 60) {
         see(id, .55f, -.25f + .1f * sinf(z * 3), z, .12f * sinf(z * 2));
         picture();
+        cta_shots();
         const int fly = ((race_t *)ro)->fly;
         if (!flown && fly > 130 && fly < 200)
             shot("02_frames"), flown = true;
@@ -126,15 +143,20 @@ int main(int c, char **v) {
     for (int i = 0; i < 60; i++)
         see(83, .3f, 0, 2.5f, 0), picture();
     bad += ((race_t *)ro)->out.on;   // before a race only the start gets a line
-    gate(80, 2, "01_start", 1.5f), rest(.1f);
+    bad += ((race_t *)ro)->cta != -1;   // not before the start
+    gate(80, 2, "01_start", 1.5f);
+    bad += !started;
+    while (started && stage < 5)
+        picture(), cta_shots();
+    rest(.1f);
     rest(3), shot("03_running");
     gate(83, 2, "04_jedda", 1.6f), rest(.05f), shot("05_passed");
     rest(4), gate(82, 2.4f, "06_ops_far", 2.9f), rest(6), gate(86, 1.6f, "07_bottom_near", .7f), rest(2), shot("08_tower");
     gate(83, 2, NULL, 0), rest(3), gate(87, 2, NULL, 0), rest(2), gate(81, 2, "09_finish_near", 1.2f), rest(.6f), shot("10_finish"), rest(9), shot("11_after");
     // the same parts in another order: a new track, but every part of it has a time to beat
     gate(80, 2.2f, NULL, 0), rest(2), gate(83, 2.2f, NULL, 0), rest(5), gate(82, 2, "12_leg", 1), rest(.4f), shot("13_leg_passed"), gate(81, 2, NULL, 0), rest(.5f), shot("14_finish_2");
-    armed = false, rest(.4f), shot("15_report");
-    menu = true, rest(.1f), shot("16_menu"), menu = false, rest(13), shot("17_report_gone");
+    armed = false, rest(.4f), shot("15_report_cta_typing"), rest(1.5f), bad += ((race_t *)ro)->cta != CTA_IN, shot("15_report");
+    menu = true, rest(.1f), shot("16_menu"), menu = false, rest(13), bad += ((race_t *)ro)->cta != -1, shot("17_report_gone");
     // up to it, not through it: the log says why
     armed = true, rest(.5f), gate(80, 2, NULL, 0), rest(2);
     for (float z = 3; z > .9f; z -= .03f)
