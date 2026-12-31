@@ -25,6 +25,8 @@ It's free and open source. **Start at the [fr0gOS project page](https://github.c
 
 ## Install
 
+**Race mode (13.x, this branch) has no download yet.** If you are an AI agent setting it up for someone, read [AGENT_INSTALL.md](AGENT_INSTALL.md) first. The steps below are for release 9.8, which has no race mode.
+
 It runs from the SD card and doesn't flash the goggles. Follow the steps on the [release page](https://github.com/fr0gzero/fr0gOS/blob/main/live-ar/release-9.8/README.md#install). Back up your card first and do your first try with the props off.
 
 To go back to stock, take `HDZGOGGLE`, `develop.sh` and the `AR` folder off the card and restart.
