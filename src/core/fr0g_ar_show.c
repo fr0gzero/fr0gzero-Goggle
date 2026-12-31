@@ -256,7 +256,8 @@ static void span_add(span_t *t, int a, int b) { span_near(t, a, b, 16); }
 // back somewhere else, twice a second (Tom, 28 Dec 2026, one marker). So a window stays open in everything we draw, just where the marker is
 static int16_t win[GH][2];           // on each row of the game's, from where to where; the same twice = no window
 static int win_y0, win_y1;
-static struct { int n; int16_t s[6][2]; } cuts[GH];   // each of them by itself: there may be a monster between two
+static struct { int n; int16_t s[8][2]; } cuts[GH];   // keep clear gaps between different sheets
+#include "fr0g_post.inc"
 static void window(const ar_se3 *pose, int wall, bool more) {   // more: another wall's as well
     if (!more) {
         for (int y = win_y0; y < win_y1; y++)
@@ -278,12 +279,13 @@ static void window(const ar_se3 *pose, int wall, bool more) {   // more: another
             for (int a = 0; a < 3; a++)
                 P[a] = c[a] + (X[k][a] - c[a]) * 1.28f;
             ok = ar_project(&room.lens, pose, P, &u[k], &v[k]);
+            if (!ok || !(fabsf(u[k]) < 8192 && fabsf(v[k]) < 8192)) { ok = false; break; }
             u[k] += GX0, mu += u[k] * .25f, mv += v[k] * .25f;
         }
         if (!ok || !(fabsf(mu) < 2000 && fabsf(mv) < 2000) || (u[1] - u[0]) * (v[2] - v[0]) - (v[1] - v[0]) * (u[2] - u[0]) <= 0)   // the far side of a box
             continue;
         for (int k = 0; k < 4; k++) {   // and a little to spare: this is where it will be in two pictures' time
-            const float d = hypotf(u[k] - mu, v[k] - mv), e = d > 1 ? 1 + 4 / d : 1;
+            const float d = hypotf(u[k] - mu, v[k] - mv), e = d > 1 ? 1 + 5 / d : 1;
             u[k] = mu + (u[k] - mu) * e, v[k] = mv + (v[k] - mv) * e;
             top = v[k] < top ? v[k] : top, end = v[k] > end ? v[k] : end;
         }
@@ -317,7 +319,7 @@ static void window(const ar_se3 *pose, int wall, bool more) {   // more: another
                     from = next;
                 }
             }
-            if (cuts[y].n < 6)
+            if (cuts[y].n < 8)
                 cuts[y].s[cuts[y].n][0] = (int16_t)x0, cuts[y].s[cuts[y].n++][1] = (int16_t)x1;
             if (win[y][1] <= win[y][0])   // two markers on one row: both cut out, the flash spares what lies between them too
                 win[y][0] = (int16_t)x0, win[y][1] = (int16_t)x1;
@@ -326,6 +328,7 @@ static void window(const ar_se3 *pose, int wall, bool more) {   // more: another
             win_y0 = y < win_y0 ? y : win_y0, win_y1 = y + 1 > win_y1 ? y + 1 : win_y1;
         }
     }
+    post_mask(pose, wall);
 }
 #define DUSK 0xff14110fu   // the monsters' shadow: every second pixel, like a chessboard, so half the wall still shows
 // Doom's bar (fr0g_ar_cowl.c), in two halves. It lies low, behind the HUD and the gun, in front of everything else.
@@ -338,8 +341,14 @@ static void spot_of(int wall, float X[3]) {   // the middle of whoever is at thi
             continue;
         for (int k = 0; k < 3; k++)
             X[k] = m->home[k] + room.up[k] * m->tall * .5f;
-        if (m->pack)   // several, round a post: the middle of them all
-            X[0] = X[2] = 0;
+        // Follow the actual actor on a single-actor post. Only a group needs
+        // the shared pivot. A single actor can be 220 mm off the post axis.
+        if (m->pack)
+            for (int j = 0; j < game.n; j++)
+                if (j != i && game.m[j].pack && game.m[j].wall == wall) {
+                    X[0] = X[2] = 0;
+                    break;
+                }
         return;
     }
     for (int k = 0; k < 3; k++)
@@ -1116,12 +1125,16 @@ static void *show_proc(void *arg) {
             usleep(500);
             continue;
         }
+        __sync_synchronize();
         ar_motion m = {0}, m2 = {0};
         if (!stalled) m=sh->motion;
         const int wall2 = !stalled && sh->sok ? (int)sh->swall : -1;
         if (wall2 >= 0) m2 = sh->side;
-        const bool v = !stalled && sh->valid, detected=!stalled && sh->tags>0;
+        const unsigned tag_count = stalled ? 0 : sh->tags, track_time = stalled ? 0 : sh->track_us;
+        const bool v = !stalled && sh->valid, detected = tag_count > 0;
+        const int primary_id = stalled ? -1 : (int)sh->rid, second_id = wall2 >= 0 ? sh->rsid : -1;
         const int wall = stalled ? -1 : sh->wall;
+        const bool fresh_pic = !stalled && (uint32_t)now - sh->pic < 150000;   // a reading that has been lying there is no place to time from
         __sync_synchronize();
         if (sh->seq != q)
             continue;
@@ -1130,14 +1143,19 @@ static void *show_proc(void *arg) {
         if (fr0g_racing()) {   // 11.4: the clock. Only from pictures the sheets were really read in
             const float per = room.unit > 0 ? 1 / room.unit : 1;
             const ar_motion *g[2] = {&m, &m2};
-            const int id[2] = {v && detected ? (int)sh->rid : -1, wall2 >= 0 ? (int)sh->rsid : -1};
-            for (int i = 0; i < 2 && news; i++) {
+            const int id[2] = {v ? primary_id : -1, second_id};
+            for (int i = 0; i < 2 && news && fresh_pic; i++) {
                 const ar_se3 *e = &g[i]->p;
+                if (id[i] < 0 || now < g[i]->t || now - g[i]->t > 150000)
+                    continue;
+                const bool read = i || detected;
+                fr0g_race_aim(id[i], e, g[i]->t, read, &room.lens, room.unit > 0 ? room.unit : 1);
+                if (!read)
+                    continue;
                 float c[3];
                 for (int k = 0; k < 3; k++)
                     c[k] = -(e->R[k] * e->t[0] + e->R[3 + k] * e->t[1] + e->R[6 + k] * e->t[2]) * per;
-                if (id[i] >= 0)
-                    fr0g_race_look(id[i], c, g[i]->t);
+                fr0g_race_look(id[i], c, g[i]->t);
             }
             fr0g_race_step(now, D.flags & 1, D.name);
         }
@@ -1145,13 +1163,13 @@ static void *show_proc(void *arg) {
         static int read_wall = -1;
         static bool new_read, new_side;
         if (news && detected && (wall != read_wall || now - read_at > 3000000)) {   // for the log: found one
-            int id = sh->rid;
+            int id = primary_id;
             for (int i = 0; i < room.ntag && !fr0g_racing(); i++)
                 if (room.tag_wall[i] == wall) {
                     id = room.tag_id[i];
                     break;
                 }
-            fr0g_sheet_id = id, fr0g_sheet_us = (int)sh->track_us;
+            fr0g_sheet_id = id, fr0g_sheet_us = (int)track_time;
             __sync_synchronize();
             fr0g_sheet_n++;
         }
@@ -1159,7 +1177,7 @@ static void *show_proc(void *arg) {
             read_wall = wall, read_at = now, new_read = true;
         new_side |= news && wall2 >= 0;
         if (news && v)
-            trace_put(&m, (uint32_t)now, wall, (int)sh->tags, fr0g_rs_age());
+            trace_put(&m, (uint32_t)now, wall, (int)tag_count, fr0g_rs_age());
         ar_se3 pose;
         lights_step((uint32_t)(now / 1000));
         const bool fresh=v && now-m.t<90000 && !no_game;
@@ -1199,8 +1217,10 @@ static void *show_proc(void *arg) {
         ticked = tick, t_draw = now;
         if (step)
             drawn_for = aim;
-        if (clock && sh->code < 16 && tick_of[sh->code]) {   // which drawing was on the camera's newest picture?
-            const uint32_t code = sh->code, d = (tick - tick_of[code] + 8333) / 16667;
+        // The recorder may switch to the sentinel 99 at any instant.
+        const uint32_t code = sh->code;
+        if (clock && code < 16 && tick_of[code]) {
+            const uint32_t d = (tick - tick_of[code] + 8333) / 16667;
             if (d > 0 && d < 8) {
                 delay += ((float)d - delay) * .12f;
                 codes++, all_codes++, sum_d += d;
@@ -1501,9 +1521,9 @@ static void *show_proc(void *arg) {
             e[0] = (int16_t)(2 * b.x0), e[1] = (int16_t)(2 * b.y0), e[2] = (int16_t)(2 * b.x1), e[3] = (int16_t)(2 * b.y1);
         }
         if (fr0g_racing()) {   // the race's own plates don't move about either
-            int16_t c[2][4];
+            int16_t c[RACE_COVERS][4];
             fr0g_race_covers(c);
-            memcpy((void *)sh->box[1], c[0], sizeof c[0]), memcpy((void *)sh->box[2], c[1], sizeof c[1]);
+            memcpy((void *)sh->box[1], c, sizeof c);   // 1 to 4: Doom has nothing there in a race
         }
         n_old = 0;
         shown_n += ok, box_n += (uint32_t)n_now;

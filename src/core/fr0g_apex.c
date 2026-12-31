@@ -3212,8 +3212,8 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         ot_col(&u->pop_s, AX_INK);
         bar_col(u->pop_bar, pc);
         ot_opa(&u->pop, popa), ot_opa(&u->pop_s, popa);
-        const bool rs_on = rec_ms && ms - rec_ms < 4200 && !quiet && !bt_on;
-        const bool ph = quiet || bt_on || (popa == 0 && pop_w <= 0);
+        const bool rs_on = !racing && rec_ms && ms - rec_ms < 4200 && !quiet && !bt_on;
+        const bool ph = racing || quiet || bt_on || (popa == 0 && pop_w <= 0);
         ot_hide(&u->pop, ph || rs_on || popa == 0), ot_hide(&u->pop_s, ph || rs_on || popa == 0);
         if (u->pop_seen != (uint8_t)F3.pop_seq) {   // same trick twice still arrives again; the words follow the stripe
             u->pop_seen = (uint8_t)F3.pop_seq;
@@ -3248,7 +3248,7 @@ void fr0g_apex_tick(uint32_t ms, int64_t card_t, bool show) {
         }
         set_hidden(u->pop_bar, ph || rs_on || pop_w <= 0.01f);
         set_w(u->pop_bar, 1 + (int)lrintf(31 * s * pop_w));
-        subcard_tick(&u->card, quiet || bt_on || fight ? -1 : card_t);
+        subcard_tick(&u->card, racing || quiet || bt_on || fight ? -1 : card_t);
         {   // BAT LOW: stays while the battery is low. Arrives cool (stripe grows, words decode, the timer's
             // digits roll in), then just sits there counting down; the stripe turns red when it's critical
             const bool on = false;   // 5.6: the cell readout replaces BAT LOW

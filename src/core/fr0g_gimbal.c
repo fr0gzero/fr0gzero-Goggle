@@ -221,6 +221,12 @@ void gimbal_draw(gimbal_t *g) {
     const int xa = (int)fminf(X, ox) - 1, xb = (int)fmaxf(X, ox) + 2, ya = (int)fminf(Y, oy) - 1, yb = (int)fmaxf(Y, oy) + 2;
     const int bx0 = (int)(fminf(X, ox) - R), bx1 = (int)(fmaxf(X, ox) + R) + 1, by0 = (int)(fminf(Y, oy) - R), by1 = (int)(fmaxf(Y, oy) + R) + 1;
     part(g, bx0, by0, bx1, by1, X, Y);                                              // round the puck, where it was and where it is
-    part(g, xa, 0, xb, by0, X, Y), part(g, xa, by1, xb, g->c.h, X, Y);              // the crosshair above and below it
-    part(g, 0, ya, bx0, yb, X, Y), part(g, bx1, ya, g->c.w, yb, X, Y);              // and either side, with the edge of the veil
+    if (lrintf(X) != lrintf(ox)) {
+        part(g, xa, 0, xb, by0, X, Y);
+        part(g, xa, by1, xb, g->c.h, X, Y);
+    }
+    if (lrintf(Y) != lrintf(oy)) {
+        part(g, 0, ya, bx0, yb, X, Y);
+        part(g, bx1, ya, g->c.w, yb, X, Y);
+    }
 }

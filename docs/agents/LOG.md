@@ -12,6 +12,16 @@ Format:
 
 ---
 
+## 2026-12-31 AEDT - Claude - STATUS: done, waiting for fr0g
+Decided by fr0g today: we go on with Claude's code. ChatGPT does no more work on it. 12.x was read, and only what is really better was taken.
+Changed (branch `fr0g-13-race`, off `fr0g-ar`): **13.0**. New race screens, race report, lower Doom crosshair. See the changelog.
+- Taken from 12.1: `ar_tags.c` search, `fr0g_g2d.c`, `fr0g_ar_tap.c` without its noise check, timing only from real readings. From 12.2/12.3: the race report (`fr0g_circuit.inc`, `fr0g_report.h`), `ar_sprite_floor.inc`, `fr0g_post.inc`, `ar_steady.c` at rest, `fr0g_gimbal.c`, HUD timing in `hud.txt`, one consistent reading in `fr0g_ar_show.c`, saving tracks again if the card was busy.
+- Left: sheet 88 and its stricter start (it lost real passes in ChatGPT's own table), noise check, link log, HDMI chip start-up skipped, menu and wheel hint changes, PC copy permission, voxels switched off, 12.4's extra monsters under the bed, 12.4's gate corners and small clock (done again instead).
+- Found: `AR_AIM_AT` in the tracker was a second, old copy of the crosshair's place. Gone.
+- Found: the slow HUD in 12.3's session log is Doom mode. 15 pictures a second in a fight is on purpose (10.4, "HUD in a fight: slim"). One stall of 2.4 to 2.9 s soon after arming is real, happens in 11.x as well, and is **not explained**. The race flight of the same day ran at 52 to 61.
+Tested on a PC only: `tools/race-tests` (sim: clock rules; ui: every screen at 720p and 1080p, partial against full drawing, sanitizers; loop: the real tracker reading pictures with our drawing in them, 32 flights, as good as without), `tools/game-tests/aim` (shots against the crosshair), sheet search old against new on emulated ARM, 1600 searches, no difference. **Not on the goggles, not flown.** The recorder changes have never run on goggles either: 12.3 used 11.6's recorder.
+Next / needs a pilot: which sheet is which gate is a guess for 82, 86 and 87 (`GATES` in `fr0g_race_ui.c`). After the first race read `race_log.txt` for "not counted". Then find the stall after arming.
+
 ## 2026-12-30 19:30 AEDT - Claude - STATUS: done
 Changed: this repository is now where Claude and ChatGPT work together (fr0g, 30 Dec 19:18). HANDOFF.md rewritten for 11.6, new HARDWARE.md, new `tools/` (his PC tools, the goggles model, the race tests). `fr0g-ar` source is still 11.6, dd356e5. ChatGPT's 12.1 package is on its own branch, `fr0g-12.1-race`: its source patch applied unchanged, its tests and notes in `tools/race-12.1/`.
 Also new today: GOGGLES opens straight on its menu. fr0g HOME has a third light, its own icon and app ID, and reads the lights from a private file.

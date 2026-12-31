@@ -1,4 +1,5 @@
 #include "ar_live.h"
+#include "ar_share.h"   /* AR_AIM_Y */
 #include "ar_sheet.h"
 
 #include <math.h>
@@ -70,7 +71,7 @@ static float off_middle(const ar_live *a, int wall, const ar_se3 *p) {
     float u, v;
     const float *X = a->aim[wall], z = p->R[6] * X[0] + p->R[7] * X[1] + p->R[8] * X[2] + p->t[2];
     if (!ar_project(&a->full, p, X, &u, &v)) return 2000;
-    const float x = u - 480, y = v - (float)AR_AIM_AT;
+    const float x = u - 480, y = v - (float)AR_AIM_Y(720);
     return fmaxf(0, hypotf(x, .6f * y) - a->wide[wall] * a->full.fx / fmaxf(.3f, z)) + 25 * fminf(6, fmaxf(0, z)) + (fabsf(x) > 470 ? 300.f : 0);
 }
 /* the same for a sheet the search has just found: who hangs there may be nowhere near the sheet itself. The boss is a metre under his box, and any sheet on the wall

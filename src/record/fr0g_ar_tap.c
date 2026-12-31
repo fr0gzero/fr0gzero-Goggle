@@ -8,6 +8,8 @@
  * Everything is measured and written to /mnt/extsd/AR/tap.txt when recording stops.
  */
 #include "fr0g_ar_tap.h"
+#include <sys/mman.h>
+#include <stdatomic.h>
 #include "fr0g_g2d.h"
 
 #include <math.h>
@@ -36,7 +38,7 @@
 
 typedef struct {
     int dev, chn;
-    volatile bool run;
+    atomic_bool run;
     bool on;
     pthread_t grab, track;
     pthread_mutex_t mx;
@@ -54,7 +56,7 @@ typedef struct {
     int w, h, stride, fmt, comp;
     bool green;
     uint32_t quad;                 // the last word from the HUD about who is flying
-    volatile bool grey;            // analog: go by brightness alone. Its colours are four times as coarse as the picture, and leaving them saves a third of the copying
+    atomic_bool grey;            // analog: go by brightness alone. Its colours are four times as coarse as the picture, and leaving them saves a third of the copying
     uint32_t *gap, *copy, *wait, *work;
     int ng, nw;
     ar_live *live;
@@ -111,6 +113,15 @@ static bool engine_cut(uint32_t from, int w, int h, int slot) {
         T.engine = false, T.proved = -2;
     return ok;
 }
+// The number of the drawing, eight little squares at the left. 99: not there, or it would lie outside the picture
+static uint32_t read_code(const uint8_t *y, size_t size, long at) {
+    if (at < 0 || size < 7 * AR_CODE_N + 1 || (size_t)at > size - (7 * AR_CODE_N + 1))
+        return 99;
+    uint32_t v = 0;
+    for (int i = 0; i < 8; i++)
+        v |= (uint32_t)(y[at + i * AR_CODE_N] > 44) << i;
+    return (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
+}
 static void *grab_proc(void *arg) {
     (void)arg;
     uint64_t last = 0;
@@ -132,9 +143,7 @@ static void *grab_proc(void *arg) {
         const bool none = T.sh && T.sh->off, nap = (none || T.nap > 0) && T.busy < 0 && T.fresh < 0;   // off: he only wants to fly
         if (nap && T.nap > 0)
             T.nap--;
-        pthread_mutex_unlock(&T.mx);
         int slot = -1;
-        pthread_mutex_lock(&T.mx);
         for (int i = 0; i < 3 && slot < 0; i++)
             if (i != T.busy && i != T.fresh)
                 slot = i;
@@ -156,10 +165,8 @@ static void *grab_proc(void *arg) {
         if (T.sh)
             T.sh->slid = T.slid;
         if (T.sh && y && w >= PX + PW && h >= PH) {
-            uint32_t v = 0;
-            for (int i = 0; i < 8; i++)
-                v |= (uint32_t)(y[off + (AR_CODE_Y + 1) * stride + AR_CODE_X + i * AR_CODE_N + 1] > 44) << i;
-            T.sh->code = !old && (v & 15) == (~v >> 4 & 15) ? v & 15 : 99;
+            const long pos=(long)off+(AR_CODE_Y+1L)*stride+AR_CODE_X+1;
+            T.sh->code = old ? 99 : read_code(y, (size_t)stride * h, pos);
         }
         const int fmt = (int)fr.VFrame.mPixelFormat;
         const bool vu = fmt == MM_PIXEL_FORMAT_YVU_SEMIPLANAR_420, uv = fmt == MM_PIXEL_FORMAT_YUV_SEMIPLANAR_420;
@@ -174,7 +181,7 @@ static void *grab_proc(void *arg) {
                 if (c && a >= 0 && b >= 0 && b + PW <= hz)
                     memcpy(row, c + b, PW), ar_green(to, to + PW, row, PW, vu);
             }
-        } else if (good && !c && T.engine && w == 1280 && h == 720 && engine_cut(fr.VFrame.mPhyAddr[0], w, h, slot)) {
+        } else if (good && !c && T.engine && (vu || uv) && stride == w && w == 1280 && h == 720 && engine_cut(fr.VFrame.mPhyAddr[0], w, h, slot)) {
             T.n_engine++;
             if (T.proved < 8) {   // not on trust: at the start a few rows are compared with what the camera really has there
                 bool same = true;
@@ -188,7 +195,12 @@ static void *grab_proc(void *arg) {
                 }
                 T.proved++;
                 if (!same)
-                    T.engine = false, T.proved = -1, good = false;
+                {
+                    // Recover this frame as well, while the driver still owns the source.
+                    T.engine = false; T.proved = -1;
+                    for (int r=0; r<PH; ++r)
+                        memcpy(T.buf[slot]+r*PW, y+r*stride+PX, PW);
+                }
             }
         } else if (good)
             for (int r = 0; r < PH; r += 2) {
@@ -233,7 +245,9 @@ static void live_race(void) {
     static float X[AR_WALL][4][3];
     int n = 0;
     const float h = .095f * T.room.unit;
-    for (int i = 0; i < 100 && n < AR_WALL; i++) {
+    for (int slot = 0; slot < 100 && n < AR_WALL; slot++) {
+        /* Always offer the race sheets before filling the 64 slots with other spares. */
+        const int i = slot < 10 ? slot + 80 : slot < 90 ? slot - 10 : slot;
         bool used = false;
         for (int k = 0; k < T.room.ntag; k++)
             used |= T.room.tag_id[k] == i;
@@ -315,6 +329,7 @@ static void *track_proc(void *arg) {
             p->mask[n][0] = 0, p->mask[n][1] = AR_H - 14, p->mask[n][2] = AR_W, p->mask[n][3] = AR_H, n++;   // with the camera level, the quad's own prop guards peek in here
             p->nmask = n;
         }
+        const int swaps = T.live->swaps;
         ar_live_frame(T.live, &pic, NULL, t);
         const uint64_t t1 = ar_now_us();
         if (T.sh) {
@@ -329,6 +344,9 @@ static void *track_proc(void *arg) {
             int sw = -1;
             ar_motion two;
             T.sh->sok = ar_live_side(T.live, &two, &sw);
+            /* The game smooths missing reads and handoffs. Timing needs actual reads. */
+            if (T.race && (T.live->side.miss || swaps != T.live->swaps)) T.sh->sok = 0;
+            if (T.race && swaps != T.live->swaps) T.sh->rid = -1;
             if (T.sh->sok)
                 T.sh->side = two, T.sh->swall = sw, T.sh->rsid = T.race && sw >= 0 ? T.live->id[sw] : -1;
             T.sh->valid = v, T.sh->pic = (uint32_t)t, T.sh->frames++, T.sh->tags = (uint32_t)T.live->last, T.sh->track_us = (uint32_t)(t1 - t0), T.sh->wait_us = (uint32_t)(t0 - t);
@@ -406,8 +424,15 @@ static void report(void) {
         }
         fprintf(f, "\n");
     }
+    if (!fflush(f)) fdatasync(fileno(f));
     fclose(f);
-    sync();
+}
+static void tap_free(void) {
+    if (T.sh) munmap(T.sh,4096);
+    if (T.fast[0].v) g2d_close(T.fast,3);
+    else for (int i=0;i<3;i++) free(T.buf[i]);
+    free(T.gap); free(T.copy); free(T.wait); free(T.work); free(T.live);
+    T.on=false;
 }
 void ar_tap_start(int viDev, int viChn) {
     struct stat st;
@@ -427,12 +452,16 @@ void ar_tap_start(int viDev, int viChn) {
         return;
     }
     memset(&T, 0, sizeof(T));
+    atomic_init(&T.run,false);
+    atomic_init(&T.grey,false);
     T.dev = viDev, T.chn = c, T.fresh = T.busy = -1;
     T.engine = g2d_open(T.fast, 3, PW * PH * 3 / 2);
     for (int i = 0; i < 3; i++)
         T.buf[i] = T.engine ? T.fast[i].v : calloc(1, PW * PH);
     T.gap = calloc(NS, 4), T.copy = calloc(NS, 4), T.wait = calloc(NS, 4), T.work = calloc(NS, 4);
     T.live = calloc(1, sizeof(ar_live));
+    if (!T.live || !T.buf[0] || !T.buf[1] || !T.buf[2] || !T.gap || !T.copy || !T.wait || !T.work)
+        goto failed;
     ar_room_load(&T.room, AR_ROOM_PATH);
     if (!T.room.ok)   // no room file yet: 5-1's lens, no markers. Still measures the video tap
         T.room.lens = (ar_lens){206.898827f, 206.379665f, 239.5f, 179.5f, {.143718302f, -.0686195374f, .00809450565f, .00247017504f}};
@@ -441,13 +470,31 @@ void ar_tap_start(int viDev, int viChn) {
         memset(T.sh->hang, 0, sizeof T.sh->hang), T.sh->sok = 0;
     live_make();
     quad_step();
-    pthread_mutex_init(&T.mx, NULL);
-    pthread_cond_init(&T.cv, NULL);
+    if (pthread_mutex_init(&T.mx, NULL)) goto failed;
+    if (pthread_cond_init(&T.cv, NULL)) goto destroy_mutex;
     T.run = true;
-    pthread_create(&T.grab, NULL, grab_proc, NULL);
-    pthread_create(&T.track, NULL, track_proc, NULL);
+    if (pthread_create(&T.track,NULL,track_proc,NULL)) goto destroy_cond;
+    if (pthread_create(&T.grab,NULL,grab_proc,NULL)) {
+        pthread_mutex_lock(&T.mx);
+        T.run=false;
+        pthread_cond_broadcast(&T.cv);
+        pthread_mutex_unlock(&T.mx);
+        pthread_join(T.track,NULL);
+        goto destroy_cond;
+    }
     T.on = true;
     LOGD("AR tap: dev %d chn %d", viDev, c);
+    return;
+destroy_cond:
+    T.run=false;
+    pthread_cond_destroy(&T.cv);
+destroy_mutex:
+    pthread_mutex_destroy(&T.mx);
+failed:
+    AW_MPI_VI_DisableVirChn(viDev,c);
+    AW_MPI_VI_DestoryVirChn(viDev,c);
+    tap_free();
+    LOGE("AR tap unavailable, recorder continues");
 }
 void ar_tap_stop(void) {
     if (!T.on)
@@ -463,11 +510,7 @@ void ar_tap_stop(void) {
     if (T.sh)
         T.sh->valid = 0, T.sh->sok = 0, T.sh->slid = 0;
     report();
-    if (T.fast[0].v)
-        g2d_close(T.fast, 3);
-    else
-        for (int i = 0; i < 3; i++)
-            free(T.buf[i]);
-    free(T.gap), free(T.copy), free(T.wait), free(T.work), free(T.live);
-    T.on = false;
+    pthread_cond_destroy(&T.cv);
+    pthread_mutex_destroy(&T.mx);
+    tap_free();
 }

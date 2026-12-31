@@ -405,6 +405,8 @@ static void set_view(bool on) {
 // Real numbers from real flights: every 10 s, how often the HUD was drawn and what it cost
 static struct {
     uint32_t n, late, gap_max, think, draw, draw_max, whole;
+    uint32_t outside_max, think_max, transitions;
+    bool armed;
     uint64_t px, t0, last, cpu;
 } perf;
 static uint64_t cpu_us(void) {   // what this thread has really worked, without the time it was made to wait
@@ -420,6 +422,12 @@ static uint64_t now_us(void) {
 }
 static void perf_note(uint64_t a, uint64_t b, uint64_t c) {   // started, worked out, drawn
     const uint32_t gap = perf.last ? (uint32_t)(c - perf.last) : 0, d = (uint32_t)(c - b);
+    const uint32_t outside = perf.last && a > perf.last ? (uint32_t)(a - perf.last) : 0;
+    const bool armed = (D.flags & 1) != 0;
+    if (perf.n && perf.armed != armed) perf.transitions++;
+    perf.armed = armed;
+    if (outside > perf.outside_max) perf.outside_max = outside;
+    if (b - a > perf.think_max) perf.think_max = (uint32_t)(b - a);
     fr0g_beat[ALIVE_HUD]++;
     perf.last = c, perf.t0 = perf.t0 ? perf.t0 : c, perf.cpu += cpu_us() - cpu_from;
     perf.n++, perf.late += gap > 25000, perf.gap_max = gap > perf.gap_max ? gap : perf.gap_max;
@@ -427,10 +435,11 @@ static void perf_note(uint64_t a, uint64_t b, uint64_t c) {   // started, worked
     if (c - perf.t0 < 10000000u)
         return;
     const uint32_t n = perf.n;
-    fr0g_note("/mnt/extsd/AR/hud.txt", "HUD %.1f times/s, longest gap %u ms, late %u | work it out %u us, draw and copy %u us (worst %u) | real work %u us, whole pictures %u%% | %u%% of the screen touched | cpu %d MHz | %s, %s\n",
+    fr0g_note("/mnt/extsd/AR/hud.txt", "HUD %.1f times/s, longest gap %u ms, late %u | work it out %u us, draw and copy %u us (worst %u) | real work %u us, whole pictures %u%% | %u%% of the screen touched | cpu %d MHz | %s, %s | before HUD max %u us, calculation max %u us, arm transitions %u\n",
               (n - 1) * 1e6 / (double)(c - perf.t0), perf.gap_max / 1000, perf.late, perf.think / n, perf.draw / n, perf.draw_max, (unsigned)(perf.cpu / n), perf.whole * 100 / n,
               (unsigned)(perf.px * 100 / n / (uint64_t)(lv_disp_get_hor_res(NULL) * lv_disp_get_ver_res(NULL))),
-              cpu_file("scaling_cur_freq", 0) / 1000, D.flags & 1 ? "armed" : "on the ground", lv_disp_get_hor_res(NULL) > 1400 ? "1080p" : "720p");
+              cpu_file("scaling_cur_freq", 0) / 1000, armed ? "armed" : "on the ground", lv_disp_get_hor_res(NULL) > 1400 ? "1080p" : "720p",
+              perf.outside_max, perf.think_max, perf.transitions);
     memset(&perf, 0, sizeof(perf));
 }
 static void hud_tick(lv_timer_t *tm);
@@ -473,7 +482,7 @@ static void tick(lv_timer_t *tm) {
     }
     hud_tick(tm);
     if (!in_view) {
-        perf.last = perf.t0 = 0, perf.n = 0;
+        memset(&perf, 0, sizeof perf);
         return;
     }
     const uint64_t b = now_us();

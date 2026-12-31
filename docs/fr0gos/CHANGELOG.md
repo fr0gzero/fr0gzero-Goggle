@@ -2,6 +2,22 @@
 
 Every fr0gOS change on top of upstream HDZero, newest first. Generated from the `fr0gos2` commit history.
 
+## 13.0 (test build, not flown)
+
+Claude's 11.6 with the race screens done again, the best of ChatGPT's 12.x, and a lower crosshair.
+
+- **A red line round the next gate.** It draws itself round the sheet, leans with it and carries its name. Before a race only the start gate gets one, with PASS THE START GATE TO START THE RACE
+- **Split times at the left.** One line for every part of the race. At a gate its time stops, and the next one starts running under it. Every part is compared with the fastest you ever flew from that gate to this one, whatever order the rest was in: purple is faster, yellow is slower
+- **The clock** at the bottom, T+, with a red light. It is there while a race is on and at no other time
+- **Through a gate**: two green frames fly past, and its name comes up with a tick and the time. Purple for the best that part was ever flown in
+- **The race report** after landing: the way you went, in the order you went, every part, the total and the record for that order. By ChatGPT, from 12.2
+- No plates behind anything during a race. Whatever is written makes way for the sheet you are flying at
+- **Why a gate did nothing** is in `race_log.txt` now: lost from sight too early, went by too far to the side, or never flown through
+- Names can have 13 letters. `name <sheet> <words>` in the room file, or the list at the top of `fr0g_race_ui.c`
+- **The crosshair in Doom sits lower**, 12% of the picture's height below the middle instead of 5%, and the shots go there. The tracker still went by a place from before 11.3 when it chose whose wall counts: there is one number for all of it now
+- From ChatGPT's 12.1: a sheet search that does the same with less work, a recorder that tidies up when something fails to start, races timed only from pictures a sheet was really read in
+- From 12.3: a standing monster's feet stay on the floor while he walks, one behind the bed's post is covered by it, less shake when you hover, stick boxes that redraw only what moved, and the log says whether the HUD was slow itself or was kept waiting
+
 ## 11.6 (test build)
 
 - **Race mode: any order of gates is a track of its own**, with its own best times. 16 are kept

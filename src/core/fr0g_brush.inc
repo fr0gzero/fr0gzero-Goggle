@@ -6,16 +6,6 @@ static lv_color_t rgb(uint32_t c) {
     k.ch.alpha = 255;
     return k;
 }
-#define LEAN 5   // everything leans like the letters: one to the side for five up
-static void plate(const brush *b, int x, int y, int w, int h, uint32_t c) {   // x: its left edge in the middle of its height
-    const lv_color_t k = rgb(c);
-    for (int r = y > b->y0 ? y : b->y0; r < y + h && r <= b->y1; r++) {
-        const int s = (h / 2 - (r - y)) / LEAN, a = x + s > b->x0 ? x + s : b->x0, e = x + s + w - 1 < b->x1 ? x + s + w - 1 : b->x1;
-        lv_color_t *p = b->p + (ptrdiff_t)(r - b->y0) * b->w - b->x0;
-        for (int i = a; i <= e; i++)
-            p[i] = k;
-    }
-}
 typedef struct { uint32_t fg, bg; lv_color_t mix[16]; } ink;
 static const ink *mixed(uint32_t fg, uint32_t bg) {
     static ink I[16];
@@ -37,7 +27,7 @@ static int wide(const lv_font_t *f, char c) {   // figures all as wide as a noug
     lv_font_glyph_dsc_t g;
     if (c >= '1' && c <= '9')
         c = '0';
-    return lv_font_get_glyph_dsc(f, &g, (uint32_t)c, 0) ? g.adv_w : 0;
+    return lv_font_get_glyph_dsc(f, &g, (uint32_t)c, 0) ? g.adv_w + 1 : 0;   // one more: room for the dark edge between two letters
 }
 static int long_(const lv_font_t *f, const char *t) {
     int w = 0;
@@ -67,14 +57,23 @@ static void letters(const brush *b, const lv_font_t *f, int x, int y, const char
             const int sy = gy + r;
             if (sy < b->y0 || sy > b->y1)
                 continue;
-            lv_color_t *p = b->p + (ptrdiff_t)(sy - b->y0) * b->w - b->x0;
+            lv_color_t *p = b->p + (ptrdiff_t)(sy - b->y0) * b->w;
             uint32_t at = (uint32_t)(r * g.box_w);
             for (int i = 0; i < g.box_w; i++, at++) {
                 const int a = at & 1 ? m[at >> 1] & 15 : m[at >> 1] >> 4;
                 if (a && gx + i >= b->x0 && gx + i <= b->x1)
-                    p[gx + i] = k->mix[a];
+                    p[gx + i - b->x0] = k->mix[a];
             }
         }
     }
 }
-
+// For over the picture: no plate behind them, but a dark edge of one pixel all round, so that they can be read on a white wall too
+static void words(const brush *b, const lv_font_t *f, int x, int y, const char *t, uint32_t c) {
+    if (x - 2 > b->x1 || y + 8 < b->y0 || y - f->line_height > b->y1)
+        return;
+    for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j++)
+            if (i || j)
+                letters(b, f, x + i, y + j, t, DEEP, DEEP);
+    letters(b, f, x, y, t, c, DEEP);
+}

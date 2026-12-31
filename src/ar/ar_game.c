@@ -2055,6 +2055,7 @@ static void behind_props(const ar_game *g, const ad_plane *p, ad_box b) {
             if (x1 > x0) memset(p->px + y * p->stride + x0, 0, (size_t)(x1 - x0) * 4);
         }
 }
+#include "ar_sprite_floor.inc"
 static ad_box dm_draw(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const ad_spot *at, const ad_flat *fl, const ad_plane *p) {
     const ag_monster *m = &g->m[i];
     const vx_frame *v = vx_select(m, ms);
@@ -2078,7 +2079,8 @@ static ad_box dm_draw(ar_game *g, int i, uint32_t ms, const ar_se3 *pose, const 
     const int thin = (int)(16 * m->vis + .5f);
     if (gone >= 1) return b;
     ad_flat near, far;
-    if (dm_flat(g, pose, X, m, &near, &far)) dm_card(g, burn_pic(v, gone, from_u, from_v, i), &near, &far, p, (const uint32_t(*)[256])tone, thin, &b);
+    if (floor_sprite(g,m,pose,X,v,fl,&near,&far) || dm_flat(g, pose, X, m, &near, &far))
+        dm_card(g, burn_pic(v, gone, from_u, from_v, i), &near, &far, p, (const uint32_t(*)[256])tone, thin, &b);
     ad_flat_map(fl->from, .5f, (float)(dm_box[m->actor].top + dm_box[m->actor].low) / 96, &mx, &my);
     if (m->alive && m->arrives && in < .8f) {   /* Doom's own teleport fog, for one who wasn't here before */
         const int s = (int)fmaxf(20, fminf(230, at->size * .75f));
@@ -2110,11 +2112,13 @@ static ad_solid solid(const ar_game *g, const ar_se3 *pose, const float X[3], co
 }
 static ad_flat layer(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, int i);
 /* the same as a spot: his feet, his head, how big, how far */
-static ad_spot spot_at(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m) {
+static ad_spot spot_at(const ar_game *g, const ar_se3 *pose, const float X[3], const ag_monster *m, ad_flat *cached) {
     ad_flat f;
+    if (cached) cached->ok = false;
     if (!is_card(m)) return ad_place(&g->lens, g->ox, g->oy, pose, X, g->up, m->tall);
     ad_spot a = {.ok = false};
     if (!(f = layer(g, pose, X, m, LAYERS - 1)).ok) return a;
+    if (cached && g->flat) *cached=f;
     float d2 = 0;
     for (int i = 0; i < 3; i++) {
         const float c = pose->R[3 * i] * X[0] + pose->R[3 * i + 1] * X[1] + pose->R[3 * i + 2] * X[2] + pose->t[i];
@@ -2203,10 +2207,10 @@ static ad_box draw_ghosts(ar_game *g, uint32_t ms, const ad_plane *p, ad_box use
         if (sky_hide(g,i) || m->wall != g->gwall || m->vis <= 0 || m->sight < 3 || (!m->alive && ms - m->dead_at >= gone_ms(m))) continue;
         float X[3];
         where(g, i, ms, X);
-        const ad_spot at = spot_at(g, &g->gpose, X, m);
         ad_flat fl = {0};
+        const ad_spot at = spot_at(g, &g->gpose, X, m, &fl);
         if (!at.ok) continue;
-        if (g->flat && !(fl = layer(g, &g->gpose, X, m, LAYERS - 1)).ok) continue;
+        if (g->flat && !fl.ok && !(fl = layer(g, &g->gpose, X, m, LAYERS - 1)).ok) continue;
         used = ad_join(used, draw_one(g, i, ms, &g->gpose, &at, &fl, p));
     }
     return g->gun ? draw_drops(g, ms, &g->gpose, g->gwall, p, used) : used;
@@ -2227,7 +2231,7 @@ static void side_step(ar_game *g, int i, uint32_t ms, uint32_t dt) {
         if (!m->shown_at || ms - m->shown_at > AG_AWAY_MS) come(m);
         float X[3];
         where(g, i, ms, X);
-        const ad_spot a = spot_at(g, &g->spose, X, m);
+        const ad_spot a = spot_at(g, &g->spose, X, m, NULL);
         if (!a.ok || a.fx < -20 || a.fx > 660) return;
     }
     m->vis = m->vis + (float)dt / 150 < 1 ? m->vis + (float)dt / 150 : 1, m->shown_at = ms ? ms : 1;
@@ -2243,9 +2247,9 @@ static ad_box draw_side(ar_game *g, uint32_t ms, const ad_plane *p, ad_box used)
         if (sky_hide(g, i) || m->wall != g->swall || m->vis <= 0 || m->sight < 3 || (!m->alive && ms - m->dead_at >= gone_ms(m))) continue;
         float X[3];
         where(g, i, ms, X);
-        const ad_spot at = spot_at(g, &g->spose, X, m);
         ad_flat fl = {0};
-        if (!at.ok || (g->flat && !(fl = layer(g, &g->spose, X, m, LAYERS - 1)).ok)) continue;
+        const ad_spot at = spot_at(g, &g->spose, X, m, &fl);
+        if (!at.ok || (g->flat && !fl.ok && !(fl = layer(g, &g->spose, X, m, LAYERS - 1)).ok)) continue;
         used = ad_join(used, draw_one(g, i, ms, &g->spose, &at, &fl, p));
     }
     if (!g->gun) return used;
@@ -2456,7 +2460,8 @@ static ad_box whole_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trig
         }
         g->last_pose = *pose, g->eye_ms = ms, g->eye_wall = g->wall, g->eye_on = true;
     }
-    for (int i = 0; i < g->n; i++) vox_dress(g, i);
+    if (atomic_load_explicit(&vox_n,memory_order_acquire))
+        for (int i = 0; i < g->n; i++) vox_dress(g, i);
     sky_step(g,ms);
     const ag_weapon arm = g->weapon;
     const bool gat = g->gun && arm == AG_MINIGUN, rl = g->gun && arm == AG_ROCKET, keeps = g->gun && GUN[arm].keeps, tap = trigger && !g->held;
@@ -2594,10 +2599,9 @@ static ad_box whole_frame(ar_game *g, uint32_t ms, const ar_se3 *pose, bool trig
         float X[3];
         where(g, i, ms, X);
         if (m->turns && m->alive) look_at_you(g, m, pose, X, dt, ms);
-        at[i] = spot_at(g, pose, X, m);
+        at[i] = spot_at(g, pose, X, m, &fl[i]);
         if (!at[i].ok) { m->wind_at=m->burst=0; continue; }
-        fl[i].ok = false;
-        if (g->flat) {
+        if (g->flat && !fl[i].ok) {
             fl[i] = layer(g, pose, X, m, LAYERS - 1);
             if (!fl[i].ok) { m->wind_at=m->burst=0; continue; }
         }

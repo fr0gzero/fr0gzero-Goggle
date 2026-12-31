@@ -42,6 +42,7 @@ typedef struct {
     bool still;
     float left, dt;        /* how far and how long that still was at the last look, metres and seconds */
     float miss;
+    float close;           /* the nearest he has been to it since it came in view */
     uint64_t at;           /* last seen */
     bool away;             /* it has been far off, or out of sight, since it last counted */
 } rc_track;
@@ -51,11 +52,19 @@ typedef struct {           /* everything that a pass changes */
     int lap;
     uint64_t lap_at, part_at, idle_at;   /* us */
     uint32_t split[RC_CPS + 1], last_lap;
+    uint32_t leg[RC_CPS + 1];        /* the best anybody ever flew from the gate before to this one, on any track, before this run. 0 = nobody has */
     int ln, lid[RC_CPS + 1];         /* the run before this one */
     uint32_t lsplit[RC_CPS + 1];
     bool dirty;                      /* there is something to save */
     rc_course c[RC_TRACKS];
 } rc_now;
+typedef enum { RM_NONE, RM_FAR, RM_WIDE, RM_TURNED } rc_miss;
+typedef struct {           /* a sheet that would have counted, was close, and wasn't flown through: the log says why. seq goes up */
+    uint32_t seq;
+    int id;
+    rc_miss why;           /* lost from too far off to know; went by too far to the side; never went through the plane it hangs in */
+    float close, last, side;   /* metres: the nearest he was, how far in front of it when it was last seen, and how far to the side he went by (RM_WIDE) */
+} rc_near;
 typedef struct {
     rc_now now, was;                 /* was: before the last one counted. If that sheet is still in front of him, it didn't */
     int was_id;
@@ -64,6 +73,7 @@ typedef struct {
     int last_id;           /* passed last, and when */
     uint64_t last_t;
     rc_event ev;
+    rc_near miss;
     char quad[8];
 } rc_race;
 void rc_reset(rc_race *r);                 /* a new flight: the tracks stay */
@@ -72,6 +82,8 @@ void rc_forget(rc_race *r);                /* all tracks and times go */
 void rc_see(rc_race *r, int id, const float c[3], uint64_t t_us);   /* a sheet was read: where the camera is by it, metres */
 void rc_step(rc_race *r, uint64_t now_us); /* every picture */
 int rc_ahead(const rc_race *r, uint64_t now_us, float *m);   /* the sheet he is coming up to and that would count now, and how far off; -1 = none */
+bool rc_wanted(const rc_race *r, int id, uint64_t now_us);   /* is this the start, before a run, or in a run a gate that would count now? */
+uint32_t rc_leg(const rc_now *o, int from, int to);           /* the fastest from one gate to the next on any of the tracks kept, ms. 0 = never flown */
 int rc_next(const rc_race *r);             /* if he goes on as on the track it looks like: the next sheet. 0 = no telling */
 int rc_shown(const rc_race *r);            /* the track to show times of: this one, or the one flown last. -1 = none */
 uint32_t rc_lap_ms(const rc_race *r, uint64_t now_us);

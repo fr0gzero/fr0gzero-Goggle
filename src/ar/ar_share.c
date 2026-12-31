@@ -125,7 +125,7 @@ bool ar_room_load(ar_room *r, const char *path) {
         }
         else if (sscanf(l, "name %d %n", &id, &skip) == 1 && skip && r->nname < AR_NAMES && id >= 0 && id < 100) {
             const size_t w = strcspn(l + skip, "\r\n#");
-            snprintf(r->name[r->nname].s, sizeof r->name[0].s, "%.*s", (int)(w < 12 ? w : 12), l + skip);
+            snprintf(r->name[r->nname].s, sizeof r->name[0].s, "%.*s", (int)(w < 13 ? w : 13), l + skip);
             r->name[r->nname++].id = id;
         }
         else if (sscanf(l, "sky %d", &r->roof_id) == 1)   /* it used to have a second number, for the way out */

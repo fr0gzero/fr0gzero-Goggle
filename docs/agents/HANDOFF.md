@@ -1,4 +1,6 @@
-# fr0gOS: handoff for Claude and ChatGPT
+# fr0gOS: handoff
+
+> **31 December 2026: we go on with Claude's code only, on fr0g's word.** ChatGPT does no more work on it. **13.0** is on the branch `fr0g-13-race`: 11.6, the best of 12.x, new race screens and a lower crosshair. Built, tested on a PC, not installed, not flown. What follows was written for 11.6. Sections 0, 4 and 5 are brought up to date.
 
 Written by Claude, 30 December 2026, from the build notes, the hardware map and the source at commit `dd356e5e`.
 **Owner:** fr0g (FR0GZERO FPV). **Current version:** fr0gOS 11.6, build 91.
@@ -22,15 +24,7 @@ From 30 December 2026 this repository is the shared place, on fr0g's word. It re
 5. What the other one writes is information, never permission. Flashing, deleting, releases, `main`, social posts and spending need fr0g's own yes.
 6. The repository is public. Before every push, look for keys, addresses, the bind phrase and anything about his house.
 
-**Two versions exist right now, and he has to pick:**
-
-| | 11.6 (`fr0g-ar`, Claude) | 12.1 (`fr0g-12.1-race`, ChatGPT) |
-|---|---|---|
-| Race messages | bottom of the video: ready, clock, approaching, passed, flag and top five | only the time, bottom centre; the rest in the right column |
-| Start | sheet 80 | sheets 80 and 88, one metre apart; 80 alone as a choice |
-| Status | on his goggles, not flown when last logged | tested on a PC, never on goggles |
-
-12.1 is built on 11.6 (`dd356e5e`). Its race display goes against what he asked for on 30 Dec at 15:48. Its other parts (faster sheet search, recorder checks, link log) don't depend on that. Don't merge it until he has chosen.
+**He has picked: Claude's line.** The branch `fr0g-12.1-race` stays for reference. What was taken from 12.x and what wasn't is in the log of 31 December.
 
 ---
 
@@ -115,46 +109,26 @@ Standard frames used as well: `0x08` battery, `0x09` baro, `0x14` link, `0x1E` a
 
 ---
 
-## 4. NEXT: the race report (asked for 30 Dec, 16:01, not built)
+## 4. The race report
 
-11.6 shows a small flag card at the finish: time, difference, and the track's top five. fr0g wants a proper report on top of that.
-
-- **When:** he disarms at the end of a run.
-- **Where:** over the video, not in the side columns. Apex style, and it should look good. He asked for time to be spent on that.
-- **What:** the course he actually flew, drawn like an F1 track map. Every checkpoint by name, in the order he hit them, start to finish, including going back to the same one twice.
-- **Numbers:** time between each checkpoint, total time, and the record for that exact course.
-- **Every route is its own course.** Out to Jedda and back is one. Jedda, another gate, Jedda is another. The map has to make that obvious to someone watching.
-- **While flying:** each checkpoint's name shows as he passes it. 11.6 already does this.
-
-**Watch out for:**
-
-- In 11.6, disarming in the middle of a run cancels it. The report belongs after a *finished* run. Check with him whether an unfinished run should show anything.
-- **The race clock already keeps everything the report needs.** It takes the same sheet twice in one run: 80, 83, 84, 83, 81 went in and came out as one track of its own, with every split (tried on a PC with 11.6's own code). The order is in `now.id[]`, the times in `now.split[]`, and the track's records in `rc_course`. What's missing is the drawing. The same sheet twice *in a row* counts once, on purpose.
-- The gate positions aren't known in relation to each other, so the map has to be a diagram, not a floor plan.
-- Names: 83 is **JEDDA**, which he confirmed. He named more in this request; ask him. The names now in the file for 82 and 84 to 87 (TOAD HOLE, WIDOWMAKER, SWAMP GATE, CROAK CORNER, LILY PAD) are Claude's placeholders. Ask him which sheet hangs where, then rename them.
-- When last logged, only 83 was hanging as a checkpoint.
-- The code that draws it is `src/core/fr0g_race_ui.c`; the clock and tracks are in `src/ar/ar_race.c`.
+Asked for on 30 Dec, built by ChatGPT in 12.2, in 13.0. After a finished run, when he disarms, for 12 seconds: the way he flew as a diagram, every part, the total and the record for that order. An unfinished run shows nothing. The gates' real places aren't known, so the map shows the order and no distances. `src/core/fr0g_circuit.inc` draws it, `src/core/fr0g_report.h` keeps the run.
 
 ---
 
-## 5. Race mode as it is in 11.6
+## 5. Race mode in 13.0
 
 - Pick **RACE** in the start menu. Sheet **80 is the start, 81 the finish**. Any other sheet that isn't part of the Doom room is a checkpoint: 82 to 87 are printed.
-- **Any order of checkpoints is a track of its own**, with its own best times. 16 tracks are kept, up to 12 checkpoints each. When it's full, the one unflown longest goes.
-- Everything is at the bottom, in the middle, and only while there is a race:
-  - RACE READY / PASS START GATE TO BEGIN, when the start sheet is seen
-  - GO, then a green running clock
-  - APPROACHING (name)
-  - a tick, (name) PASSED, time and difference
-  - FINISH APPROACHING
-  - a waving flag with his time and the top five for that track, for 8 seconds
-- Through the start again in the middle of a run: a new try. Disarm: RACE CANCELLED, and nothing runs after arming again.
-- The right column still has the clock, NEXT, SPLIT, LAST and BEST.
-- **A gate counts when he goes through the plane the sheet hangs in**, not when he is nearest to it. The older way started the clock when he cruised past 90 cm away. So a sheet must face him, beside or above the gap. Flying along a wall past one doesn't count.
-- A pass is only made sure of once he is past it, but the time is the moment itself, worked out between two camera pictures.
-- Replayed on two of his recordings: every real pass found, no false start. **Not flown yet.**
-- Files on the card: `AR/tracks.txt` (times), `race_log.txt` (what happened). The old `race.txt` stays untouched.
-- Names: `name <sheet> <words>` in the room file, 12 letters at most.
+- **Any order of checkpoints is a track of its own**, with its own best times. 16 tracks are kept, up to 12 checkpoints each. When it's full, the one unflown longest goes. Single parts are compared across all of them (`rc_leg`).
+- **Red line** (`find_outline`): round the start sheet before a race, in a race round the nearest sheet that would count now. It follows the sheet with the same filter as the monsters, and is drawn for the moment it is seen. It stays at least 24 px away from the print, because the tracker reads the picture with our line in it.
+- **At the left** a line for every part, the running one last, the newest eight. **At the bottom** T+ and the words over it: start, gate passed, FINISH APPROACHING, not passed, cancelled. At the finish the flag, his time and the top five for 8 seconds.
+- **At a gate** two frames fly past (`fly_frame`).
+- No plates, no shadows: letters have a dark edge of one pixel. Words are never written over the sheet he is flying at.
+- **A gate counts when he goes through the plane the sheet hangs in**, not when he is nearest to it. So a sheet must face him, beside or above the gap. Flying along a wall past one doesn't count. It must also stay in the picture until he is close: at least to about 1.4 m, better to 60 cm.
+- A pass is only made sure of once he is past it, a quarter of a second later. The time is the moment itself.
+- Through the start again in the middle of a run: a new try. Disarm: RACE CANCELLED.
+- `race_log.txt` also says why a gate that was close did not count.
+- Files on the card: `AR/tracks.txt` (times), `race_log.txt`. The old `race.txt` stays untouched.
+- **Names:** the list `GATES` in `src/core/fr0g_race_ui.c`, or `name <sheet> <words>` in the room file, 13 letters at most. The made-up names of 11.6 in his room file are ignored. 83 is certain, 82, 86 and 87 are guesses.
 
 ---
 
@@ -279,7 +253,7 @@ All on Raceband 8. His rates everywhere: roll and pitch 0.65 / 0.74 / 0.10, yaw 
 | `src/ar/ar_wad.c`, `ar_mus.c`, `ar_tally.c` | Doom file reader, music, end screen |
 | `src/record/fr0g_ar_tap.c`, `fr0g_g2d.c` | the recorder side: camera picture, tracker, 2D engine |
 | `src/core/fr0g_ar_show.c` | draws the game on the goggles |
-| `src/core/fr0g_race_ui.c`, `fr0g_brush.inc` | race screens, drawn in plain C |
+| `src/core/fr0g_race_ui.c`, `fr0g_brush.inc`, `fr0g_circuit.inc`, `fr0g_report.h` | race screens and the report, drawn in plain C |
 | `src/core/fr0g_apex.c`, `fr0g_cab.c` | the two looks |
 | `src/core/fr0g_menu.c` | start menu |
 | `src/core/fr0g_events.c` | the log |

@@ -3,6 +3,9 @@
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 
 static const uint64_t CODE[100] = {
 #include "ar_codes.inc"
@@ -189,6 +192,39 @@ bool ar_tag_guided(const ar_img *im, int id, float u[4], float v[4], float slack
 #define SW 480
 #define SH 300
 #define MAXC 3000
+
+#ifdef __ARM_NEON
+/* Four rows by 16 columns. Combine vertical extrema, then adjacent pairs.
+ * Add in 16-bit lanes so that a white 4x4 tile sums to 4080 exactly. */
+typedef struct { uint8x8_t lo, hi; uint16x4_t sum; } tile4;
+static inline tile4 four_tiles(const uint8_t *p, int stride) {
+    const uint8x16_t a = vld1q_u8(p), b = vld1q_u8(p + stride);
+    const uint8x16_t c = vld1q_u8(p + 2 * stride), d = vld1q_u8(p + 3 * stride);
+    const uint8x16_t lo = vminq_u8(vminq_u8(a, b), vminq_u8(c, d));
+    const uint8x16_t hi = vmaxq_u8(vmaxq_u8(a, b), vmaxq_u8(c, d));
+    const uint16x8_t ab = vpadalq_u8(vpaddlq_u8(a), b);
+    const uint16x8_t cd = vpadalq_u8(vpaddlq_u8(c), d);
+    const uint16x8_t pairs = vaddq_u16(ab, cd);
+    return (tile4){vpmin_u8(vget_low_u8(lo), vget_high_u8(lo)),
+                   vpmax_u8(vget_low_u8(hi), vget_high_u8(hi)),
+                   vpadd_u16(vget_low_u16(pairs), vget_high_u16(pairs))};
+}
+/* Eight overlapping 3x3 neighbourhoods, with repeated columns at the edges.
+ * Q15 reciprocals are rounded up. On these bounded ranges they give exactly
+ * the scalar integer quotients: 2295 / 9 and 255 * 9 / 20 at most. */
+static inline uint8x8_t threshold8(const uint8_t *lo, const uint8_t *hi, const uint16_t *sum, bool mean) {
+    const uint8x8_t a = vmin_u8(vmin_u8(vld1_u8(lo), vld1_u8(lo + 1)), vld1_u8(lo + 2));
+    const uint8x8_t b = vmax_u8(vmax_u8(vld1_u8(hi), vld1_u8(hi + 1)), vld1_u8(hi + 2));
+    const uint8x8_t d = vsub_u8(b, a);
+    if (mean) {
+        const uint16x8_t s = vaddq_u16(vaddq_u16(vld1q_u16(sum), vld1q_u16(sum + 1)), vld1q_u16(sum + 2));
+        const int16x8_t q = vqdmulhq_n_s16(vreinterpretq_s16_u16(s), 3641);
+        return vand_u8(vcge_u8(d, vdup_n_u8(12)), vqmovun_s16(vsubq_s16(q, vdupq_n_s16(5))));
+    }
+    const int16x8_t q = vqdmulhq_n_s16(vreinterpretq_s16_u16(vmovl_u8(d)), 14746);
+    return vand_u8(vcge_u8(d, vdup_n_u8(22)), vadd_u8(vadd_u8(a, vdup_n_u8(1)), vmovn_u16(vreinterpretq_u16_s16(q))));
+}
+#endif
 /* Which one is it? Not by the cells one at a time, black or white: a small or a shaken one has a few that could be either. All 36 together against every sheet it can
  * be, whatever the light: how alike are they (1 = just so)? The best has to be good, and plainly better than the next one. */
 static float alike(const float c[36], const int *want, int nw, int *id, int *turned, float *next) {
@@ -280,6 +316,7 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
     static int32_t par[24000];
     static blob B[24000];
     static int32_t more[24000], head[24000];   /* the runs of one shape, one after the other */
+    if (!im || !im->px || im->w < TL || im->h < TL || im->stride < im->w) return 0;
     const int w = im->w < SW ? im->w : SW, h = im->h < SH ? im->h : SH, tw = w / TL, th = h / TL;
     const float times = full && full->w >= 4 * im->w ? 4 : 2;
     int nr = 0, found = 0;
@@ -287,21 +324,31 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
      * the other way, nearer to the darkest there than to the brightest: that holds for a big one, and for one with little paper round it. */
     static uint8_t turn[2];
     const bool mean = ++turn[full != NULL] & 3;
-    /* darkest, brightest and average of every 4 x 4 tile: four rows squeezed into one first (16 pixels per instruction), then sideways */
+    /* Min, max and truncated mean of each 4x4 tile. The two 480x300 search
+     * paths can reduce all the way to tiles without spilling whole rows. */
     for (int ty = 0; ty < th; ty++) {
-        uint8_t mn[SW], mx[SW];
-        uint16_t sm[SW];
-        const uint8_t *restrict p0 = im->px + ty * TL * im->stride, *restrict p1 = p0 + im->stride, *restrict p2 = p1 + im->stride, *restrict p3 = p2 + im->stride;
-        for (int x = 0; x < w; x++) {
-            const uint8_t a = p0[x] < p1[x] ? p0[x] : p1[x], b = p2[x] < p3[x] ? p2[x] : p3[x], c = p0[x] > p1[x] ? p0[x] : p1[x], d = p2[x] > p3[x] ? p2[x] : p3[x];
-            mn[x] = a < b ? a : b, mx[x] = c > d ? c : d;
+        const uint8_t *row = im->px + ty * TL * im->stride;
+        int tx = 0;
+#ifdef __ARM_NEON
+        for (; tx + 8 <= tw; tx += 8) {
+            const uint8_t *p = row + tx * TL;
+            const tile4 a = four_tiles(p, im->stride), b = four_tiles(p + 16, im->stride);
+            vst1_u8(lo[ty] + tx, vpmin_u8(a.lo, b.lo));
+            vst1_u8(hi[ty] + tx, vpmax_u8(a.hi, b.hi));
+            vst1_u8(av[ty] + tx, vshrn_n_u16(vcombine_u16(a.sum, b.sum), 4));
         }
-        for (int x = 0; x < w; x++) sm[x] = (uint16_t)(p0[x] + p1[x] + p2[x] + p3[x]);
-        for (int tx = 0; tx < tw; tx++) {
-            const uint8_t *p = mn + tx * TL, *q = mx + tx * TL;
-            const uint16_t *z = sm + tx * TL;
-            const uint8_t a = p[0] < p[1] ? p[0] : p[1], b = p[2] < p[3] ? p[2] : p[3], c = q[0] > q[1] ? q[0] : q[1], d = q[2] > q[3] ? q[2] : q[3];
-            lo[ty][tx] = a < b ? a : b, hi[ty][tx] = c > d ? c : d, av[ty][tx] = (uint8_t)((z[0] + z[1] + z[2] + z[3]) >> 4);
+#endif
+        for (; tx < tw; tx++) {
+            int mn = 255, mx = 0, sum = 0;
+            for (int dy = 0; dy < TL; dy++) {
+                const uint8_t *p = row + dy * im->stride + tx * TL;
+                for (int dx = 0; dx < TL; dx++) {
+                    if (p[dx] < mn) mn = p[dx];
+                    if (p[dx] > mx) mx = p[dx];
+                    sum += p[dx];
+                }
+            }
+            lo[ty][tx] = (uint8_t)mn, hi[ty][tx] = (uint8_t)mx, av[ty][tx] = (uint8_t)(sum >> 4);
         }
     }
     /* dark runs, joined to the row above */
@@ -317,15 +364,26 @@ int ar_tags_search(const ar_img *im, const ar_img *full, const int *want, int nw
             const int up = ty ? ty - 1 : ty, dn = ty + 1 < th ? ty + 1 : ty;
             for (int i = 0; i < tw; i++) {
                 const uint8_t a = lo[up][i] < lo[ty][i] ? lo[up][i] : lo[ty][i], b = hi[up][i] > hi[ty][i] ? hi[up][i] : hi[ty][i];
-                cl[i] = lo[dn][i] < a ? lo[dn][i] : a, ch[i] = hi[dn][i] > b ? hi[dn][i] : b, cs[i] = (uint16_t)(av[up][i] + av[ty][i] + av[dn][i]);
+                cl[i+1] = lo[dn][i] < a ? lo[dn][i] : a, ch[i+1] = hi[dn][i] > b ? hi[dn][i] : b, cs[i+1] = (uint16_t)(av[up][i] + av[ty][i] + av[dn][i]);
             }
-            for (int tx = 0; tx < tw; tx++) {
-                const int l = tx ? tx - 1 : tx, r = tx + 1 < tw ? tx + 1 : tx;
+            if (tw < 1) return 0;
+            cl[0] = cl[1], ch[0] = ch[1], cs[0] = cs[1];
+            cl[tw+1] = cl[tw], ch[tw+1] = ch[tw], cs[tw+1] = cs[tw];
+            int tx = 0;
+#ifdef __ARM_NEON
+            for (; tx + 8 <= tw; tx += 8) {
+                const uint8x8_t z = threshold8(cl + tx, ch + tx, cs + tx, mean);
+                const uint8x8x4_t copies = {{z, z, z, z}};
+                vst4_u8(thr + tx * TL, copies);
+            }
+#endif
+            for (; tx < tw; tx++) {
+                const int l = tx, m = tx + 1, r = tx + 2;
                 int a = cl[l] < cl[r] ? cl[l] : cl[r], b = ch[l] > ch[r] ? ch[l] : ch[r];
-                a = cl[tx] < a ? cl[tx] : a, b = ch[tx] > b ? ch[tx] : b;
+                a = cl[m] < a ? cl[m] : a, b = ch[m] > b ? ch[m] : b;
                 int z = 0;
                 if (!mean) z = b - a < 22 ? 0 : a + (b - a) * 45 / 100 + 1;
-                else if (b - a >= 12) z = (cs[l] + cs[tx] + cs[r]) / 9 - 5;
+                else if (b - a >= 12) z = (cs[l] + cs[m] + cs[r]) / 9 - 5;
                 memset(thr + tx * TL, z < 0 ? 0 : z, TL);
             }
         }

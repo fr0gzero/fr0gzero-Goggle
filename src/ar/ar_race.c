@@ -51,6 +51,15 @@ int rc_next(const rc_race *r) {
     if (o->like < 0) return 0;
     return o->n < o->c[o->like].n ? o->c[o->like].id[o->n + 1] : o->c[o->like].end;
 }
+uint32_t rc_leg(const rc_now *o, int from, int to) {
+    uint32_t best = 0;
+    for (int i = 0; i < RC_TRACKS; i++) {
+        const rc_course *c = &o->c[i];
+        for (int k = 0; k <= c->n && c->end; k++)
+            if (c->id[k] == from && (k < c->n ? c->id[k + 1] : c->end) == to && c->best_sector[k] && (!best || c->best_sector[k] < best)) best = c->best_sector[k];
+    }
+    return best;
+}
 static bool as_last(const rc_now *o) {   /* the run before this one went the same way up to here */
     bool ok = o->ln >= o->n;
     for (int k = 1; k <= o->n && ok; k++) ok = o->lid[k] == o->id[k];
@@ -60,6 +69,7 @@ static void lap_done(rc_race *r, uint64_t t) {
     rc_now *o = &r->now;
     const uint32_t ms = ms_(t, o->lap_at), part = ms_(t, o->part_at);
     const int n = o->n;
+    o->leg[n] = rc_leg(o, o->id[n], RC_FINISH);
     int at = alike(o, true);
     const bool fresh = at < 0;
     uint32_t newest = 0;
@@ -119,6 +129,7 @@ static void passed(rc_race *r, int id, uint64_t t) {
     if (id == RC_FINISH) { lap_done(r, t); return; }
     o->idle_at = t;
     o->id[++o->n] = id;
+    o->leg[o->n - 1] = rc_leg(o, o->id[o->n - 1], id);
     o->like = alike(o, false);
     const int k = o->n;
     const rc_course *c = o->like >= 0 ? &o->c[o->like] : NULL;
@@ -131,6 +142,12 @@ static void passed(rc_race *r, int id, uint64_t t) {
     if (o->lap > 0 && as_last(o)) e->klast = true, e->dlast = (int32_t)split - (int32_t)o->lsplit[k - 1];
     e->purple = sec && part < sec;
     o->part_at = t;
+}
+bool rc_wanted(const rc_race *r, int id, uint64_t now) {
+    if (!counts(r, id, now) || (r->now.state == RC_RUN && id == RC_START)) return false;
+    if (id == r->last_id && now < r->last_t + 1200000) return false;   /* he has only just gone through it */
+    for (int i = 0; i < 4; i++) if (r->t[i].id == id) return r->t[i].away;
+    return false;
 }
 int rc_ahead(const rc_race *r, uint64_t now, float *m) {
     int id = -1;
@@ -194,7 +211,20 @@ static void work_out(rc_track *k) {
     else if (k->sure && !still && !k->still && now < k->sure_at + 200000) k->due = k->sure;
     else k->sure = 0;
 }
+/* close by, it would have counted, and it didn't: worth a line in the log. Once for every time it comes in view */
+static void missed(rc_race *r, rc_track *k, rc_miss why, uint64_t now) {
+    const float near_ = k->close;
+    k->close = 99;
+    if (near_ > 1.6f || k->n < 1 || !k->away || !rc_wanted(r, k->id, now)) return;
+    r->miss.seq++, r->miss.id = k->id, r->miss.why = why == RM_TURNED && k->miss > RC_NEAR ? RM_WIDE : why;
+    r->miss.close = near_, r->miss.last = k->l[k->n - 1].c[2], r->miss.side = k->miss;
+}
 void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
+    for (int i = 0; i < 3; i++) {   /* not a number, or endless: by its bits, because the compiler is told that there is no such thing */
+        uint32_t b;
+        memcpy(&b, &c[i], 4);
+        if ((b & 0x7f800000u) == 0x7f800000u) return;
+    }
     rc_track *k = NULL, *old = &r->t[0];
     for (int i = 0; i < 4; i++) {
         if (r->t[i].id == id) k = &r->t[i];
@@ -203,11 +233,11 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     }
     const float d = len(c);
     if (!(d > .02f && d < 12)) return;
-    if (!k) k = old, memset(k, 0, sizeof *k), k->id = id, k->away = id != r->last_id || t > r->last_t + 1200000, k->at = t;
+    if (!k) k = old, memset(k, 0, sizeof *k), k->id = id, k->away = id != r->last_id || t > r->last_t + 1200000, k->at = t, k->close = 99;
     if (k->n && t <= k->l[k->n - 1].t) return;
     if (t > k->at + 1000000) k->away = true;   /* out of the picture for a second, or far off: it can count again */
     k->at = t;
-    if (k->n && t - k->l[k->n - 1].t > 400000) k->n = 0, k->due = k->sure = 0;
+    if (k->n && t - k->l[k->n - 1].t > 400000) k->n = 0, k->miss = 0, k->due = k->sure = 0;
     if (k->n) {   /* a sheet can be read as leaning the other way for a moment: then you seem to jump. That one doesn't count; if it goes on, it was the ones before that were wrong */
         const rc_look *z = &k->l[k->n - 1];
         const float j[3] = {c[0] - z->c[0], c[1] - z->c[1], c[2] - z->c[2]};
@@ -220,6 +250,7 @@ void rc_see(rc_race *r, int id, const float c[3], uint64_t t) {
     if (k->n == LOOKS) memmove(k->l, k->l + 1, sizeof k->l[0] * (LOOKS - 1)), k->n--;
     k->l[k->n].t = t, memcpy(k->l[k->n].c, c, 12), k->n++;
     if (d > 2.2f) k->away = true;
+    if (d < k->close) k->close = d;
     work_out(k);
 }
 #define RC_GONE 250000     /* out of sight for so long: he is past it */
@@ -238,18 +269,19 @@ void rc_step(rc_race *r, uint64_t now) {
         rc_track *k = &r->t[i];
         if (k->id < 0 || !k->n) continue;
         const rc_look *z = &k->l[k->n - 1];
+        if (now < z->t) continue;
         if (r->was_t && k->id == r->was_id && k->n >= 5 && z->t > r->was_t + 100000 && z->t - r->was_t < RC_BACK && z->c[2] > .3f) { undo(r, now); return; }   /* still in front of him */
         if (k->due && k->away) {
             const bool gone = now > z->t + RC_GONE && now > k->due + RC_GONE / 2;
             if (gone && (k->left < .6f || (k->left < 1.4f && k->dt < .35f))) { if (!first || k->due < first->due) first = k; }
-            else if (gone) k->due = k->sure = 0;                                            /* lost from too far off to know */
+            else if (gone) missed(r, k, RM_FAR, now), k->due = k->sure = 0;                  /* lost from too far off to know */
         }
-        if (now - z->t > 1500000 && !k->due) k->n = 0;
+        if (now - z->t > 1500000 && !k->due) missed(r, k, RM_TURNED, now), k->n = 0;
     }
     if (first) {
         const uint64_t t = first->due;
         const float left = first->left;
-        first->due = first->sure = 0, first->away = false, first->n = 0;
+        first->due = first->sure = 0, first->away = false, first->n = 0, first->close = 99;
         if (first->id != r->last_id || t > r->last_t + 1200000) {
             const uint32_t seq = r->ev.seq;
             r->was = r->now, passed(r, first->id, t);

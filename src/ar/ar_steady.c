@@ -152,6 +152,18 @@ bool ar_steady_next(const ar_steady *s, int ahead, ar_se3 *out) {
         const float b = .5f * ramp(px, 12, 20) + .5f * ramp(px, 32, 52);
         at[0] += (by[0] - at[0]) * b, at[1] += (by[1] - at[1]) * b;
     }
+    /* At rest the turn predictor amplifies alternating subpixel errors.
+     * Blend toward the recent centre only while both the short and longer
+     * baselines are quiet. Keep the full prediction in a pan. */
+    if (px < 1.5f) {
+        const float motion = hypotf(s->h[0][0] - s->h[6][0], s->h[0][1] - s->h[6][1]) / (6 * PX_);
+        const float move = hypotf(s->h[0][0] - s->h[1][0], s->h[0][1] - s->h[1][1]) / PX_;
+        const float still = (1.f - ramp(fmaxf(px,motion),.12f,.55f)) * (1.f-ramp(move,1.25f,3.5f));
+        for (int k=0;k<2;k++) {
+            const float mean = (s->h[0][k]+s->h[1][k]+s->h[2][k]+s->h[3][k])*.25f;
+            at[k] += .62f * still * (mean-at[k]);
+        }
+    }
     out->t[0] = at[0] * d - X[0], out->t[1] = at[1] * d - X[1];
     return true;
 }

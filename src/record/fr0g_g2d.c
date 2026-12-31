@@ -18,16 +18,18 @@ static int ion = -1, eng = -1;
 void g2d_close(g2d_buf *b, int count) {
     for (int i = 0; i < count; i++) {
         if (b[i].v) munmap(b[i].v, (size_t)b[i].n);
-        if (b[i].fd > 0) close(b[i].fd);
+        if (b[i].fd >= 0) close(b[i].fd);
         if (b[i].handle) { struct ion_h h = {b[i].handle}; ioctl(ion, _IOWR('I', 1, struct ion_h), &h); }
     }
     memset(b, 0, sizeof *b * (size_t)count);
+    for (int i=0;i<count;++i) b[i].fd=-1;
     if (ion >= 0) close(ion);
     if (eng >= 0) close(eng);
     ion = eng = -1;
 }
 bool g2d_open(g2d_buf *b, int count, int bytes) {
     memset(b, 0, sizeof *b * (size_t)count);
+    for (int i=0;i<count;++i) b[i].fd=-1;
     ion = open("/dev/ion", O_RDWR | O_CLOEXEC), eng = open("/dev/g2d", O_RDWR | O_CLOEXEC);
     bool ok = ion >= 0 && eng >= 0;
     for (int i = 0; i < count && ok; i++) {
@@ -39,7 +41,10 @@ bool g2d_open(g2d_buf *b, int count, int bytes) {
         struct ion_f f = {a.handle, -1};
         struct where p = {a.handle, 0, 0};
         struct ion_c c = {7, (unsigned long)&p};
-        ok = !ioctl(ion, _IOWR('I', 4, struct ion_f), &f) && f.fd >= 0 && !ioctl(ion, _IOWR('I', 6, struct ion_c), &c) && p.addr;
+        ok = !ioctl(ion, _IOWR('I', 4, struct ion_f), &f) && f.fd >= 0;
+        if (!ok) break;
+        b[i].fd = f.fd; // own it even if the physical address query fails
+        ok = !ioctl(ion, _IOWR('I', 6, struct ion_c), &c) && p.addr;
         if (!ok) break;
         void *v = mmap(NULL, (size_t)b[i].n, PROT_READ | PROT_WRITE, MAP_SHARED, f.fd, 0);
         b[i].fd = f.fd, b[i].p = p.addr, ok = v != MAP_FAILED;
