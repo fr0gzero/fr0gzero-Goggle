@@ -1,12 +1,12 @@
 """Sheets for monsters you fly through (AprilTag 36h11, square 190 mm), A4. Pairs for a gate: one either side of an opening. Singles: one over an opening.
-They are red, so they can't be mixed up with the ones for walls; the goggles read green, where red is as good as black.  usage: fly_through_sheets.py <out.pdf> [black]"""
+usage: fly_through_sheets.py <out.pdf>"""
 import sys, cv2
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 W, H = A4
 D = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
-INK = (0, 0, 0) if len(sys.argv) > 2 else (.86, 0, .05)
+INK = (0, 0, 0)
 GATES, OVER = [(58, 59), (60, 61), (62, 63), (64, 65)], [66, 67, 68, 69]
 c = canvas.Canvas(sys.argv[1], pagesize=A4); c.setTitle('fr0gOS live AR: fly-through monsters')
 def tag(i, x, y, size):
@@ -24,7 +24,7 @@ def up(x, y):
 c.setFillGray(0); c.setFont('Helvetica-Bold', 22); c.drawString(18 * mm, H - 24 * mm, 'Fly-through monsters'); c.setFont('Helvetica', 11); y = H - 34 * mm
 for l in ['These are for openings only: a doorway, a gap, a hole you really can fly through.', 'NEVER in front of a wall, a window or glass.',
           'Shoot one to half health, it flashes red. Then fly right through it.', '',
-          'Print at 100 % (turn off "fit to page"). The coloured square must measure 190 mm across.', 'Flat, right way up, the arrow points up.']:
+          'Print at 100 % (turn off "fit to page"). The black square must measure 190 mm across.', 'Flat, right way up, the arrow points up.']:
     c.drawString(18 * mm, y, l); y -= 6.4 * mm
 def door(x, y, w, h):
     c.setStrokeGray(.35); c.setLineWidth(1.4); c.rect(x, y, w, h, stroke=1, fill=0)

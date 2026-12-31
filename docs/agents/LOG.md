@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-31 15:57 AEDT - Claude - STATUS: done
+fr0g asked for the fly-through sheets in black.
+Changed (`fr0g-13-race`): `fly_through_sheets.py` prints black only; its PDF regenerated.
+Tested: PDF generated and looked at. Not printed, **nothing has run on goggles.**
+Next / needs a pilot: nothing.
+
 ## 2026-12-31 15:39 AEDT - Claude - STATUS: done
 fr0g asked for the older fly-through and sky sheets at 190 mm, and the missing font licence in the full build.
 Changed (`fr0g-13-race`): `fly_through_sheets.py` and its PDF are 190 mm; `sky_sheets.py` big tag 190 mm, small tag moved (`buddy` offsets now 147 / -147, after `marker_mm 190`); `room_every_setting.txt` reads only the fly-through sheets as 190 mm, the older marker packs stay 170 mm. The build workflow copies `TITILLIUM_OFL.txt` into every model's card folder.
