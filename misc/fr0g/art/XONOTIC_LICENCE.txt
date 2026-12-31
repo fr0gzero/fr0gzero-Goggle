@@ -15,6 +15,9 @@ made 8-bit mono. The scripts that do it are guns.py, bar_art.py and sounds.py
 in misc/fr0g/art. The results are in misc/fr0g/ar/art.bin and sounds.bin, and
 in src/core/fr0g_ar_bar_art.h.
 
+Source of the converted files and the scripts:
+https://github.com/fr0gzero/fr0gzero-Goggle/tree/fr0g-ar/misc/fr0g/art
+
 These parts are free software; you can redistribute them and/or modify them
 under the terms of the GNU General Public License as published by the Free
 Software Foundation; either version 2 of the License, or (at your option) any

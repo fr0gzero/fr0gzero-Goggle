@@ -72,11 +72,10 @@ if has monsters; then
     cp "$REPO"/misc/fr0g/art/*_LICENCE.txt "$REPO/misc/fr0g/art/FREEDOOM_CREDITS.txt" "$REPO/misc/fr0g/art/FREEDOOM_SAW_LICENSE.md" \
         "$REPO/misc/fr0g/art/FREEDOOM_SAW_CREDITS.txt" "$OUT/AR/licences/"
     cp "$REPO/misc/fr0g/art/chainsaw/README.txt" "$OUT/AR/licences/CHAINSAW_CC0.txt"
-    # The room file is fr0g's, for 190 mm sheets and his big cube. print_sheets.py prints 170 mm, and 160 mm on the cube: say so on this card
-    sed -e 's/^# Every black square is 190 mm wide, except on the cube\./# Every black square is 170 mm wide (160 on the cube): what print_sheets.py prints./' \
-        -e 's/^marker_mm 190$/marker_mm 170/' -e 's/^cube maw 240 300 300 300 /cube maw 160 200 200 200 /' \
+    # The room file is fr0g's, for 190 mm sheets and his big cube. print_sheets.py prints 190 mm too, but the small cube: say so on this card
+    sed -e 's/^cube maw 240 300 300 300 /cube maw 160 200 200 200 /' \
         "$REPO/misc/fr0g/ar/room.txt" | cat - "$KIT/card/settings_monsters.txt" > "$OUT/AR/room.txt"
-    grep -q '^marker_mm 170' "$OUT/AR/room.txt" && grep -q '^cube maw 160 ' "$OUT/AR/room.txt" ||
+    grep -q '^marker_mm 190' "$OUT/AR/room.txt" && grep -q '^cube maw 160 ' "$OUT/AR/room.txt" ||
         die "misc/fr0g/ar/room.txt has changed: set marker_mm and the cube line in $OUT/AR/room.txt to the size of the printed sheets"
     if has race; then
         printf '# doom or race; race sheets are 80 and up\nkit_mode doom\nkit_beep 1\nname 80 START\nname 81 FINISH\n' >> "$OUT/AR/room.txt"

@@ -687,6 +687,12 @@ void AV_Mode_Switch(int is_pal) {
     }
 }
 
+// fr0gOS: NTSC and PAL each keep their own Analog Ratio, applied whenever the detected format changes
+void fr0g_av_ratio_apply(int is_pal) {
+    int r = is_pal ? g_setting.source.analog_ratio_pal : g_setting.source.analog_ratio;
+    I2C_Write(ADDR_FPGA, 0x8f, r == SETTING_SOURCES_ANALOG_RATIO_4_3 ? 0x80 : 0x00); // bit[7]: 0=15:9, 1=original
+}
+
 void Source_AV(bool is_av_in) {
     pthread_mutex_lock(&hardware_mutex);
     screen.display(0);
@@ -706,10 +712,7 @@ void Source_AV(bool is_av_in) {
     I2C_Write(ADDR_FPGA, 0x8C, 0x02);
     I2C_Write(ADDR_FPGA, 0x8D, 0x1C);
 
-    if (g_setting.source.analog_ratio == SETTING_SOURCES_ANALOG_RATIO_4_3)
-        I2C_Write(ADDR_FPGA, 0x8F, 0x80); // bit[7]: 0=15:9, 1=original
-    else
-        I2C_Write(ADDR_FPGA, 0x8F, 0x00); // bit[7]: 0=15:9, 1=original
+    fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
 
     g_hw_stat.source_mode = SOURCE_MODE_AV;
     Display_VO_SWITCH(1);
@@ -770,6 +773,7 @@ int AV_in_detect() // return = 1: vtmg to V536 changed
             TP2825_Switch_Mode(g_hw_stat.av_pal_w);
             AV_Mode_Switch(g_hw_stat.av_pal_w);
             // LOGI("Switch mode:%d", g_hw_stat.av_pal_w);
+            fr0g_av_ratio_apply(g_hw_stat.av_pal_w);
 
             ret = 1;
 

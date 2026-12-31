@@ -112,6 +112,16 @@ To remove it for good, with the owner's agreement, delete only what you added: `
 
 To take the features out of the source tree again: `python3 -I kit/agent-kit/apply.py --target goggle --remove`.
 
+## 11. Report back what happened
+
+Once you have run a feature, say how it went, whether it worked or not. Nobody has reported a single-feature build running yet, so yours may be the first test there is. Issues are switched off on this repository: open one on the project page, [fr0gzero/fr0gOS issues](https://github.com/fr0gzero/fr0gOS/issues).
+
+- **Ask your owner first.** It is public and goes out under their name. Show them the text.
+- Title it like this: `agent kit: race on Goggle 2 9.5.1: started, sheets not seen`.
+- Say: the features; goggle model and firmware version; the HDZero commit or fork you built on and the kit commit; camera; how they arm; what worked, what didn't and what you didn't try; how you got back to stock if you had to.
+- Lines from `kit_log.txt`, `AR/swap_log.txt` or `AR/record_log.txt` help. Read them before pasting. **Never include** a bind phrase or UID, passwords, network names, footage or anything about where they live.
+- If it compiled and never went on the goggles, say exactly that.
+
 ## Rules
 
 1. **The owner is there and has said yes** before you write their SD card or anything is powered on. Without them, build the files and stop.

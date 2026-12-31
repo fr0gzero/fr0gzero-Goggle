@@ -40,7 +40,7 @@ CUBE = [(48, 'FRONT'), (49, 'RIGHT'), (50, 'BACK'), (51, 'LEFT'), (52, 'UNDERNEA
 left(276, 22, 'fr0gOS Live AR: marker sheets', True)
 y = 264
 for s in ['Print at 100% ("actual size", never "fit to page") on plain matt paper, black ink.',
-          'Then measure a black square. It must be 170 mm wide. On the cube sheets it is 160 mm.']:
+          'Then measure a black square. It must be 190 mm wide. On the cube sheets it is 160 mm.']:
     left(y, 11.5, s); y -= 6
 c.setLineWidth(1); c.setStrokeGray(0); c.line(18 * mm, 246 * mm, 118 * mm, 246 * mm)
 for x in (18, 118): c.line(x * mm, 244 * mm, x * mm, 248 * mm)
@@ -53,17 +53,18 @@ y = rows(234, 'Just want to try it?', ['Print page 2, stick it on a wall, and yo
 y = rows(y, 'What to print', ['Pages 2 to 5      four monsters, one sheet each, any wall', 'Pages 6 to 9      two full-size monsters in open doorways you can fly through',
      'Pages 10 to 13   two full-size monsters standing against a wall', 'Pages 14 and 15  a monster floating in a gap',
      'Pages 16 and 17  small openings. Page 16 is the locked door at the end of the game', 'Pages 18 to 22   the cube that hangs from the roof: ammo, the boss and the key'])
-y = rows(y, 'Hanging them', ['Flat, right way up, all four corners taped. Leave the white edge round the black square.', 'Good even light. No shiny paper, no plastic sleeves.',
+y = rows(y, 'Hanging them', ['Flat, right way up, on white backing: 24 mm of clear white all round the black square.', 'Tape all four corners. Good even light. No shiny paper, no plastic sleeves.',
      'Pairs: same height, left one on the left. Measure from middle to middle. 5 cm out is fine.', 'Two metres or more between monsters, so one doesn\'t get in the other\'s way.'])
-y = rows(y, 'The cube', ['Any light box, 20 x 20 x 20 cm. Cut the five sheets on the dashed line.', 'Going round to the right: 48 front, 49, 50, 51. Sheet 52 goes underneath, its top edge towards 48.',
-     'Hang it so it can\'t spin, with room to fly round it.', 'No box? Skip it. Everything works without it except the boss and the ending.'])
+y = rows(y, 'The cube', ['These five make the small cube, a light box 20 x 20 x 20 cm. Cut them on the dashed line.', 'For it, change the cube line in AR/room.txt to:  cube maw 160 200 200 200 48 49 50 51 52',
+     'As it comes, room.txt wants the 30 cm cube: docs/fr0gos/markers/fr0gOS_roof_cube_300mm.pdf', '48 front, then 49, 50, 51 going round to the right. 52 underneath, its top edge towards 48.',
+     'Hang it so it can\'t spin. No box? Skip it: all but the boss and the ending still works.'])
 y = rows(y, 'Before you fly', ['Doorway and gap sheets only go where there is really nothing in the way.', 'Never put them on a wall, a window or glass. You will be flying straight at that monster.'])
 c.showPage()
 n = 2
 for id, title, where in SHEETS:
-    mid(279, 20, title); mid(271, 11, where, False)
-    tag(105, 158, id, 170)
-    mid(52, 26, str(id)); mid(43, 10.5, 'This way up. The black square must measure 170 mm.', False)
+    mid(287, 20, title); mid(280, 11, where, False)
+    tag(105, 158, id, 190)
+    mid(29, 26, str(id)); mid(21, 10.5, 'This way up, on white backing. The black square must measure 190 mm.', False)
     mid(12, 8.5, 'fr0gOS Live AR 9.8   /   page %d' % n, False, .45); c.showPage(); n += 1
 for id, side in CUBE:
     mid(279, 20, 'CUBE: ' + side); mid(271, 11, 'Cut on the dashed line: 200 x 200 mm. ' + ('Top edge towards sheet 48.' if id == 52 else 'This way up.'), False)

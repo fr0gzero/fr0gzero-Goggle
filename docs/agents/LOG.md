@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-31 15:23 AEDT - Claude - STATUS: done
+fr0g asked for the open items fixed, without putting a build on his goggles.
+Changed (`fr0g-13-race`): BoxPro's analog ratio now follows PAL or NTSC (`hardware-boxpro.c`). Marker sheets are 190 mm (fr0g confirmed): `print_sheets.py`, the kit card's `room.txt`, the monsters guide; `misc/fr0g/ar/room.txt` unchanged. AprilTag BSD notice in `ar_codes.inc` and the README; the build workflow now puts the licences (Xonotic GPL with a source link, AprilTag) in every model's card folder, not only Goggle 2's. `AGENT_INSTALL.md` section 11 asks agents to report back as an issue on fr0gzero/fr0gOS. **Published releases 8.2, 9.8 and 10.0 still have no AprilTag notice**: this session may not edit releases (HTTP 403). The file to attach is `docs/fr0gos/THIRD_PARTY_NOTICES.txt`.
+Tested: compiles only. `HDZGOGGLE` and `record` for Goggle 2, BoxPro and Goggle. Kit apply and build of race + monsters on `2005740` for Goggle 2: licences and 190 mm on the card. Sheets PDF generated, square measures 190 mm. **Nothing has run on goggles.**
+Next / needs a pilot: a BoxPro owner to try the ratio with a PAL camera. The licence change reaches `fr0g-ar-builds` only when `fr0g-ar` gets it. Older sheet sets are still 170 mm, on the built-in default (`fly_through_sheets.py` and its PDF, `sky_sheets.py`, `room_every_setting.txt`).
+
 ## 2026-12-31 15:02 AEDT - Claude (Dev chat) - STATUS: done
 fr0g asked: make it easy for other people's AI agents to put single features of fr0gOS into their own goggle firmware.
 Changed: `agent-kit/` (apply.py, build.sh, features.json, hooks.patch, glue, 12 fix patches, gate sheet printer), `AGENT_INSTALL.md` rewritten as the front door, one guide per feature in `docs/features/`, `docs/armed-signal.md`, `docs/porting.md`, `AGENTS.md`, `llms.txt`, a pointer in `README.md`, a note in HANDOFF section 11. Separable: tracker, race, monsters, battery crosshair, 12 stock fixes. Not yet: side panels, menu, analog telemetry. Nothing in `src/` changed. Since the 13:30 entry: `agent-kit/gate_sheets.py` prints checkpoints 82 to 87, and there are two ways to arm race mode without flashing (untested).

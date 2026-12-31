@@ -82,7 +82,7 @@ python3 -m venv sheets && sheets/bin/pip install reportlab
 cd kit && ../sheets/bin/python misc/fr0g/ar/print_sheets.py ../monster_sheets.pdf
 ```
 
-Page 1 of the PDF explains what each sheet does and how to hang it. These sheets have 170 mm black squares (160 mm on the cube), and `build.sh` sets the card's `room.txt` to match. If you print another size, change `marker_mm` and the number after `cube maw`: the file must match the paper, or monsters stand at the wrong distance. Just trying it: print one "one sheet on a wall" page.
+Page 1 of the PDF explains what each sheet does and how to hang it. These sheets have 190 mm black squares (160 mm on the small cube), and `build.sh` sets the card's cube line to the small cube. Mount them on white backing with 24 mm of clear white all round the square. If you print another size, change `marker_mm` and the number after `cube maw`: the file must match the paper, or monsters stand at the wrong distance. Just trying it: print one "one sheet on a wall" page.
 
 **Doorway and gap sheets go only where there is really nothing in the way. Never on a wall, window or glass: you will be flying straight at it.**
 

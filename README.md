@@ -73,6 +73,7 @@ The code is **MIT**, the same as HDZero's firmware (see [LICENSE](LICENSE)). The
 | [Freedoom](https://freedoom.github.io/) | Monsters, most guns, pickups and sounds | [BSD](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/FREEDOOM_LICENCE.txt), [credits](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/FREEDOOM_CREDITS.txt) |
 | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) | Lightning gun picture on the weapon bar | [BSD](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/LIBREQUAKE_LICENCE.txt) |
 | [Xonotic](https://xonotic.org/) | Lightning gun, its beam and sound, and the railgun and its sound (test builds from 8.4) | [GPL v2 or later](https://github.com/fr0gzero/fr0gzero-Goggle/blob/fr0g-ar/misc/fr0g/art/XONOTIC_LICENCE.txt) |
+| [AprilTag](https://github.com/AprilRobotics/apriltag) | The wall marker patterns (36h11) | [BSD 2-Clause](agent-kit/licences/APRILTAG_LICENCE.txt) |
 
 The FR0GZERO frog, the arcade panels and the livery design are by FR0GZERO FPV. Livery mock-up type is Exo 2 (OFL). Wall markers are AprilTag 36h11.
 

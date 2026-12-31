@@ -33,11 +33,16 @@ jobs:
             [ $t = goggle2 ] && for x in HDZGOGGLE record; do toolchain/bin/arm-linux-nm -n build_$t/$x | grep -i ' t ' | gzip -9 > pub/SYMBOLS_$x.gz; done
             toolchain/bin/arm-linux-strip $d/HDZGOGGLE $d/AR/record
             cp misc/fr0g/ar/{art.bin,sounds.bin,faces.bin,libawmd.so,swap.sh,room.txt} $d/AR/
+            # the licences go with every model's card folder
+            mkdir -p $d/licences
+            cp misc/fr0g/art/*_LICENCE.txt agent-kit/licences/APRILTAG_LICENCE.txt misc/fr0g/art/FREEDOOM_CREDITS.txt $d/licences/
+            cp misc/fr0g/art/FREEDOOM_SAW_LICENSE.md misc/fr0g/art/FREEDOOM_SAW_CREDITS.txt $d/licences/
+            cp misc/fr0g/art/chainsaw/README.txt $d/licences/CHAINSAW_CC0.txt
+            cp LICENSE $d/licences/HDZERO_GOGGLE_LICENCE.txt
           done
           cp misc/fr0g/ar_develop.sh pub/develop.sh
           cp misc/fr0g/boxpro/develop.sh pub/boxpro/
           cp misc/fr0g/goggle/develop.sh pub/goggle/
-          mkdir -p pub/licences && cp misc/fr0g/art/*_LICENCE.txt misc/fr0g/art/FREEDOOM_CREDITS.txt pub/licences/ && cp LICENSE pub/licences/HDZERO_GOGGLE_LICENCE.txt
           echo "${GITHUB_SHA}" > pub/SOURCE_COMMIT
           ls -lR pub
 
