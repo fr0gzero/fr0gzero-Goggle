@@ -39,6 +39,7 @@ jobs:
             cp misc/fr0g/art/FREEDOOM_SAW_LICENSE.md misc/fr0g/art/FREEDOOM_SAW_CREDITS.txt $d/licences/
             cp misc/fr0g/art/chainsaw/README.txt $d/licences/CHAINSAW_CC0.txt
             cp LICENSE $d/licences/HDZERO_GOGGLE_LICENCE.txt
+            cp misc/fr0g/apexfonts/OFL.txt $d/licences/TITILLIUM_OFL.txt
           done
           cp misc/fr0g/ar_develop.sh pub/develop.sh
           cp misc/fr0g/boxpro/develop.sh pub/boxpro/

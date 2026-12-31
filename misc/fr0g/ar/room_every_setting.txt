@@ -1,5 +1,5 @@
 # fr0gOS live AR: spread the markers out anywhere, a floating monster under each. Nothing to measure.
-# Black square 170 mm, flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
+# Black square 170 mm (the fly-through sheets are 190 mm: see marker_mm below), flat on a wall, right way up, out of view of each other if you can. Lens: 5-1 (Mobula 8 HDZero) only.
 # wall <marker> any    a different monster every time, and now and then a weapon pick-up instead
 # wall <marker> <monster>    eye, maw, skull, guard, zombie, imp or boss. A dead one leaves ammo for a gun that is empty, or a health pack if you are badly hurt
 # wall <marker> <monster> <height> <gap> <right> <out>    the same, but this tall and this far under the black square, and if you like moved to the
@@ -44,15 +44,18 @@ fireballs 1
 # over <marker> <monster>                     like wall, the sheet over the opening
 # door <monster> <height> <gap> <left> <right>   as big as life, over a doorway: it stands on the floor under two sheets, and you can fly through it.
 # stand: the same in front of a wall. Height: metres from the floor to the middle of the sheets. Gap: from the middle of one sheet to the middle of the other
+# the fly-through sheets are 190 mm. Printed yours before at 170 mm? Take out the two marker_mm lines
+marker_mm 190
 door any 2.05 1.0 58 59
 door any 2.05 1.0 60 61
 door any 2.05 1.0 62 63
 door any 2.05 1.0 64 65
-# stand zombie 2.05 0.8 16 17
 over 66 any
 over 67 any
 over 68 any
 over 69 any
+marker_mm 170
+# stand zombie 2.05 0.8 16 17
 cube maw 240 300 300 300 48 49 50 51 52
 # the boss stands on its box: shots only make it stagger, flying into it finishes it
 box boss 240 300 300 300 53 54 55 56 57

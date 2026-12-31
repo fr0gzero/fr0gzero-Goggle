@@ -12,6 +12,12 @@ Format:
 
 ---
 
+## 2026-12-31 15:39 AEDT - Claude - STATUS: done
+fr0g asked for the older fly-through and sky sheets at 190 mm, and the missing font licence in the full build.
+Changed (`fr0g-13-race`): `fly_through_sheets.py` and its PDF are 190 mm; `sky_sheets.py` big tag 190 mm, small tag moved (`buddy` offsets now 147 / -147, after `marker_mm 190`); `room_every_setting.txt` reads only the fly-through sheets as 190 mm, the older marker packs stay 170 mm. The build workflow copies `TITILLIUM_OFL.txt` into every model's card folder.
+Tested: both PDFs generated and looked at, fly-through square measures 190 mm. Not printed, **nothing has run on goggles.**
+Next / needs a pilot: anyone with fly-through sheets already printed at 170 mm takes out the two `marker_mm` lines.
+
 ## 2026-12-31 15:23 AEDT - Claude - STATUS: done
 fr0g asked for the open items fixed, without putting a build on his goggles.
 Changed (`fr0g-13-race`): BoxPro's analog ratio now follows PAL or NTSC (`hardware-boxpro.c`). Marker sheets are 190 mm (fr0g confirmed): `print_sheets.py`, the kit card's `room.txt`, the monsters guide; `misc/fr0g/ar/room.txt` unchanged. AprilTag BSD notice in `ar_codes.inc` and the README; the build workflow now puts the licences (Xonotic GPL with a source link, AprilTag) in every model's card folder, not only Goggle 2's. `AGENT_INSTALL.md` section 11 asks agents to report back as an issue on fr0gzero/fr0gOS. **Published releases 8.2, 9.8 and 10.0 still have no AprilTag notice**: this session may not edit releases (HTTP 403). The file to attach is `docs/fr0gos/THIRD_PARTY_NOTICES.txt`.
